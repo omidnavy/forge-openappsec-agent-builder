@@ -59,7 +59,7 @@ jobs:
 
           inspect_metadata() {
             local image="$1" destination="$2" container
-            container="$(docker create "$image")"
+            container="$(docker create "$image" /bin/true)"
             docker cp "$container:/opt/forge/metadata.json" "$destination"
             docker rm "$container" >/dev/null
           }
@@ -96,7 +96,7 @@ jobs:
 
           extract_runtime_rootfs() {
             local image="$1" container
-            container="$(docker create "$image")"
+            container="$(docker create "$image" /bin/true)"
             docker cp "$container:/opt/forge/artifacts/runtime/." "$rootfs/"
             docker rm "$container" >/dev/null
           }
@@ -351,18 +351,18 @@ jobs:
           out="$RUNNER_TEMP/openappsec-apisix-integration"
           mkdir -p "$out/diagnostics"
           for name in "$AGENT_NAME" "$GATEWAY_NAME" "$BACKEND_NAME"; do
-            docker logs "$name" > "$out/diagnostics/$name.log" 2>&1
+            docker logs "$name" > "$out/diagnostics/$name.log" 2>&1 || true
           done
           docker cp "$AGENT_NAME:/var/log/nano_agent/." "$out/diagnostics/agent-files/" 2>/dev/null || true
           docker cp "$GATEWAY_NAME:/usr/local/apisix/logs/." "$out/diagnostics/apisix-files/" 2>/dev/null || true
           docker exec "$AGENT_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \
-            > "$out/diagnostics/agent-shm.txt" 2>&1
+            > "$out/diagnostics/agent-shm.txt" 2>&1 || true
           docker exec "$GATEWAY_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \
-            > "$out/diagnostics/gateway-shm.txt" 2>&1
+            > "$out/diagnostics/gateway-shm.txt" 2>&1 || true
           docker exec "$GATEWAY_NAME" sh -c 'ps -ef' \
-            > "$out/diagnostics/gateway-processes.txt" 2>&1
+            > "$out/diagnostics/gateway-processes.txt" 2>&1 || true
           docker exec "$AGENT_NAME" sh -c 'ps -ef' \
-            > "$out/diagnostics/agent-processes.txt" 2>&1
+            > "$out/diagnostics/agent-processes.txt" 2>&1 || true
 
       - name: Upload integration diagnostics
         if: always()
@@ -379,4 +379,4 @@ jobs:
         run: |
           set +e
           docker rm --force "$GATEWAY_NAME" "$AGENT_NAME" "$BACKEND_NAME" >/dev/null 2>&1
-          docker network rm "$TEST_NETWORK" >/dev/null 2>&1
+          docker network rm "$TEST_NETWORK" >/dev/null 2>&1 || true

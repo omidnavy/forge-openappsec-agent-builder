@@ -133,7 +133,7 @@ jobs:
           cat > "$rootfs/usr/local/apisix/conf/apisix.yaml" <<'APISIX_ROUTES'
           routes:
             - id: 1
-              uri: /*
+              uri: /
               upstream:
                 type: roundrobin
                 nodes:
@@ -295,7 +295,9 @@ jobs:
           ready=0
           for _ in $(seq 1 90); do
             status="$(curl --silent --show-error --output "$RUNNER_TEMP/benign-response.txt" \
-              --write-out '%{http_code}' --max-time 3 "http://127.0.0.1:$TEST_PORT/" 2>/dev/null || true)"
+              --write-out '%{http_code}' --max-time 3 \
+              --resolve "forge-test.local:$TEST_PORT:127.0.0.1" \
+              "http://forge-test.local:$TEST_PORT/" 2>/dev/null || true)"
             if [ "$status" = "200" ] && grep -Fxq "forge-appsec-backend-ok" "$RUNNER_TEMP/benign-response.txt"; then
               ready=1
               break
@@ -321,7 +323,8 @@ jobs:
             --write-out '%{http_code}' --max-time 20 \
             --request POST --header 'Content-Type: application/octet-stream' \
             --data-binary @"$RUNNER_TEMP/oversized-request.bin" \
-            "http://127.0.0.1:$TEST_PORT/" || true)"
+            --resolve "forge-test.local:$TEST_PORT:127.0.0.1" \
+            "http://forge-test.local:$TEST_PORT/" || true)"
 
           if [ "$blocked_status" != "403" ]; then
             echo "Expected the test-only open-appsec policy to block the 4 KB request with HTTP 403; received $blocked_status." >&2

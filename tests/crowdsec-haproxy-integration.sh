@@ -72,11 +72,9 @@ for image in "$CROWDSEC_ENGINE_IMAGE" "$SPOA_RUNTIME_IMAGE" "$HAPROXY_RUNTIME_IM
   os="$(docker image inspect "$image" --format '{{.Os}}')"
   arch="$(docker image inspect "$image" --format '{{.Architecture}}')"
   user="$(docker image inspect "$image" --format '{{.Config.User}}')"
-  readonly_root="$(docker image inspect "$image" --format '{{.Config.User}}')"
   test "$os" = "linux"
   test "$arch" = "amd64"
   test "$user" = "65532:65532"
-  test "$readonly_root" = "65532:65532"
 done
 
 # Use the SPOA image's own packaged HAProxy integration snippet. The only

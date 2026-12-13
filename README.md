@@ -24,6 +24,15 @@ A successful build validates compilation, the upstream service installer bundles
 
 A successful image build does **not** by itself prove Agent/attachment IPC or real HTTP inspection. Those remain separate integration tests against the exact APISIX Runtime and attachment images.
 
-## Registry publication
+## Private GHCR publication
 
-The first workflow intentionally performs no registry push. A later, separate publication step will target the existing private package `ghcr.io/omidnavy/forge`, after repository package Actions access is explicitly configured. Credentials and registration tokens are not stored in this repository.
+The normal build workflow does not push images. The separate `.github/workflows/publish-agent.yml` workflow is manual-only and repeats the validated build, publishes the artifact and runtime tags to the existing private package `ghcr.io/omidnavy/forge`, then verifies:
+
+- Anonymous pulls are denied.
+- Authenticated pull-back succeeds.
+- Pulled image IDs match the images built in the workflow.
+- Agent installer files and provenance remain present.
+
+Before running it, the `forge-openappsec-agent-builder` repository must be granted **Write** under the package's **Manage Actions access** settings. After successful publication, remove that repository's temporary package access. GitHub warns that granting a public repository access to a private package may also let forks access it; this builder deliberately has no `pull_request` build or publication trigger. Review this tradeoff before granting access.
+
+The workflow uses its short-lived `GITHUB_TOKEN`; no personal access token, registration token, API key, or other credential is stored in this repository.

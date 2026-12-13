@@ -40,4 +40,6 @@ Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/f
 3. Run the manual publisher from the canonical repository's `main` branch.
 4. Keep the secret only until the authenticated pull-back and follow-up Agent/attachment integration checks are complete; then delete the secret and revoke the classic token.
 
+Before publishing, the workflow also starts the standalone Agent in a disposable runner container using the upstream-documented host-IPC baseline. It verifies the watchdog startup marker, the HTTP Transaction Handler installer's success log, and the handler process. This is a startup smoke test only; it does not prove attachment registration or live HTTP inspection.
+
 The workflow never prints the token, rejects forked repositories and non-main refs, has no `pull_request` trigger, and does not request `packages: write` for the public repository's `GITHUB_TOKEN`.

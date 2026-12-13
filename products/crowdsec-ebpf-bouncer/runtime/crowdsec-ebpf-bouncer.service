@@ -1,0 +1,29 @@
+[Unit]
+Description=CrowdSec eBPF/XDP Bouncer (Forge experimental host-native reference)
+Wants=network-online.target
+After=network-online.target crowdsec.service
+[Service]
+Type=notify
+EnvironmentFile=-/etc/crowdsec/bouncers/crowdsec-ebpf-bouncer.env
+ExecStart=/usr/local/bin/crowdsec-ebpf-bouncer -c /etc/crowdsec/bouncers/crowdsec-ebpf-bouncer.yaml
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+LimitMEMLOCK=infinity
+User=root
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN
+AmbientCapabilities=CAP_BPF CAP_NET_ADMIN
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+[Install]
+WantedBy=multi-user.target

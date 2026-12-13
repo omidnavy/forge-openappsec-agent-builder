@@ -187,8 +187,8 @@ jobs:
               test -x /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler
               test -x /etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh
               grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log
-              ps -eo args | grep -F "/etc/cp/watchdog/cp-nano-watchdog" | grep -v grep >/dev/null
-              ps -eo args | grep -F "/etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh" | grep -v grep >/dev/null
+              pgrep -f '[c]p-nano-watchdog' >/dev/null
+              pgrep -f '[k]8s-log-file-handler.sh' >/dev/null
             '; then
               ready=1
               break
@@ -202,7 +202,7 @@ jobs:
             exit 1
           fi
           echo "Standalone Agent startup reached watchdog; HTTP Transaction Handler install completed and its process is running."
-          docker exec "$name" bash -c 'ps -eo pid,comm,args | grep -E "cp-nano-watchdog|k8s-log-file-handler.sh" | grep -v grep'
+          docker exec "$name" bash -c 'ps -eo pid,comm,args | grep -E "[/]etc/cp/watchdog/cp-nano-watchdog|[/]etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh"'
 
       - name: Require the dedicated GHCR publisher secret
         shell: bash

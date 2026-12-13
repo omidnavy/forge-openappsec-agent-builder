@@ -13,7 +13,7 @@ A push to `main` builds and verifies the build-artifact and runtime images local
 ## Product inputs
 
 - This Agent product targets APISIX and sets `registered_server=APISIX`, matching the official upstream APISIX Compose deployment. Generic NGINX is a different registration target.
-- The first published image pair used `registered_server=nginx`; it is a historical generic-NGINX build, not the APISIX integration candidate. The APISIX-configured rebuild and publication must supersede those tags before deployment or integration testing.
+- The first published image pair used `registered_server=nginx`; it was historical generic-NGINX output. Publisher run [#49138844629](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49138844629) has since overwritten both private tags with the APISIX-configured images.
 
 - The Containerfile and `source.lock` are copied from Forge PR #11.
 - The build script keeps the GraphQL generated-header include workaround and stages generated Bison support headers in the disposable source checkout.
@@ -27,13 +27,13 @@ APISIX-targeted public build [#49134992318](https://github.com/omidnavy/forge-op
 
 ## APISIX traffic integration
 
-After a successful APISIX-configured Agent rebuild and private publication, run the manual workflow `.github/workflows/agent-apisix-integration.yml` from `main`.
+The workflow `.github/workflows/agent-apisix-integration.yml` can be launched manually from `main`; it also runs automatically when that workflow file changes on `main`.
 
 It pulls the exact private Forge artifacts for APISIX Runtime 1.4.3, APISIX 3.21.0 and open-appsec NGINX Attachment 0.1.0, plus the APISIX-configured Agent artifact/runtime pair. It assembles a disposable gateway image, loads the attachment through APISIX's main-configuration snippet, and starts the Agent and gateway using the upstream-documented host-IPC baseline.
 
 The test mounts the pinned upstream local policy into `/ext/appsec`, applies it in a disposable environment, verifies a benign request reaches the backend, then verifies a test-only oversized request is blocked. It uploads logs, shared-memory listings and process diagnostics when the run finishes. No production service or policy is changed.
 
-This workflow is manual-only and has read-only repository/package use; it does not push or modify any image. It validates the upstream host-IPC path only. The experimental private pairwise-IPC candidate remains unsupported until tested separately.
+The workflow has read-only repository/package use; it does not push or modify any image. It validates the upstream host-IPC path only. The experimental private pairwise-IPC candidate remains unsupported until tested separately.
 
 ## Private GHCR publication
 
@@ -42,7 +42,14 @@ The normal build workflow does not push images. The separate `.github/workflows/
 - `openappsec-agent-build-0.1.0-linux-amd64-generic`
 - `openappsec-agent-0.1.0-linux-amd64-generic`
 
-Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge`. That links the package to the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. The first publication [#49133902325](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49133902325) successfully verified private visibility, anonymous-pull denial, and authenticated pull-back for both tags. Those images carry the generic-NGINX `registered_server=nginx` setting and are not the APISIX-targeted Agent. They will be superseded in the same dedicated private package by a rebuild using `registered_server=APISIX`; the previous digests are retained only as historical evidence.
+Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge`. That links the package to the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. APISIX-configured publisher run [#49138844629](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49138844629) successfully overwrote both tags with images built using `registered_server=APISIX`. It re-ran the source fetch, artifact/provenance checks, runtime-contract checks and standalone startup smoke test; GHCR reported the package private, denied anonymous pulls, and returned the exact images on authenticated pull-back.
+
+| Image | Tag | Registry digest |
+|---|---|---|
+| Build artifact | `openappsec-agent-build-0.1.0-linux-amd64-generic` | `sha256:7f6d10ec158b6b6313a0b08db31754474b52a6d95c38005b649bb75e5b1ef5c9` |
+| Runtime | `openappsec-agent-0.1.0-linux-amd64-generic` | `sha256:7e5e4a68e117a7b329032474fd6e6764ff3c99ef9f6c882ec23a0275cbf92c7b` |
+
+The previous generic-NGINX digests are superseded.
 
 **No repository Actions access is granted to this public builder.** That avoids granting its forks access to a private package. Instead, the publisher uses a short-lived personal access token (classic) stored only as the `GHCR_TOKEN` Actions secret:
 

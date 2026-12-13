@@ -91,3 +91,40 @@ jobs:
             echo "- Verified tarball checksum, static ELF linkage, product metadata and secret-free configuration."
             echo "- Executed the installer against a disposable DESTDIR and verified its installed files."
           } >> "$GITHUB_STEP_SUMMARY"
+
+
+  firewall-runtime:
+    name: Live dual-stack nftables enforcement
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+      CURL_TEST_IMAGE: curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
+      FIREWALL_TEST_IMAGE: golang:1.25.14-bookworm@sha256:c268a04d59aea0b180ed9946a658cfab9e7b3391dc90eed6e4969ccff98c851f
+      OUTPUT: ${${ runner.temp }}/firewall-output
+    steps:
+      - name: Check out runtime harness
+        uses: actions/checkout@v4
+      - name: Authenticate to Forge GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${${ secrets.GHCR_TOKEN }}
+      - name: Download exact Firewall Bouncer bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-crowdsec-firewall-bouncer-host-artifact
+          path: ${${ runner.temp }}/firewall-output
+      - name: Run real IPv4 and IPv6 nftables ban, allow and unban tests
+        shell: bash
+        run: bash tests/crowdsec-firewall-runtime-integration.sh
+      - name: Upload nftables diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-crowdsec-firewall-runtime-diagnostics
+          path: ${${ runner.temp }}/forge-crowdsec-fw-it-*/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

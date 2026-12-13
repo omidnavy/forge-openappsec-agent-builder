@@ -23,7 +23,7 @@ A push to `main` builds and verifies the build-artifact and runtime images local
 
 ## Validation boundary
 
-Historical generic-NGINX build [#49132347849](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49132347849) validated compilation, all four upstream service installer bundles, artifact provenance/checksums, runtime filesystem/entrypoint contracts, and standalone Agent startup. The smoke test confirmed the watchdog process, completed HTTP Transaction Handler install, and running Docker-mode `k8s-log-file-handler.sh` supervisor. Its `registered_server=nginx` setting was not the correct APISIX target; this evidence does not validate the APISIX-configured Agent. The APISIX build must rerun the same gates with `registered_server=APISIX`. The upstream C++ project's test suite is not claimed as run.
+APISIX-targeted public build [#49134992318](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49134992318) completed successfully with `registered_server=APISIX`. It freshly fetched the pinned source commit, built both OCI targets, verified artifact provenance/checksums and the runtime contract, and passed the standalone startup smoke test. The smoke test confirmed the Nano watchdog process, successful HTTP Transaction Handler installation, and running Docker-mode `k8s-log-file-handler.sh` supervisor. The upstream C++ project's test suite is not claimed as run. Earlier build [#49132347849] used `registered_server=nginx` and remains historical generic-NGINX evidence only.
 
 ## APISIX traffic integration
 

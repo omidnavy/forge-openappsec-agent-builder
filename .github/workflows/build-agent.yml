@@ -71,7 +71,7 @@ jobs:
       - name: Inspect artifact contents and provenance
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           out="$RUNNER_TEMP/openappsec-agent-artifact"
           mkdir -p "$out/artifacts" "$out/licenses"
           container_id="$(docker create "$ARTIFACT_IMAGE" /bin/true)"
@@ -86,6 +86,7 @@ jobs:
           test -s "$out/artifacts/runtime/entry.sh"
           test -L "$out/artifacts/runtime/cp-nano-agent"
           test -x "$out/artifacts/runtime/cp-nano-agent"
+          echo "Verified runtime entrypoint files."
           for package in \
             install-cp-nano-agent.sh \
             install-cp-nano-service-http-transaction-handler.sh \
@@ -93,13 +94,24 @@ jobs:
             install-cp-nano-agent-cache.sh; do
             bundle="$out/artifacts/runtime/nano-service-installers/$package"
             test -s "$bundle"
-            head -n 1 "$bundle" | grep -Fx -e '#!/bin/sh' -e '#!/bin/bash'
+            bundle_shebang="$(head -n 1 "$bundle")"
+            printf 'Installer %s launcher: %q\n' "$package" "$bundle_shebang"
+            case "$bundle_shebang" in
+              '#!/bin/sh'|'#!/bin/bash') ;;
+              *) echo "Unexpected installer launcher for $package" >&2; exit 1 ;;
+            esac
           done
           jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6b6df51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "nginx"' "$out/metadata.json" >/dev/null
           jq -e '.runtime.containerUser == "0:0" and .runtime.entrypoint == "/cp-nano-agent" and .runtime.defaultArguments == ["--standalone"]' "$out/metadata.json" >/dev/null
+          echo "Verified product metadata and runtime contract."
+          patch_sha="$(jq -er '.build.sourcePatches[0].sha256' "$out/metadata.json")"
+          printf '%s  %s\n' "$patch_sha" "$out/artifacts/development/openappsec-agent-source-fixes.patch" | sha256sum --check --strict
+          echo "Verified recorded upstream CMake patch."
           grep -Fx "install-cp-nano-agent.sh" "$out/artifacts/development/required-service-packages.txt"
           grep -Fx "install-cp-nano-service-http-transaction-handler.sh" "$out/artifacts/development/required-service-packages.txt"
+          echo "Verified required service-package manifest."
           (cd "$out/artifacts" && sha256sum --check --strict SHA256SUMS)
+          echo "Verified all artifact checksums."
           cleanup
           trap - EXIT
 

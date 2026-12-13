@@ -35,6 +35,10 @@ The test mounts the pinned upstream local policy into `/ext/appsec`, applies it 
 
 The workflow has read-only repository/package use; it does not push or modify any image. It validates the upstream host-IPC path only. The experimental private pairwise-IPC candidate remains unsupported until tested separately.
 
+**Verified traffic integration:** run [#49142728050](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142728050) completed successfully against APISIX Runtime 1.4.3, APISIX 3.21.0, NGINX Attachment 0.1.0, and the APISIX-configured Agent image. It verified the HTTP Transaction Handler process and attachment-specific shared-memory socket; a benign request reached the backend (HTTP 200), and a test-only 4 KB request was blocked (HTTP 403) under a pinned 1 KB body-size policy. The test used upstream-documented host IPC. The experimental private pairwise-IPC candidate remains unvalidated.
+
+**Agent Cache runtime correction pending:** the same diagnostic artifact revealed `liblzf.so.1` was missing from the previously published Agent image, causing the Agent Cache process to crash. The source-of-truth Containerfile and source.lock now include Debian `liblzf1`; the build and publisher workflows also assert the library is present and the Cache process stays running. APISIX-specific rebuild [#49142719333](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142719333) is still running, and the private GHCR tags have not yet been replaced. Final publication and a repeat integration test against the corrected image are still required.
+
 ## Private GHCR publication
 
 The normal build workflow does not push images. The separate `.github/workflows/publish-agent.yml` workflow is manual-only and rebuilds and validates the artifact and runtime images before publishing them to the dedicated private package `ghcr.io/omidnavy/forge-openappsec-agent`:

@@ -20,13 +20,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: forge-crowdsec-host-artifacts-${${ github.ref }}
+  group: forge-crowdsec-host-artifacts-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
     if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
-    name: Build and verify ${${ matrix.product }}
+    name: Build and verify ${{ matrix.product }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -36,7 +36,7 @@ jobs:
           - crowdsec-firewall-bouncer
           - crowdsec-ebpf-bouncer
     env:
-      PRODUCT: ${${ matrix.product }}
+      PRODUCT: ${{ matrix.product }}
 
     steps:
       - name: Check out the mirrored Forge product definitions
@@ -63,8 +63,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: forge-${${ matrix.product }}-host-artifact
-          path: ${${ runner.temp }}/${${ matrix.product }}/
+          name: forge-${{ matrix.product }}-host-artifact
+          path: ${${ runner.temp }}/${{ matrix.product }}/
           if-no-files-found: warn
           retention-days: 7
 

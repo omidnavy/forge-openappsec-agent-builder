@@ -32,8 +32,7 @@ finish() {
   docker exec "${engine}" /usr/local/bin/cscli -c /etc/crowdsec/config.yaml decisions list -o json \
     > "${work}/diagnostics/decisions.json" 2>&1
   docker exec "${firewall}" nft list ruleset > "${work}/diagnostics/nft-ruleset.txt" 2>&1
-  docker exec "${firewall}" cat /tmp/crowdsec-firewall-bouncer.log \
-    > "${work}/diagnostics/firewall-bouncer.log" 2>&1
+  docker logs --timestamps "${firewall}" > "${work}/diagnostics/firewall-bouncer.log" 2>&1
   docker inspect "${engine}" "${firewall}" > "${work}/diagnostics/container-inspect.json" 2>&1
   docker rm -f "${firewall}" "${engine}" >/dev/null 2>&1
   docker network rm "${network}" >/dev/null 2>&1
@@ -96,6 +95,13 @@ test "$ready" = "1" || { docker logs "$engine" >&2 || true; echo "LAPI did not b
 
 docker exec "$engine" /usr/local/bin/cscli -c /etc/crowdsec/config.yaml bouncers add forge-firewall-runtime -k "$bouncer_key" >/dev/null
 
+echo "Preparing the host-native binary and its runtime-only test configuration."
+test_config="$work/crowdsec-firewall-bouncer.yaml"
+cp "$config" "$test_config"
+sed -i 's|^api_url: .*|api_url: http://crowdsec:8080/|' "$test_config"
+sed -i "s|^api_key: .*|api_key: \"$bouncer_key\"|" "$test_config"
+sed -i 's/^update_frequency: .*/update_frequency: 1s/' "$test_config"
+
 echo "Starting a disposable Linux network namespace to host the real Forge binary."
 docker run --detach \
   --name "$firewall" \
@@ -105,24 +111,22 @@ docker run --detach \
   --ip6 "$firewall_v6" \
   --cap-add=NET_ADMIN \
   --security-opt=no-new-privileges \
-  "$FIREWALL_TEST_IMAGE" sleep infinity >/dev/null
-
-docker exec "$firewall" apt-get update -qq
-docker exec "$firewall" apt-get install -y -qq --no-install-recommends nftables busybox-static ca-certificates >/dev/null
-docker cp "$binary" "$firewall:/usr/local/bin/crowdsec-firewall-bouncer"
-# Atlas owns the tables and the packet-filter rules. In set-only mode the
-# bouncer creates/reuses the timed decision sets inside these existing tables.
-docker exec "$firewall" nft add table ip crowdsec
-docker exec "$firewall" nft add table ip6 crowdsec6
-
-sed -i 's|^api_url: .*|api_url: http://crowdsec:8080/|' "$tmp/unpacked/rootfs/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml"
-sed -i "s|^api_key: .*|api_key: \"$bouncer_key\"|" "$tmp/unpacked/rootfs/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml"
-sed -i 's/^update_frequency: .*/update_frequency: 1s/' "$tmp/unpacked/rootfs/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml"
-docker cp "$tmp/unpacked/rootfs/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml" "$firewall:/etc/crowdsec-firewall-bouncer.yaml"
+  --volume "$binary:/usr/local/bin/crowdsec-firewall-bouncer:ro" \
+  --volume "$test_config:/etc/crowdsec-firewall-bouncer.yaml:ro" \
+  "$FIREWALL_TEST_IMAGE" sh -c '
+    set -eu
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends nftables busybox-static ca-certificates >/dev/null
+    mkdir -p /www
+    printf "forge-firewall-ok\n" >/www/index.html
+    # Atlas provisions the tables and policy hooks; the bouncer creates/reuses timed sets.
+    nft add table ip crowdsec
+    nft add table ip6 crowdsec6
+    busybox httpd -f -p 8080 -h /www >/tmp/httpd.log 2>&1 &
+    exec /usr/local/bin/crowdsec-firewall-bouncer -c /etc/crowdsec-firewall-bouncer.yaml
+  ' >/dev/null
 
 echo "Starting the actual statically linked Forge Firewall Bouncer."
-docker exec -d "$firewall" sh -c \
-  'exec /usr/local/bin/crowdsec-firewall-bouncer -c /etc/crowdsec-firewall-bouncer.yaml >/tmp/crowdsec-firewall-bouncer.log 2>&1'
 
 sets_ready=0
 for attempt in $(seq 1 40); do
@@ -131,14 +135,14 @@ for attempt in $(seq 1 40); do
     sets_ready=1
     break
   fi
-  if ! docker exec "$firewall" pgrep -f crowdsec-firewall-bouncer >/dev/null 2>&1; then
-    docker exec "$firewall" cat /tmp/crowdsec-firewall-bouncer.log >&2 || true
+  if [ "$(docker inspect --format='{{.State.Running}}' "$firewall")" != "true" ]; then
+    docker logs "$firewall" >&2 || true
     exit 1
   fi
   sleep 0.5
 done
 test "$sets_ready" = "1" || {
-  docker exec "$firewall" cat /tmp/crowdsec-firewall-bouncer.log >&2 || true
+  docker logs "$firewall" >&2 || true
   echo "The bouncer did not create/reuse both timed nftables sets." >&2
   exit 1
 }
@@ -148,8 +152,6 @@ docker exec "$firewall" nft add rule ip crowdsec atlas_input ip saddr @crowdsec-
 docker exec "$firewall" nft add chain ip6 crowdsec6 atlas_input '{ type filter hook input priority 0; policy accept; }'
 docker exec "$firewall" nft add rule ip6 crowdsec6 atlas_input ip6 saddr @crowdsec6-blacklists counter drop
 
-docker exec "$firewall" sh -c 'mkdir -p /www && printf "forge-firewall-ok\n" >/www/index.html'
-docker exec -d "$firewall" busybox httpd -f -p 8080 -h /www
 server_wait=0
 for attempt in $(seq 1 30); do
   status="$(docker run --rm --network "$network" --ip "$allowed_v4" --ip6 "$allowed_v6" "$CURL_TEST_IMAGE" \

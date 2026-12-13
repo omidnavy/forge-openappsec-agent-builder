@@ -29,7 +29,7 @@ jobs:
       # Immutable manifest digests from the successful Forge reference builds:
       # CrowdSec run 49100983354; HAProxy/SPOA run 49100983376.
       CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
-      SPOA_RUNTIME_IMAGE: ghcr.io/omidnavy/forge@sha256:4a666ac30c2a67f40a3a7dd54486bbb5ccb83f3f01f5d2823de616937245e940
+      SPOA_RUNTIME_IMAGE: ghcr.io/omidnavy/forge@sha256:b722867ab96901367ee74fe18a81e191f21f6031218cc2f77ba5110a82ed31f8
       HAPROXY_RUNTIME_IMAGE: ghcr.io/omidnavy/forge@sha256:00e4d86999bcc0f4409e0226b98485fb1685895d7953cd57c6ae892d016b6f90
       CURL_TEST_IMAGE: curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
 
@@ -76,7 +76,7 @@ jobs:
           ## Forge-built CrowdSec enforcement passed
 
           - CrowdSec Engine v1.8.3 runtime: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
-          - CrowdSec SPOA Bouncer v0.4.0 runtime: ghcr.io/omidnavy/forge@sha256:4a666ac30c2a67f40a3a7dd54486bbb5ccb83f3f01f5d2823de616937245e940
+          - CrowdSec SPOA Bouncer v0.4.0 runtime: ghcr.io/omidnavy/forge@sha256:b722867ab96901367ee74fe18a81e191f21f6031218cc2f77ba5110a82ed31f8
           - HAProxy 3.4.9 runtime: ghcr.io/omidnavy/forge@sha256:00e4d86999bcc0f4409e0226b98485fb1685895d7953cd57c6ae892d016b6f90
           - Product metadata, version, architecture and generic x86-64 profile were checked before the test.
           - A banned test source was denied with HTTP 403; a clean source reached the backend with HTTP 200.

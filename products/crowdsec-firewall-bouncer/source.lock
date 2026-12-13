@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "product": "crowdsec-firewall-bouncer",
+  "version": "v0.0.38",
+  "source": {"repository": "https://github.com/crowdsecurity/cs-firewall-bouncer", "tag": "v0.0.38", "commit": "20bd97a219259190229261b601e9f722178ac40d", "releasedAt": "2026-09-29T08:45:04Z", "license": "MIT"},
+  "build": {"goModuleBaseline": "1.25.2", "goVersion": "1.25.14", "goBuilderImage": "golang:1.25.14-bookworm@sha256:c268a04d59aea0b180ed9946a658cfab9e7b3391dc90eed6e4969ccff98c851f", "cgoEnabled": false, "target": "linux/amd64", "cpuTarget": "generic", "buildTimestamp": "2026-09-29_08:45:04"},
+  "artifact": {"kind": "host-native-bundle", "primaryFormat": "tar.gz", "runtimeContainerRequired": false, "ociRuntimeImage": false},
+  "runtime": {"defaultBackend": "nftables", "nftables": {"ipv4Enabled": true, "ipv6Enabled": true, "setOnly": true, "ipv4Table": "crowdsec", "ipv6Table": "crowdsec6", "ipv4Set": "crowdsec-blacklists", "ipv6Set": "crowdsec6-blacklists"}, "apiKeyEmbedded": false, "serviceEnabledByInstaller": false}
+}

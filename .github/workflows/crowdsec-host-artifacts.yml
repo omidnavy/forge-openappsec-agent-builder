@@ -1,0 +1,81 @@
+name: Build CrowdSec host-native bouncer artifacts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "products/crowdsec-firewall-bouncer/**"
+      - "products/crowdsec-ebpf-bouncer/**"
+      - "tests/crowdsec-host-artifact-smoke.sh"
+      - ".github/workflows/crowdsec-host-artifacts.yml"
+  pull_request:
+    paths:
+      - "products/crowdsec-firewall-bouncer/**"
+      - "products/crowdsec-ebpf-bouncer/**"
+      - "tests/crowdsec-host-artifact-smoke.sh"
+      - ".github/workflows/crowdsec-host-artifacts.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-crowdsec-host-artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Build and verify ${{ matrix.product }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        product:
+          - crowdsec-firewall-bouncer
+          - crowdsec-ebpf-bouncer
+    env:
+      PRODUCT: ${{ matrix.product }}
+
+    steps:
+      - name: Check out the mirrored Forge product definitions
+        uses: actions/checkout@v4
+
+      - name: Set up BuildKit
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and export the host-native artifact
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          output="$RUNNER_TEMP/$PRODUCT"
+          mkdir -p "$output"
+          docker buildx build \
+            --platform linux/amd64 \
+            --file "products/$PRODUCT/Containerfile" \
+            --target artifact \
+            --output "type=local,dest=$output" \
+            "products/$PRODUCT"
+          bash tests/crowdsec-host-artifact-smoke.sh "$PRODUCT" "$output"
+
+      - name: Upload exported host-native bundle and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-${{ matrix.product }}-host-artifact
+          path: ${{ runner.temp }}/${{ matrix.product }}/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record product result
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## $PRODUCT host-native artifact passed"
+            echo "- Built in an isolated linux/amd64 container build."
+            echo "- Exported as a host filesystem artifact; not a runtime OCI image."
+            echo "- Verified tarball checksum, static ELF linkage, product metadata and secret-free configuration."
+            echo "- Executed the installer against a disposable DESTDIR and verified its installed files."
+          } >> "$GITHUB_STEP_SUMMARY"

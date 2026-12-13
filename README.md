@@ -1,6 +1,6 @@
 # Forge open-appsec Agent builder
 
-This public repository is a minimal, isolated execution mirror for building and testing the open-appsec Agent reference definition stored authoritatively in Forge at `products/openappsec-agent/`.
+This public repository is a minimal, isolated execution mirror for building and testing selected Forge product definitions. Its open-appsec Agent inputs mirror products/openappsec-agent/; the two CrowdSec host-native bouncer directories mirror products/crowdsec-firewall-bouncer/ and products/crowdsec-ebpf-bouncer/ from private Forge, which remains the source of truth.
 
 **This repository is not the product source of truth and its OCI images are not the project deliverable.** The durable reference deliverables are the Forge Containerfile, build script, source lock, dependency/runtime contract, CPU-profile definition, and validation documentation. The public mirror exists to run disposable proof builds and downstream integration checks on free public GitHub-hosted runners.
 
@@ -58,3 +58,12 @@ Diagnostics are attached to the successful run as artifact [16696986540](https:/
 - The pinned upstream installer still attempts to copy IPS/Anti-Bot/CSRF resource files absent from the pinned source snapshot; these auxiliary features are not claimed.
 - The successful build and integration cover generic x86-64 only.
 - The build/publisher workflow verifies the reference definition and test image; it does not complete the wider Forge product corpus or implement the Forge application.
+
+
+## CrowdSec host-native artifact builds
+
+This mirror also executes the private Forge definitions for:
+- [CrowdSec Firewall Bouncer](products/crowdsec-firewall-bouncer/README.md): v0.0.38, a dual-stack nftables host-native bundle. The reference profile is set-only; Atlas owns the firewall policy and must pre-create the IPv4/IPv6 decision sets.
+- [CrowdSec eBPF/XDP Bouncer](products/crowdsec-ebpf-bouncer/README.md): pinned experimental IPv4-only fast path. It does not replace the dual-stack nftables bouncer and does not provide automatic fallback.
+
+The dedicated [host-artifact workflow](.github/workflows/crowdsec-host-artifacts.yml) builds each product in a container and exports its tar.gz host bundle. The host runs the binary directly under systemd; the exported product is not a runtime OCI image. The workflow verifies checksums, static linkage, secret-free runtime configuration, and a staging install. Both products passed this build/package validation in [run #49168455257](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257): [Firewall artifact](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257/artifacts/16698783899) and [eBPF artifact](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257/artifacts/16698649290). It does not claim live nftables enforcement or XDP packet-drop validation.

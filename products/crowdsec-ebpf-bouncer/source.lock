@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "product": "crowdsec-ebpf-bouncer",
+  "version": "0.0.0-20250917+ccbaff2",
+  "source": {
+    "repository": "https://github.com/crowdsecurity/cs-ebpf-bouncer",
+    "branch": "main",
+    "commit": "ccbaff2a9d2b36f773e04a50f975c961f8c51138",
+    "commitDate": "2025-09-17T16:13:55Z",
+    "goLicense": "MIT",
+    "bpfProgramLicense": "GPL-3.0-only",
+    "upstreamRelease": null
+  },
+  "build": {
+    "goModuleBaseline": "1.24.1",
+    "goToolchain": "1.24.4",
+    "goBuilderImage": "golang:1.24.4-bookworm@sha256:57c2a5d8fa190d48c3ab19374eee0df78766263072c99c8d569c909335212f44",
+    "debianSnapshot": "20261209T000000Z",
+    "clangAndLibbpf": "Debian Bookworm snapshot packages",
+    "cgoEnabled": false,
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "buildTimestamp": "2025-09-17_16:13:55"
+  },
+  "artifact": {
+    "kind": "host-native-bundle",
+    "primaryFormat": "tar.gz",
+    "runtimeContainerRequired": false,
+    "ociRuntimeImage": false,
+    "maturity": "experimental"
+  },
+  "runtime": {
+    "supportedIpFamilies": ["ipv4"],
+    "unsupportedIpFamilies": ["ipv6"],
+    "xdp": true,
+    "requiresKernelCapabilities": ["CAP_BPF", "CAP_NET_ADMIN"],
+    "apiKeyEmbedded": false,
+    "serviceEnabledByInstaller": false,
+    "automaticFallback": false,
+    "blacklistMapMaxEntries": 16777216,
+    "mapPinning": false
+  }
+}

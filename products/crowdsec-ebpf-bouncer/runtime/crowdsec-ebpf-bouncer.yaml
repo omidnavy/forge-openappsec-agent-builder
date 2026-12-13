@@ -1,0 +1,8 @@
+# Experimental IPv4-only XDP bouncer reference configuration.
+# Replace interface with the real ingress interface on the deployment host.
+api_url: ${API_URL}
+api_key: ${API_KEY}
+interface: eth0
+metrics: false
+log_mode: stdout
+log_level: info

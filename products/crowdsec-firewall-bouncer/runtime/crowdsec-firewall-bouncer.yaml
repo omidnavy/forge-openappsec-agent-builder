@@ -1,0 +1,34 @@
+# Atlas owns the host firewall tables, chains, hooks and policy.
+mode: nftables
+update_frequency: 10s
+log_mode: stdout
+log_level: info
+api_url: ${API_URL}
+api_key: ${API_KEY}
+insecure_skip_verify: false
+disable_ipv6: false
+deny_action: DROP
+supported_decisions_types:
+  - ban
+blacklists_ipv4: crowdsec-blacklists
+blacklists_ipv6: crowdsec6-blacklists
+nftables:
+  ipv4:
+    enabled: true
+    set-only: true
+    table: crowdsec
+    chain: crowdsec-chain
+    priority: -10
+  ipv6:
+    enabled: true
+    set-only: true
+    table: crowdsec6
+    chain: crowdsec6-chain
+    priority: -10
+nftables_hooks:
+  - input
+  - forward
+prometheus:
+  enabled: false
+  listen_addr: 127.0.0.1
+  listen_port: 60601

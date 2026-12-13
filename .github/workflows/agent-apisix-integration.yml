@@ -397,18 +397,18 @@ jobs:
             exit 1
           fi
 
-          {
-            echo "## APISIX + open-appsec integration"
-            echo
-            echo "- Exact APISIX Runtime 1.4.3, APISIX 3.21.0 and NGINX attachment 0.1.0 artifacts assembled."
-            echo "- Agent image metadata and environment use `registered_server=APISIX`."
-            echo "- Agent and APISIX used the upstream-documented `--ipc=host` baseline."
-            echo "- APISIX generated NGINX configuration loaded `ngx_cp_attachment_module.so`."
-            echo "- Benign request reached the backend and returned HTTP 200."
-            echo "- 4 KB request was blocked with HTTP 403 by the disposable 1 KB open-appsec body-size policy."
-            echo
-            echo "This validates the host-IPC integration path for these exact product artifacts. It does not validate the experimental pairwise-IPC candidate."
-          } >> "$GITHUB_STEP_SUMMARY"
+          cat <<'SUMMARY' >> "$GITHUB_STEP_SUMMARY"
+          ## APISIX + open-appsec integration
+
+          - Exact APISIX Runtime 1.4.3, APISIX 3.21.0 and NGINX attachment 0.1.0 artifacts assembled.
+          - Agent image metadata and environment use `registered_server=APISIX`.
+          - Agent and APISIX used the upstream-documented `--ipc=host` baseline.
+          - APISIX generated NGINX configuration loaded `ngx_cp_attachment_module.so`.
+          - Benign request reached the backend and returned HTTP 200.
+          - 4 KB request was blocked with HTTP 403 by the disposable 1 KB open-appsec body-size policy.
+
+          This validates the host-IPC integration path for these exact product artifacts. It does not validate the experimental pairwise-IPC candidate.
+          SUMMARY
 
       - name: Collect integration diagnostics
         if: always()

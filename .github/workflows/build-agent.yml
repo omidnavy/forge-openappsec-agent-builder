@@ -141,6 +141,10 @@ jobs:
           test "$entrypoint" = '["/cp-nano-agent"]'
           test "$command" = '["--standalone"]'
           test "$user" = "0:0"
+          source_label="$(docker image inspect "$RUNTIME_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.source" }}')"
+          test "$source_label" = "https://github.com/omidnavy/forge"
+          artifact_source_label="$(docker image inspect "$ARTIFACT_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.source" }}')"
+          test "$artifact_source_label" = "https://github.com/omidnavy/forge"
           envs="$(docker image inspect "$RUNTIME_IMAGE" --format '{{range .Config.Env}}{{println .}}{{end}}')"
           grep -Fx "registered_server=nginx" <<< "$envs"
           grep -Fx "OPENAPPSEC_NANO_AGENT=TRUE" <<< "$envs"
@@ -162,5 +166,5 @@ jobs:
             echo
             echo "Artifact and runtime images were built and validated locally on the public runner."
             echo "No images or build outputs were published publicly."
-            echo "Private GHCR delivery remains a separate gate requiring explicit package Actions access."
+            echo "Private GHCR delivery remains a separate gate requiring the owner-managed GHCR_TOKEN secret in the manual publisher; this public build workflow never receives private package write access."
           } >> "$GITHUB_STEP_SUMMARY"

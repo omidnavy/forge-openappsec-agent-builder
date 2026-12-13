@@ -46,7 +46,7 @@ jobs:
           test "$(jq -er '.build.yq.version' "$lock")" = "v4.54.3"
           printf '%s' "$(jq -er '.build.yq.sha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
           printf '%s' "$(jq -er '.build.yq.licenseSha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
-          test "$(jq -er '.runtime.registeredServer' "$lock")" = "nginx"
+          test "$(jq -er '.runtime.registeredServer' "$lock")" = "APISIX"
           test "$(jq -er '.runtime.defaultArguments[0]' "$lock")" = "--standalone"
           test "$(jq -r '.runtime.agentTokenEmbedded' "$lock")" = "false"
           test "$(jq -r '.runtime.advancedModelIncluded' "$lock")" = "false"
@@ -111,7 +111,7 @@ jobs:
               *) echo "Unexpected installer launcher for $package" >&2; exit 1 ;;
             esac
           done
-          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6b6df51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "nginx"' "$out/metadata.json" >/dev/null
+          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6b6df51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "APISIX"' "$out/metadata.json" >/dev/null
           jq -e '.runtime.containerUser == "0:0" and .runtime.entrypoint == "/cp-nano-agent" and .runtime.defaultArguments == ["--standalone"]' "$out/metadata.json" >/dev/null
           patch_sha="$(jq -er '.build.sourcePatches[0].sha256' "$out/metadata.json")"
           printf '%s  %s\n' "$patch_sha" "$out/artifacts/development/openappsec-agent-source-fixes.patch" | sha256sum --check --strict
@@ -150,7 +150,7 @@ jobs:
           artifact_source_label="$(docker image inspect "$ARTIFACT_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.source" }}')"
           test "$artifact_source_label" = "https://github.com/omidnavy/forge"
           envs="$(docker image inspect "$RUNTIME_IMAGE" --format '{{range .Config.Env}}{{println .}}{{end}}')"
-          grep -Fx "registered_server=nginx" <<< "$envs"
+          grep -Fx "registered_server=APISIX" <<< "$envs"
           grep -Fx "OPENAPPSEC_NANO_AGENT=TRUE" <<< "$envs"
           docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -n /entry.sh
           for package in \

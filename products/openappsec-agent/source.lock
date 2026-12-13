@@ -102,11 +102,13 @@
       "/var/tmp"
     ],
     "ipc": {
-      "upstreamDocumentedMode": "shareable Agent IPC + service:Agent for NGINX; host IPC in upstream APISIX example",
-      "forgeTargetMode": "private-container-pair",
+      "upstreamDocumentedMode": "host IPC; upstream README states --ipc=host is mandatory for sharing memory with a protected attachment, and official APISIX Compose assigns host IPC to both Agent and gateway",
+      "forgeTargetMode": "private-container-pair candidate (experimental; not supported until exact attachment integration test passes)",
+      "pairwiseIpcCandidate": "shareable Agent IPC + APISIX Runtime joins the Agent IPC namespace",
       "gatewayJoinsAgentNamespace": true,
-      "hostIpcRequired": false,
-      "validation": "pending exact APISIX Runtime and attachment integration test"
+      "hostIpcRequiredByUpstream": true,
+      "hostIpcRequiredForForgeCandidate": null,
+      "validation": "pending exact APISIX Runtime and attachment integration test; do not treat pairwise mode as supported"
     },
     "agentTokenEmbedded": false,
     "advancedModelIncluded": false,

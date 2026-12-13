@@ -23,7 +23,7 @@ A push to `main` builds and verifies the build-artifact and runtime images local
 
 ## Validation boundary
 
-APISIX-targeted public build [#49134992318](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49134992318) completed successfully with `registered_server=APISIX`. It freshly fetched the pinned source commit, built both OCI targets, verified artifact provenance/checksums and the runtime contract, and passed the standalone startup smoke test. The smoke test confirmed the Nano watchdog process, successful HTTP Transaction Handler installation, and running Docker-mode `k8s-log-file-handler.sh` supervisor. The upstream C++ project's test suite is not claimed as run. Earlier build [#49132347849] used `registered_server=nginx` and remains historical generic-NGINX evidence only.
+APISIX-targeted public build [#49142719333](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142719333) completed successfully with `registered_server=APISIX`. It freshly fetched the pinned source commit, built both OCI targets, verified provenance/checksums and the runtime contract, and passed the standalone startup smoke test. The test confirmed the watchdog, HTTP Transaction Handler supervisor and Agent Cache process remain running. The runtime image includes Debian `liblzf1` and passed the `liblzf.so.1` presence check. The upstream C++ project's test suite is not claimed as run. Earlier build [#49132347849] used `registered_server=nginx` and remains historical generic-NGINX evidence only.
 
 ## APISIX traffic integration
 
@@ -37,7 +37,7 @@ The workflow has read-only repository/package use; it does not push or modify an
 
 **Verified traffic integration:** run [#49142728050](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142728050) completed successfully against APISIX Runtime 1.4.3, APISIX 3.21.0, NGINX Attachment 0.1.0, and the APISIX-configured Agent image. It verified the HTTP Transaction Handler process and attachment-specific shared-memory socket; a benign request reached the backend (HTTP 200), and a test-only 4 KB request was blocked (HTTP 403) under a pinned 1 KB body-size policy. The test used upstream-documented host IPC. The experimental private pairwise-IPC candidate remains unvalidated.
 
-**Agent Cache runtime correction pending:** the same diagnostic artifact revealed `liblzf.so.1` was missing from the previously published Agent image, causing the Agent Cache process to crash. The source-of-truth Containerfile and source.lock now include Debian `liblzf1`; the build and publisher workflows also assert the library is present and the Cache process stays running. APISIX-specific rebuild [#49142719333](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142719333) is still running, and the private GHCR tags have not yet been replaced. Final publication and a repeat integration test against the corrected image are still required.
+**Agent Cache runtime correction built:** diagnostics from integration run #49142728050 exposed the missing `liblzf.so.1` dependency in the previously published image. The source-of-truth Containerfile and source.lock now include Debian `liblzf1`; build [#49142719333](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142719333) passed the library-presence assertion and standalone smoke test with Agent Cache running. The private GHCR tags still point to the earlier image and must be replaced before the final integration rerun.
 
 ## Private GHCR publication
 

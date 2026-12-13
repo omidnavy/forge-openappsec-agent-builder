@@ -53,10 +53,10 @@ jobs:
           mkdir -p "$output"
           docker buildx build \
             --platform linux/amd64 \
-            --file "$PRODUCT/Containerfile" \
+            --file "products/$PRODUCT/Containerfile" \
             --target artifact \
             --output "type=local,dest=$output" \
-            "$PRODUCT"
+            "products/$PRODUCT"
           bash tests/crowdsec-host-artifact-smoke.sh "$PRODUCT" "$output"
 
       - name: Upload exported host-native bundle and build evidence

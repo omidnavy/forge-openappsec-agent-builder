@@ -114,11 +114,9 @@ jobs:
           mkdir -p "$rootfs/usr/local/apisix/conf"
           cat > "$rootfs/usr/local/apisix/conf/config.yaml" <<'APISIX_CONFIG'
           deployment:
-            role: traditional
-            role_traditional:
+            role: data_plane
+            role_data_plane:
               config_provider: yaml
-            admin:
-              enable_admin: false
           apisix:
             node_listen: 9080
           nginx_config:
@@ -158,6 +156,12 @@ jobs:
             --build-arg BASE_IMAGE="$BUILD_BASE_IMAGE" \
             --tag local/forge-apisix-appsec-integration:3.21.0 \
             "$build"
+
+          # Validate the same file-driven data-plane mode used by the official
+          # APISIX standalone Docker entrypoint. This forces APISIX to parse
+          # config.yaml + apisix.yaml and generates nginx.conf before traffic.
+          docker run --rm --entrypoint /usr/local/bin/apisix \
+            local/forge-apisix-appsec-integration:3.21.0 test
 
           docker run --rm --entrypoint /bin/sh \
             local/forge-apisix-appsec-integration:3.21.0 -ec '
@@ -358,6 +362,9 @@ jobs:
           done
           docker cp "$AGENT_NAME:/var/log/nano_agent/." "$out/diagnostics/agent-files/" 2>/dev/null || true
           docker cp "$GATEWAY_NAME:/usr/local/apisix/logs/." "$out/diagnostics/apisix-files/" 2>/dev/null || true
+          docker cp "$GATEWAY_NAME:/usr/local/apisix/conf/config.yaml" "$out/diagnostics/apisix-config.yaml" 2>/dev/null || true
+          docker cp "$GATEWAY_NAME:/usr/local/apisix/conf/apisix.yaml" "$out/diagnostics/apisix-routes.yaml" 2>/dev/null || true
+          docker cp "$GATEWAY_NAME:/usr/local/apisix/conf/nginx.conf" "$out/diagnostics/apisix-nginx.conf" 2>/dev/null || true
           docker exec "$AGENT_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \
             > "$out/diagnostics/agent-shm.txt" 2>&1 || true
           docker exec "$GATEWAY_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \

@@ -40,6 +40,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV OPENAPPSEC_NANO_AGENT=TRUE
 ENV registered_server=nginx
 
+LABEL org.opencontainers.image.source="https://github.com/omidnavy/forge" \
+      org.opencontainers.image.title="System Atlas Factory Forge - open-appsec Agent runtime" \
+      org.opencontainers.image.version="0.1.0"
+
+
 RUN set -eux; \
     rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
     printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
@@ -65,7 +70,8 @@ CMD ["--standalone"]
 
 FROM scratch AS artifact
 ARG CPU_TARGET=generic
-LABEL org.opencontainers.image.title="System Atlas Factory Forge - open-appsec Agent artifact" \
+LABEL org.opencontainers.image.source="https://github.com/omidnavy/forge" \
+      org.opencontainers.image.title="System Atlas Factory Forge - open-appsec Agent artifact" \
       org.opencontainers.image.description="Source-built open-appsec Nano Agent and required HTTP inspection services" \
       org.opencontainers.image.version="0.1.0" \
       org.opencontainers.image.vendor="System Atlas Factory"

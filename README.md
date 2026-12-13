@@ -12,14 +12,18 @@ A push to `main` builds and verifies the build-artifact and runtime images local
 
 ## Product inputs
 
-- Containerfile and build script copied from Forge PR #11.
-- Source commit, Debian snapshot, yq release and checksums pinned in `source.lock`.
+- The Containerfile and `source.lock` are copied from Forge PR #11.
+- The build script keeps the GraphQL generated-header include workaround and stages generated Bison support headers in the disposable source checkout.
+- It also applies one narrowly scoped, deterministic CMake install-rule correction for the pinned upstream `nginx_conf_collector` target. The exact patch is retained in the development artifact and its SHA-256 is recorded in generated metadata.
+- The upstream source commit, Debian package snapshot, yq release and checksums are pinned in `source.lock`.
 - Upstream source license: Apache-2.0. Upstream third-party and EULA notices are retained in the generated image artifacts.
 
 ## Validation boundary
 
-A successful build validates compilation, the upstream service installer bundles, artifact provenance, runtime filesystem/entrypoint contracts, and image integrity. It does **not** by itself prove Agent/attachment IPC or real HTTP inspection. Those remain separate integration tests against the exact APISIX Runtime and attachment images.
+A successful build validates compilation, the upstream service installer bundles, artifact provenance, runtime filesystem/entrypoint contracts, and image integrity. The upstream C++ project's test suite is not claimed as run by this initial workflow.
+
+A successful image build does **not** by itself prove Agent/attachment IPC or real HTTP inspection. Those remain separate integration tests against the exact APISIX Runtime and attachment images.
 
 ## Registry publication
 
-The first workflow intentionally performs no registry push. A later, separate publication step will target the existing private package `ghcr.io/omidnavy/forge`, after repository package access is explicitly configured. Credentials and registration tokens are not stored in this repository.
+The first workflow intentionally performs no registry push. A later, separate publication step will target the existing private package `ghcr.io/omidnavy/forge`, after repository package Actions access is explicitly configured. Credentials and registration tokens are not stored in this repository.

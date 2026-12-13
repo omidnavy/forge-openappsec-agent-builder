@@ -251,7 +251,7 @@ cat > /opt/forge/metadata.json <<META
     "entrypoint": "/cp-nano-agent",
     "defaultArguments": ["--standalone"],
     "containerUser": "0:0",
-    "registeredServer": "nginx",
+    "registeredServer": "APISIX",
     "writablePaths": [
       "/etc/cp/conf",
       "/etc/cp/data",
@@ -290,8 +290,8 @@ cat > "$DEVELOPMENT_ROOT/README.txt" <<'NOTE'
 The runtime image preserves upstream open-appsec Nano service installers.
 At startup, /cp-nano-agent --standalone installs orchestration, HTTP Transaction
 Handler, Attachment Registration Manager and Agent Cache. The Agent expects
-registered_server=nginx and must share an IPC namespace with its protected
-NGINX attachment. No cloud registration token or advanced model is included.
+registered_server=APISIX and must share an IPC namespace with its protected
+APISIX NGINX attachment. No cloud registration token or advanced model is included.
 
 The development artifact includes openappsec-agent-source-fixes.patch. It corrects
 one pinned upstream CMake install(PROGRAMS) rule to resolve the already-built

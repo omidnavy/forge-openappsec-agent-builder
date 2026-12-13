@@ -67,3 +67,12 @@ This mirror also executes the private Forge definitions for:
 - [CrowdSec eBPF/XDP Bouncer](products/crowdsec-ebpf-bouncer/README.md): pinned experimental IPv4-only fast path. It does not replace the dual-stack nftables bouncer and does not provide automatic fallback.
 
 The dedicated [host-artifact workflow](.github/workflows/crowdsec-host-artifacts.yml) builds each product in a container and exports its tar.gz host bundle. The host runs the binary directly under systemd; the exported product is not a runtime OCI image. The workflow verifies checksums, static linkage, secret-free runtime configuration, and a staging install. Both products passed this build/package validation in [run #49168455257](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257): [Firewall artifact](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257/artifacts/16698783899) and [eBPF artifact](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257/artifacts/16698649290). It does not claim live nftables enforcement or XDP packet-drop validation.
+
+
+### Live host-native enforcement tests
+
+The host-artifact workflow now follows the build/package gate with two disposable runtime labs:
+- The Firewall Bouncer test starts the actual exported binary in an isolated Linux network namespace, provisions Atlas-style IPv4/IPv6 tables and input rules, then verifies LAPI ban propagation, packet drops, clean-source allowance, decision deletion and restored connectivity.
+- The eBPF test starts the actual pinned daemon with CAP_BPF/CAP_NET_ADMIN, attaches its XDP program to a disposable veth ingress interface, then verifies IPv4 ban propagation, early packet drops, unblocking after deletion and link detachment on daemon shutdown.
+
+These tests make no changes to the hosted runner's real firewall or production interfaces; all packet paths use disposable namespaces. The XDP test is intentionally IPv4-only because that is the limitation of the pinned upstream code.

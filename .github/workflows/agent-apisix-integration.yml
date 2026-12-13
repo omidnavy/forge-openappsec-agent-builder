@@ -261,7 +261,20 @@ jobs:
           docker exec "$AGENT_NAME" test -L /etc/cp/conf/local_policy.yaml
           policy_target="$(docker exec "$AGENT_NAME" readlink /etc/cp/conf/local_policy.yaml)"
           test "$policy_target" = "/ext/appsec/local_policy.yaml"
-          docker exec "$AGENT_NAME" open-appsec-ctl --apply-policy
+
+          set +e
+          policy_apply_output="$(docker exec "$AGENT_NAME" open-appsec-ctl --apply-policy 2>&1)"
+          policy_apply_status=$?
+          set -e
+          printf '%s\\n' "$policy_apply_output"
+          if [ "$policy_apply_status" -eq 1 ] && grep -Fq "New policy applied." <<< "$policy_apply_output"; then
+            echo "Upstream policy apply completed (the pinned CLI returns status 1 after its success message)."
+          elif [ "$policy_apply_status" -eq 0 ] && grep -Fq "Policy didn't changed." <<< "$policy_apply_output"; then
+            echo "The auto-policy loader already applied the test policy."
+          else
+            echo "Agent policy application failed (exit=$policy_apply_status)." >&2
+            exit 1
+          fi
 
           docker run --detach --name "$GATEWAY_NAME" \
             --network "$TEST_NETWORK" \

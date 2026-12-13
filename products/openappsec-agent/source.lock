@@ -92,7 +92,7 @@
     "defaultArguments": [
       "--standalone"
     ],
-    "registeredServer": "nginx",
+    "registeredServer": "APISIX",
     "containerUser": "0:0",
     "writablePaths": [
       "/etc/cp/conf",
@@ -126,7 +126,7 @@
       "HTTP transaction handler readiness",
       "attachment registration",
       "private IPC namespace shared only by Agent and APISIX Runtime",
-      "real HTTP request inspection through the NGINX attachment"
+      "real HTTP request inspection through the APISIX NGINX attachment"
     ]
   },
   "artifactInterfaces": {

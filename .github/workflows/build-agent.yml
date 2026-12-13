@@ -53,6 +53,19 @@ jobs:
           test "$(jq -r '.runtime.advancedModelIncluded' "$lock")" = "false"
           bash -n products/openappsec-agent/build.sh
 
+      - name: Freshly verify the pinned upstream commit is fetchable
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit="$(jq -er '.source.commit' products/openappsec-agent/source.lock)"
+          probe="$RUNNER_TEMP/openappsec-source-pin-check.git"
+          git init --bare --quiet "$probe"
+          git -C "$probe" remote add origin https://github.com/openappsec/openappsec.git
+          GIT_TERMINAL_PROMPT=0 git -C "$probe" fetch --quiet --no-tags --depth=1 origin "$source_commit"
+          fetched_commit="$(git -C "$probe" rev-parse FETCH_HEAD)"
+          test "$fetched_commit" = "$source_commit"
+          git -C "$probe" show -s --format='Verified upstream source: %H%nCommit date: %cI%nSubject: %s' FETCH_HEAD
+
       - name: Build standalone Agent artifact image
         shell: bash
         run: |

@@ -162,6 +162,43 @@ jobs:
           done
           docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c 'test -d /etc/cp/conf && test -d /etc/cp/data && test -d /var/log/nano_agent && test -d /dev/shm'
 
+      - name: Smoke-test standalone Agent and HTTP Transaction Handler startup (upstream IPC baseline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=openappsec-agent-startup-smoke
+          cleanup() {
+            docker logs "$name" > "$RUNNER_TEMP/openappsec-agent-startup-smoke.log" 2>&1 || true
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --detach --name "$name" --ipc=host "$RUNTIME_IMAGE" --standalone
+          ready=0
+          for _ in $(seq 1 90); do
+            state="$(docker inspect --format '{{.State.Status}}' "$name")"
+            if [ "$state" != "running" ]; then
+              echo "Agent exited during standalone startup (state=$state)." >&2
+              docker logs "$name" >&2 || true
+              exit 1
+            fi
+            if docker exec "$name" test -e /etc/cp/watchdog/wd.startup 2>/dev/null \\
+              && docker exec "$name" grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log 2>/dev/null \\
+              && docker exec "$name" test -x /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler 2>/dev/null \\
+              && docker exec "$name" bash -c 'ps -eo args | grep -F "/etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler" | grep -v grep' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "Agent did not reach watchdog and HTTP Transaction Handler process startup." >&2
+            docker logs "$name" >&2 || true
+            docker exec "$name" bash -c 'ps -ef; find /etc/cp/watchdog -maxdepth 1 -type f -print' >&2 || true
+            exit 1
+          fi
+          echo "Standalone Agent startup reached watchdog; HTTP Transaction Handler install completed and its process is running."
+          docker exec "$name" bash -c 'ps -eo pid,comm,args | grep -E "cp-nano-watchdog|cp-nano-http-transaction-handler" | grep -v grep'
+
       - name: Require the dedicated GHCR publisher secret
         shell: bash
         env:

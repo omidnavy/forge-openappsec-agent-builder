@@ -257,7 +257,10 @@ jobs:
             exit 1
           fi
 
-          docker exec "$AGENT_NAME" test -s /etc/cp/policy/local_policy.yaml
+          docker exec "$AGENT_NAME" test -s /etc/cp/conf/local_policy.yaml
+          docker exec "$AGENT_NAME" test -L /etc/cp/conf/local_policy.yaml
+          policy_target="$(docker exec "$AGENT_NAME" readlink /etc/cp/conf/local_policy.yaml)"
+          test "$policy_target" = "/ext/appsec/local_policy.yaml"
           docker exec "$AGENT_NAME" open-appsec-ctl --apply-policy
 
           docker run --detach --name "$GATEWAY_NAME" \

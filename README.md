@@ -25,6 +25,16 @@ A push to `main` builds and verifies the build-artifact and runtime images local
 
 Historical generic-NGINX build [#49132347849](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49132347849) validated compilation, all four upstream service installer bundles, artifact provenance/checksums, runtime filesystem/entrypoint contracts, and standalone Agent startup. The smoke test confirmed the watchdog process, completed HTTP Transaction Handler install, and running Docker-mode `k8s-log-file-handler.sh` supervisor. Its `registered_server=nginx` setting was not the correct APISIX target; this evidence does not validate the APISIX-configured Agent. The APISIX build must rerun the same gates with `registered_server=APISIX`. The upstream C++ project's test suite is not claimed as run.
 
+## APISIX traffic integration
+
+After a successful APISIX-configured Agent rebuild and private publication, run the manual workflow `.github/workflows/agent-apisix-integration.yml` from `main`.
+
+It pulls the exact private Forge artifacts for APISIX Runtime 1.4.3, APISIX 3.21.0 and open-appsec NGINX Attachment 0.1.0, plus the APISIX-configured Agent artifact/runtime pair. It assembles a disposable gateway image, loads the attachment through APISIX's main-configuration snippet, and starts the Agent and gateway using the upstream-documented host-IPC baseline.
+
+The test mounts the pinned upstream local policy into `/ext/appsec`, applies it in a disposable environment, verifies a benign request reaches the backend, then verifies a test-only oversized request is blocked. It uploads logs, shared-memory listings and process diagnostics when the run finishes. No production service or policy is changed.
+
+This workflow is manual-only and has read-only repository/package use; it does not push or modify any image. It validates the upstream host-IPC path only. The experimental private pairwise-IPC candidate remains unsupported until tested separately.
+
 ## Private GHCR publication
 
 The normal build workflow does not push images. The separate `.github/workflows/publish-agent.yml` workflow is manual-only and rebuilds and validates the artifact and runtime images before publishing them to the dedicated private package `ghcr.io/omidnavy/forge-openappsec-agent`:

@@ -33,7 +33,7 @@ The normal build workflow does not push images. The separate `.github/workflows/
 - Pulled image IDs match the images built in the workflow.
 - Agent installer files and provenance remain present.
 
-Before running it, the `forge-openappsec-agent-builder` repository must be granted **Write** under the package's **Manage Actions access** settings. After successful publication, remove that repository's temporary package access. GitHub warns that granting a public repository access to a private package may also let forks access it; this builder deliberately has no `pull_request` build or publication trigger. Review this tradeoff before granting access.
+Before running it, the `forge-openappsec-agent-builder` repository must be granted **Write** under the package's **Manage Actions access** settings. Keep that access only while publication and any follow-up authenticated integration tests that need to pull the private images are being performed; then remove the repository's temporary package access. GitHub warns that granting a public repository access to a private package may also let forks access it; this builder deliberately has no `pull_request` build or publication trigger. Review this tradeoff before granting access.
 
 The publisher job runs only from the canonical repository's `main` branch; forked repositories and non-main refs are rejected by an explicit job condition. The workflow has no `pull_request` trigger.
 

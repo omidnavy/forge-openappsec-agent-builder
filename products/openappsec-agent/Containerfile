@@ -38,7 +38,7 @@ ARG DEBIAN_SNAPSHOT=20261209T000000Z
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV OPENAPPSEC_NANO_AGENT=TRUE
-ENV registered_server=nginx
+ENV registered_server=APISIX
 
 LABEL org.opencontainers.image.source="https://github.com/omidnavy/forge" \
       org.opencontainers.image.title="System Atlas Factory Forge - open-appsec Agent runtime" \

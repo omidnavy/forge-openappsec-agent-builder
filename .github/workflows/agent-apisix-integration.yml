@@ -69,7 +69,7 @@ jobs:
 
           jq -e '.product == "apisix-runtime" and .version == "1.4.3"' "$out/apisix-runtime-metadata.json" >/dev/null
           jq -e '.product == "apisix" and .version == "3.21.0"' "$out/apisix-metadata.json" >/dev/null
-          jq -e '.product == "openappsec-nginx-attachment" and .version == "0.1.0" and .build.nginxModule == "ngx_cp_attachment_module.so"' "$out/attachment-metadata.json" >/dev/null
+          jq -e '.product == "openappsec-nginx-attachment" and .version == "0.1.0" and .integration.modulePath == "/usr/lib/nginx/modules/ngx_cp_attachment_module.so"' "$out/attachment-metadata.json" >/dev/null
           jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .runtime.registeredServer == "APISIX"' "$out/agent-metadata.json" >/dev/null
 
           agent_envs="$(docker image inspect "$AGENT_IMAGE:$AGENT_RUNTIME_TAG" --format '{{range .Config.Env}}{{println .}}{{end}}')"
@@ -113,6 +113,8 @@ jobs:
             role: traditional
             role_traditional:
               config_provider: yaml
+            admin:
+              enable_admin: false
           apisix:
             node_listen: 9080
           nginx_config:

@@ -40,6 +40,14 @@ if grep -Fq 'ETH_P_IPV6' bpf/xdp_block_and_stats.c; then die "Source changed: IP
 
 go mod download
 go mod verify
+
+# Debian places x86 UAPI asm headers in its multiarch include directory.
+# Clang's BPF target does not automatically search that host path.
+if [[ ! -e /usr/include/asm ]]; then
+  [[ -d /usr/include/x86_64-linux-gnu/asm ]] || die "Debian x86_64 UAPI asm headers are missing."
+  ln -s x86_64-linux-gnu/asm /usr/include/asm
+fi
+
 make build BUILD_VERSION="$VERSION" BUILD_TIMESTAMP="$BUILD_TIMESTAMP" BUILD_TAG="$COMMIT"
 make test BUILD_VERSION="$VERSION" BUILD_TIMESTAMP="$BUILD_TIMESTAMP" BUILD_TAG="$COMMIT"
 

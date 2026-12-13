@@ -1,0 +1,86 @@
+name: Integrate Forge-built CrowdSec with HAProxy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tests/crowdsec-haproxy-integration.sh"
+      - ".github/workflows/crowdsec-haproxy-integration.yml"
+  pull_request:
+    paths:
+      - "tests/crowdsec-haproxy-integration.sh"
+      - ".github/workflows/crowdsec-haproxy-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-crowdsec-haproxy-integration
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Forge CrowdSec Engine + SPOA Bouncer + HAProxy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Immutable manifest digests from the successful Forge reference builds:
+      # CrowdSec run 49100983354; HAProxy/SPOA run 49100983376.
+      CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+      SPOA_RUNTIME_IMAGE: ghcr.io/omidnavy/forge@sha256:4a666ac30c2a67f40a3a7dd54486bbb5ccb83f3f01f5d2823de616937245e940
+      HAPROXY_RUNTIME_IMAGE: ghcr.io/omidnavy/forge@sha256:00e4d86999bcc0f4409e0226b98485fb1685895d7953cd57c6ae892d016b6f90
+      CURL_TEST_IMAGE: curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
+
+    steps:
+      - name: Check out the integration harness
+        uses: actions/checkout@v4
+
+      - name: Authenticate to the private Forge GHCR package
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Validate the integration harness and immutable image pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tests/crowdsec-haproxy-integration.sh
+          for image in "$CROWDSEC_ENGINE_IMAGE" "$SPOA_RUNTIME_IMAGE" "$HAPROXY_RUNTIME_IMAGE" "$CURL_TEST_IMAGE"; do
+            printf '%s\n' "$image" | grep -Eq '^.+@sha256:[0-9a-f]{64}$'
+          done
+
+      - name: Run Forge-built CrowdSec to HAProxy enforcement test
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/crowdsec-haproxy-integration.sh
+
+      - name: Publish integration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-crowdsec-haproxy-integration-diagnostics
+          path: ${{ runner.temp }}/forge-crowdsec-haproxy-*/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record integration result
+        if: success()
+        shell: bash
+        run: |
+          cat <<'SUMMARY' >> "$GITHUB_STEP_SUMMARY"
+          ## Forge-built CrowdSec enforcement passed
+
+          - CrowdSec Engine v1.8.3 runtime: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+          - CrowdSec SPOA Bouncer v0.4.0 runtime: ghcr.io/omidnavy/forge@sha256:4a666ac30c2a67f40a3a7dd54486bbb5ccb83f3f01f5d2823de616937245e940
+          - HAProxy 3.4.9 runtime: ghcr.io/omidnavy/forge@sha256:00e4d86999bcc0f4409e0226b98485fb1685895d7953cd57c6ae892d016b6f90
+          - Product metadata, version, architecture and generic x86-64 profile were checked before the test.
+          - A banned test source was denied with HTTP 403; a clean source reached the backend with HTTP 200.
+          - All three containers ran non-root with read-only root filesystems. The SPOA Unix socket was checked for owner 65532:997 and mode 0660.
+
+          The images are Forge-built products; the runner only pulls and tests them. No image is rebuilt or published by this integration workflow.
+          SUMMARY

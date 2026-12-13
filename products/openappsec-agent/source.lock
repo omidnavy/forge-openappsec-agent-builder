@@ -80,13 +80,14 @@
       "libicu76",
       "libjemalloc2",
       "liblua5.4-0",
+      "liblzf1",
       "libpcre2-8-0",
+      "libssl3t64",
       "libstdc++6",
       "libunwind8",
       "libxml2",
       "procps",
-      "zlib1g",
-      "libssl3t64"
+      "zlib1g"
     ],
     "entrypoint": "/cp-nano-agent",
     "defaultArguments": [

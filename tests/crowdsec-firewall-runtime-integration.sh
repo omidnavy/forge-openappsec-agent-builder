@@ -48,7 +48,6 @@ archive="$(find "$dist" -maxdepth 1 -type f -name 'crowdsec-firewall-bouncer-*.t
 test -n "$archive"
 (cd "$dist" && sha256sum -c "$(basename "$archive").sha256")
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' RETURN 2>/dev/null || true
 mkdir -p "$tmp/unpacked"
 tar -xzf "$archive" -C "$tmp/unpacked"
 rootfs="$tmp/unpacked/rootfs"
@@ -111,8 +110,6 @@ docker run --detach \
 docker exec "$firewall" apt-get update -qq
 docker exec "$firewall" apt-get install -y -qq --no-install-recommends nftables busybox-static ca-certificates >/dev/null
 docker cp "$binary" "$firewall:/usr/local/bin/crowdsec-firewall-bouncer"
-docker cp "$config" "$firewall:/etc/crowdsec-firewall-bouncer.yaml"
-
 # Atlas owns the tables and the packet-filter rules. In set-only mode the
 # bouncer creates/reuses the timed decision sets inside these existing tables.
 docker exec "$firewall" nft add table ip crowdsec
@@ -151,7 +148,8 @@ docker exec "$firewall" nft add rule ip crowdsec atlas_input ip saddr @crowdsec-
 docker exec "$firewall" nft add chain ip6 crowdsec6 atlas_input '{ type filter hook input priority 0; policy accept; }'
 docker exec "$firewall" nft add rule ip6 crowdsec6 atlas_input ip6 saddr @crowdsec6-blacklists counter drop
 
-docker exec "$firewall" sh -c 'mkdir -p /www && printf "forge-firewall-ok\n" >/www/index.html && busybox httpd -f -p 8080 -h /www >/tmp/httpd.log 2>&1' &
+docker exec "$firewall" sh -c 'mkdir -p /www && printf "forge-firewall-ok\n" >/www/index.html'
+docker exec -d "$firewall" busybox httpd -f -p 8080 -h /www
 server_wait=0
 for attempt in $(seq 1 30); do
   status="$(docker run --rm --network "$network" --ip "$allowed_v4" --ip6 "$allowed_v6" "$CURL_TEST_IMAGE" \

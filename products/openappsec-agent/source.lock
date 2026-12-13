@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "product": "openappsec-agent",
+  "version": "0.1.0",
+  "source": {
+    "repository": "https://github.com/openappsec/openappsec.git",
+    "branch": "main",
+    "commit": "c737e255c5f0c520cee99ab6b6df51c5f4e355a2",
+    "commitDate": "2026-12-02T15:21:45Z",
+    "upstreamBuildVersion": "private",
+    "license": "Apache-2.0"
+  },
+  "build": {
+    "platform": "linux/amd64",
+    "cpuTarget": "generic",
+    "builderImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "buildSystem": "CMake",
+    "buildTargets": [
+      "all",
+      "package"
+    ],
+    "cxxFlags": "-march=x86-64 -mtune=generic -O2 -fPIC -Wall -Wno-terminate",
+    "yq": {
+      "repository": "https://github.com/mikefarah/yq",
+      "version": "v4.54.3",
+      "url": "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64",
+      "sha256": "129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973",
+      "licenseUrl": "https://raw.githubusercontent.com/mikefarah/yq/v4.54.3/LICENSE",
+      "licenseSha256": "697db34dabb21562fe84487a2ccd031fbd45382b89c2cbdec8ef31682c486040"
+    },
+    "buildPackages": [
+      "ca-certificates",
+      "build-essential",
+      "cmake",
+      "curl",
+      "git",
+      "gdb",
+      "libboost-all-dev",
+      "libbrotli-dev",
+      "libcurl4-openssl-dev",
+      "libgmock-dev",
+      "libgtest-dev",
+      "libhiredis-dev",
+      "libicu-dev",
+      "libjemalloc-dev",
+      "liblua5.4-dev",
+      "libmaxminddb-dev",
+      "libpcre2-dev",
+      "libssl-dev",
+      "libunwind-dev",
+      "libxml2-dev",
+      "pkg-config",
+      "procps",
+      "python3",
+      "redis-server",
+      "redis-tools",
+      "zlib1g-dev",
+      "jq"
+    ],
+    "cmakePackageBuilds": [
+      "install-cp-nano-agent.sh",
+      "install-cp-nano-service-http-transaction-handler.sh",
+      "install-cp-nano-attachment-registration-manager.sh",
+      "install-cp-nano-agent-cache.sh"
+    ]
+  },
+  "runtime": {
+    "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "packages": [
+      "bash",
+      "busybox",
+      "ca-certificates",
+      "coreutils",
+      "curl",
+      "gdb",
+      "libboost-all-dev",
+      "libbrotli1",
+      "libicu76",
+      "libjemalloc2",
+      "liblua5.4-0",
+      "libpcre2-8-0",
+      "libstdc++6",
+      "libunwind8",
+      "libxml2",
+      "procps",
+      "zlib1g",
+      "libssl3t64"
+    ],
+    "entrypoint": "/cp-nano-agent",
+    "defaultArguments": [
+      "--standalone"
+    ],
+    "registeredServer": "nginx",
+    "containerUser": "0:0",
+    "writablePaths": [
+      "/etc/cp/conf",
+      "/etc/cp/data",
+      "/var/log/nano_agent",
+      "/tmp",
+      "/var/tmp"
+    ],
+    "ipc": {
+      "upstreamDocumentedMode": "shareable Agent IPC + service:Agent for NGINX; host IPC in upstream APISIX example",
+      "forgeTargetMode": "private-container-pair",
+      "gatewayJoinsAgentNamespace": true,
+      "hostIpcRequired": false,
+      "validation": "pending exact APISIX Runtime and attachment integration test"
+    },
+    "agentTokenEmbedded": false,
+    "advancedModelIncluded": false,
+    "crowdsecAuxEnabledByDefault": false,
+    "prometheusEnabledByDefault": false
+  },
+  "integration": {
+    "attachmentProduct": "openappsec-nginx-attachment",
+    "attachmentVersion": "0.1.0",
+    "gatewayRuntimeProduct": "apisix-runtime",
+    "gatewayRuntimeVersion": "1.4.3",
+    "nginxCoreVersion": "1.31.9",
+    "tests": [
+      "agent standalone initialization",
+      "HTTP transaction handler readiness",
+      "attachment registration",
+      "private IPC namespace shared only by Agent and APISIX Runtime",
+      "real HTTP request inspection through the NGINX attachment"
+    ]
+  },
+  "artifactInterfaces": {
+    "runtime": "/opt/forge/artifacts/runtime",
+    "development": "/opt/forge/artifacts/development"
+  }
+}

@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder' && github.ref == 'refs/heads/main'
     name: Rebuild, publish and pull-verify private Agent images
     runs-on: ubuntu-latest
     timeout-minutes: 180

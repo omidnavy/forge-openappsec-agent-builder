@@ -57,6 +57,8 @@ COPY --from=builder /opt/forge/agent-image-rootfs/ /
 COPY --from=builder /opt/forge/metadata.json /usr/share/forge/metadata.json
 COPY --from=builder /opt/forge/licenses/ /usr/share/licenses/forge/
 
+USER 0:0
+
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/cp-nano-agent"]
 CMD ["--standalone"]

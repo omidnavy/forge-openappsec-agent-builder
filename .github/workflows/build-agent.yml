@@ -40,6 +40,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set -x
           lock=products/openappsec-agent/source.lock
           test "$(jq -er '.version' "$lock")" = "0.1.0"
           test "$(jq -er '.source.commit' "$lock")" = "c737e255c5f0c520cee99ab6bdf51c5f4e355a2"

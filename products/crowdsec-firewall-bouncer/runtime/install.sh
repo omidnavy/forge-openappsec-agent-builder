@@ -12,12 +12,11 @@ install -D -m 0644 "$ROOTFS/usr/share/forge/crowdsec-firewall-bouncer/README.md"
 mkdir -p "$DESTDIR/usr/share/licenses/forge/crowdsec-firewall-bouncer"
 cp -a "$ROOTFS/usr/share/licenses/forge/crowdsec-firewall-bouncer/." "$DESTDIR/usr/share/licenses/forge/crowdsec-firewall-bouncer/"
 CONFIG="$DESTDIR/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml"
-ENV_FILE="$DESTDIR/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.env"
 if [[ ! -e "$CONFIG" ]]; then install -D -m 0600 "$ROOTFS/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml" "$CONFIG"; fi
-if [[ ! -e "$ENV_FILE" ]]; then install -D -m 0600 "$ROOTFS/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.env" "$ENV_FILE"; fi
+chmod 0600 "$CONFIG"
 if [[ -z "$DESTDIR" ]] && command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload; fi
 cat <<'NOTICE'
 Installed the static host binary and systemd unit.
-The service was NOT enabled or started. Configure API_URL/API_KEY and verify
-the Atlas-owned IPv4/IPv6 nftables tables and sets before enabling it.
+The service was NOT enabled or started. Edit the root-only YAML config with the reachable LAPI URL and a dedicated bouncer API key.
+Atlas must own/create the configured nftables tables and packet-filter rules before enabling it.
 NOTICE

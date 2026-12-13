@@ -2,17 +2,21 @@ name: Build CrowdSec host-native bouncer artifacts
 
 on:
   push:
-    branches: [main]
+    branches: [main, crowdsec-host-runtime-integration]
     paths:
       - "products/crowdsec-firewall-bouncer/**"
       - "products/crowdsec-ebpf-bouncer/**"
       - "tests/crowdsec-host-artifact-smoke.sh"
+      - "tests/crowdsec-firewall-runtime-integration.sh"
+      - "tests/crowdsec-ebpf-runtime-integration.sh"
       - ".github/workflows/crowdsec-host-artifacts.yml"
   pull_request:
     paths:
       - "products/crowdsec-firewall-bouncer/**"
       - "products/crowdsec-ebpf-bouncer/**"
       - "tests/crowdsec-host-artifact-smoke.sh"
+      - "tests/crowdsec-firewall-runtime-integration.sh"
+      - "tests/crowdsec-ebpf-runtime-integration.sh"
       - ".github/workflows/crowdsec-host-artifacts.yml"
   workflow_dispatch:
 
@@ -41,6 +45,14 @@ jobs:
     steps:
       - name: Check out the mirrored Forge product definitions
         uses: actions/checkout@v4
+
+      - name: Validate runtime test scripts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n tests/crowdsec-host-artifact-smoke.sh
+          bash -n tests/crowdsec-firewall-runtime-integration.sh
+          bash -n tests/crowdsec-ebpf-runtime-integration.sh
 
       - name: Set up BuildKit
         uses: docker/setup-buildx-action@v3
@@ -79,3 +91,78 @@ jobs:
             echo "- Verified tarball checksum, static ELF linkage, product metadata and secret-free configuration."
             echo "- Executed the installer against a disposable DESTDIR and verified its installed files."
           } >> "$GITHUB_STEP_SUMMARY"
+
+
+  firewall-runtime:
+    name: Live dual-stack nftables enforcement
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+      CURL_TEST_IMAGE: curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
+      FIREWALL_TEST_IMAGE: golang:1.25.14-bookworm@sha256:c268a04d59aea0b180ed9946a658cfab9e7b3391dc90eed6e4969ccff98c851f
+    steps:
+      - name: Check out runtime harness
+        uses: actions/checkout@v4
+      - name: Authenticate to Forge GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+      - name: Download exact Firewall Bouncer bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-crowdsec-firewall-bouncer-host-artifact
+          path: ${{ runner.temp }}/firewall-output
+      - name: Run real IPv4 and IPv6 nftables ban, allow and unban tests
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/firewall-output
+        run: bash tests/crowdsec-firewall-runtime-integration.sh
+      - name: Upload nftables diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-crowdsec-firewall-runtime-diagnostics
+          path: ${{ runner.temp }}/forge-crowdsec-fw-it-*/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
+
+  xdp-runtime:
+    name: Native XDP attach, IPv4 block, unblock and detach
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+      XDP_TEST_IMAGE: golang:1.24.4-bookworm@sha256:57c2a5d8fa190d48c3ab19374eee0df78766263072c99c8d569c909335212f44
+    steps:
+      - name: Check out runtime harness
+        uses: actions/checkout@v4
+      - name: Authenticate to Forge GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+      - name: Download exact eBPF Bouncer bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-crowdsec-ebpf-bouncer-host-artifact
+          path: ${{ runner.temp }}/xdp-output
+      - name: Run native XDP attach, block and detach test
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/xdp-output
+        run: bash tests/crowdsec-ebpf-runtime-integration.sh
+      - name: Upload XDP diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-crowdsec-ebpf-runtime-diagnostics
+          path: ${{ runner.temp }}/forge-crowdsec-xdp-it-*/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

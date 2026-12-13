@@ -43,7 +43,6 @@ test -s "$rootfs/usr/share/forge/$product/metadata.json"
 test -s "$rootfs/usr/share/forge/$product/README.md"
 test -s "$rootfs/etc/systemd/system/$product.service"
 test -s "$rootfs/etc/crowdsec/bouncers/$product.yaml"
-test -s "$rootfs/etc/crowdsec/bouncers/$product.env"
 
 readelf -h "$rootfs/usr/local/bin/$binary" >/dev/null
 if readelf -l "$rootfs/usr/local/bin/$binary" | grep -q INTERP; then
@@ -59,26 +58,43 @@ jq -e --arg product "$product" --arg version "$version" \
   '.product == $product and .version == $version and .artifact.kind == "host-native-bundle" and .artifact.runtimeContainerRequired == false' \
   "$rootfs/usr/share/forge/$product/metadata.json" >/dev/null
 
-if grep -Eq '^API_KEY=.+$' "$rootfs/etc/crowdsec/bouncers/$product.env"; then
-  echo "A non-empty API key was found in the exported artifact." >&2
-  exit 1
+if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
+  config="$rootfs/etc/crowdsec/bouncers/$product.yaml"
+  grep -Eq '^api_key: ""$' "$config"
+  grep -Eq '^api_url: http://127\.0\.0\.1:8080/$' "$config"
+  if grep -Fq '${API_' "$config"; then
+    echo "Firewall Bouncer config contains an unsupported shell expansion." >&2
+    exit 1
+  fi
+  if grep -Fq 'EnvironmentFile=' "$rootfs/etc/systemd/system/$product.service"; then
+    echo "Firewall Bouncer unit still refers to an unused environment file." >&2
+    exit 1
+  fi
+else
+  test -s "$rootfs/etc/crowdsec/bouncers/$product.env"
+  if grep -Eq '^API_KEY=.+$' "$rootfs/etc/crowdsec/bouncers/$product.env"; then
+    echo "A non-empty API key was found in the exported artifact." >&2
+    exit 1
+  fi
 fi
 
 DESTDIR="$tmp/stage" bash "$bundle/install.sh"
 test -x "$tmp/stage/usr/local/bin/$binary"
 test -s "$tmp/stage/etc/systemd/system/$product.service"
 test -s "$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
-test -s "$tmp/stage/etc/crowdsec/bouncers/$product.env"
-grep -Eq '^API_KEY=$' "$tmp/stage/etc/crowdsec/bouncers/$product.env"
 
 if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
   config="$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
+  test "$(stat -c '%a' "$config")" = "600"
+  test ! -e "$tmp/stage/etc/crowdsec/bouncers/$product.env"
   grep -Eq '^[[:space:]]+set-only: true$' "$config"
   grep -Eq '^[[:space:]]+enabled: true$' "$config"
   grep -Eq '^[[:space:]]+ipv4:$' "$config"
   grep -Eq '^[[:space:]]+ipv6:$' "$config"
   grep -Fq 'CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
 else
+  test -s "$tmp/stage/etc/crowdsec/bouncers/$product.env"
+  grep -Eq '^API_KEY=$' "$tmp/stage/etc/crowdsec/bouncers/$product.env"
   development="$output/development/$product"
   test -s "$development/xdp_bpfel.o"
   test -s "$development/xdp_bpfeb.o"

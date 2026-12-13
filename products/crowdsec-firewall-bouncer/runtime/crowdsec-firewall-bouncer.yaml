@@ -1,10 +1,10 @@
-# Atlas owns the host firewall tables, chains, hooks and policy.
+# Atlas owns nftables tables, chains, hooks and policy. The bouncer creates/reuses its timed decision sets.
 mode: nftables
 update_frequency: 10s
 log_mode: stdout
 log_level: info
-api_url: ${API_URL}
-api_key: ${API_KEY}
+api_url: http://127.0.0.1:8080/
+api_key: ""
 insecure_skip_verify: false
 disable_ipv6: false
 deny_action: DROP

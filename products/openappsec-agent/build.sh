@@ -28,7 +28,8 @@ SOURCE_REPO="$(field '.source.repository')"
 SOURCE_COMMIT="$(field '.source.commit')"
 EXPECTED_BUILDER="$(field '.build.builderImage')"
 EXPECTED_SNAPSHOT="$(field '.build.debianSnapshot')"
-UPSTREAM_IPC_MODE="$(field '.runtime.ipc.upstreamDocumentedMode')"
+RUNTIME_PACKAGES_JSON="$(jq -c '.runtime.packages' "$LOCK")"
+IPC_METADATA_JSON="$(jq -c '.runtime.ipc' "$LOCK")"
 YQ_URL="$(field '.build.yq.url')"
 YQ_SHA256="$(field '.build.yq.sha256')"
 YQ_VERSION="$(field '.build.yq.version')"
@@ -252,6 +253,7 @@ cat > /opt/forge/metadata.json <<META
     "defaultArguments": ["--standalone"],
     "containerUser": "0:0",
     "registeredServer": "APISIX",
+    "packages": $RUNTIME_PACKAGES_JSON,
     "writablePaths": [
       "/etc/cp/conf",
       "/etc/cp/data",
@@ -259,13 +261,7 @@ cat > /opt/forge/metadata.json <<META
       "/tmp",
       "/var/tmp"
     ],
-    "ipc": {
-      "upstreamDocumentedMode": "$UPSTREAM_IPC_MODE",
-      "forgeTargetMode": "private-container-pair",
-      "gatewayJoinsAgentNamespace": true,
-      "hostIpcRequired": false,
-      "validation": "pending exact APISIX Runtime and attachment integration test"
-    },
+    "ipc": $IPC_METADATA_JSON,
     "agentTokenEmbedded": false,
     "advancedModelIncluded": false,
     "crowdsecAuxEnabledByDefault": false

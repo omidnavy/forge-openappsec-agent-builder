@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           lock=products/openappsec-agent/source.lock
           test "$(jq -er '.version' "$lock")" = "0.1.0"
-          test "$(jq -er '.source.commit' "$lock")" = "c737e255c5f0c520cee99ab6bdf51c5f4e355a2"
+          test "$(jq -er '.source.commit' "$lock")" = "c737e255c5f0c520cee99ab6b6df51c5f4e355a2"
           test "$(jq -er '.source.license' "$lock")" = "Apache-2.0"
           test "$(jq -er '.build.yq.version' "$lock")" = "v4.54.3"
           printf '%s' "$(jq -er '.build.yq.sha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
@@ -111,7 +111,7 @@ jobs:
               *) echo "Unexpected installer launcher for $package" >&2; exit 1 ;;
             esac
           done
-          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6bdf51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "nginx"' "$out/metadata.json" >/dev/null
+          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6b6df51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "nginx"' "$out/metadata.json" >/dev/null
           jq -e '.runtime.containerUser == "0:0" and .runtime.entrypoint == "/cp-nano-agent" and .runtime.defaultArguments == ["--standalone"]' "$out/metadata.json" >/dev/null
           patch_sha="$(jq -er '.build.sourcePatches[0].sha256' "$out/metadata.json")"
           printf '%s  %s\n' "$patch_sha" "$out/artifacts/development/openappsec-agent-source-fixes.patch" | sha256sum --check --strict

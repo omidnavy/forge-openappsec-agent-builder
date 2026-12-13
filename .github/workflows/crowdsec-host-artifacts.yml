@@ -2,7 +2,7 @@ name: Build CrowdSec host-native bouncer artifacts
 
 on:
   push:
-    branches: [main]
+    branches: [main, crowdsec-host-runtime-integration]
     paths:
       - "products/crowdsec-firewall-bouncer/**"
       - "products/crowdsec-ebpf-bouncer/**"

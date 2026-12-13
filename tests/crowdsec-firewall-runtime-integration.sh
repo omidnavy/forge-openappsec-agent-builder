@@ -13,6 +13,7 @@ engine="forge-crowdsec-fw-engine-${suffix}"
 firewall="forge-crowdsec-fw-target-${suffix}"
 volume="forge-crowdsec-fw-data-${suffix}"
 work="${RUNNER_TEMP}/forge-crowdsec-fw-it-${suffix}"
+tmp=""
 blocked_v4="172.31.240.20"
 allowed_v4="172.31.240.21"
 blocked_v6="fd42:4242:4242::20"
@@ -37,6 +38,7 @@ finish() {
   docker rm -f "${firewall}" "${engine}" >/dev/null 2>&1
   docker network rm "${network}" >/dev/null 2>&1
   docker volume rm "${volume}" >/dev/null 2>&1
+  [[ -z "$tmp" ]] || rm -rf "$tmp"
   echo "Disposable nftables integration diagnostics: ${work}/diagnostics"
   exit "$result"
 }

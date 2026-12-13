@@ -33,6 +33,25 @@ It verified Agent Cache and HTTP Transaction Handler processes, `liblzf.so.1`, a
 
 This is proof of the upstream-documented host-IPC path only. The experimental private pairwise-IPC candidate remains unsupported and unvalidated.
 
+## Forge-built CrowdSec to HAProxy integration proof
+
+The public-runner integration [#49163468463](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49163468463) passed using the exact, digest-pinned Forge runtime images already published to the private `ghcr.io/omidnavy/forge` package. The integration workflow authenticates to GHCR, pulls and verifies the images, and tests them; it does not rebuild or republish any product.
+
+| Forge product | Version | Immutable image digest |
+|---|---:|---|
+| CrowdSec Engine runtime | 1.8.3 | `sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a` |
+| CrowdSec HAProxy SPOA Bouncer runtime | 0.4.0 | `sha256:b722867ab96901367ee74fe18a81e191f21f6031218cc2f77ba5110a82ed31f8` |
+| HAProxy runtime | 3.4.9 | `sha256:00e4d86999bcc0f4409e0226b98485fb1685895d7953cd57c6ae892d016b6f90` |
+
+The successful test verified all three images' product/version/architecture metadata, started the Forge-built Engine and LAPI, registered a fresh test-only bouncer key, inserted a synthetic ban, started the Forge-built SPOA bouncer and HAProxy, and exercised actual traffic:
+
+- The banned test source received HTTP 403.
+- The clean test source reached the test backend and received HTTP 200.
+- The SPOA Unix socket was owned by `65532:997` with mode `0660`.
+- All three product containers ran as non-root with read-only root filesystems.
+
+Diagnostics are attached to the successful run as artifact [16696986540](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49163468463/artifacts/16696986540) (retained until 2026-12-20). This is an integration proof for these exact Forge image digests, not a deployment bundle or a new source-of-truth product definition.
+
 ## Validation boundaries
 
 - The upstream C++ test suite has not been run.

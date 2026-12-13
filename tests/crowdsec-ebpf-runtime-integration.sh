@@ -153,7 +153,7 @@ attached=0
 for attempt in $(seq 1 60); do
   logs="$(docker logs "$xdp" 2>&1 || true)"
   if grep -Fq "Starting crowdsec-ebpf-bouncer" <<<"$logs" \
-    && sudo ip -details link show dev "$host_if" | grep -qi xdp; then
+    && sudo ip -details link show dev "$host_if" | grep -Eq 'prog/xdp id [0-9]+'; then
     attached=1
     break
   fi
@@ -202,7 +202,7 @@ test "$unblocked" = "1" || { echo "XDP did not remove the deleted decision from 
 
 echo "Stopping the daemon and verifying it detaches its process-owned XDP link."
 docker stop --time 10 "$xdp" >/dev/null
-attached_after_stop="$(sudo ip -details link show dev "$host_if" | grep -qi xdp && echo yes || echo no)"
+attached_after_stop="$(sudo ip -details link show dev "$host_if" | grep -Eq 'prog/xdp id [0-9]+' && echo yes || echo no)"
 test "$attached_after_stop" = "no" || {
   sudo ip -details link show dev "$host_if" >&2
   echo "XDP link remained attached after the daemon exited." >&2

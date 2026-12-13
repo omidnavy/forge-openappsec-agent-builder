@@ -48,6 +48,8 @@ The service is bounded to CAP_NET_ADMIN, runs without privilege escalation, and 
 
 The initial reference build validates the source pin, Go module integrity, upstream unit tests, static ELF linkage, default configuration, bundle structure and staging installer. It does **not** yet claim a live host firewall enforcement test or a complete Atlas firewall policy integration. Those require a disposable Linux host/network namespace with nftables capabilities and the final Atlas-owned table/set definitions.
 
+**Build/package proof:** the public-runner build, upstream tests, static-linkage checks, checksum verification, secret checks and DESTDIR installation passed in [run #49168455257](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257). The exported evidence artifact is [16698783899](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257/artifacts/16698783899), retained through December 20, 2026. This is build/package proof only; live nftables packet enforcement remains unvalidated.
+
 ## Export and use
 
 BuildKit exports the artifact target to a local directory. The exported dist directory contains the versioned tar.gz and SHA-256 file. Extract it on the target host, review the README and source.lock, then run install.sh as root. Configure the environment file and verify that the pre-created Atlas nftables sets exist before enabling the unit manually.

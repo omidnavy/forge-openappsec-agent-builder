@@ -104,12 +104,12 @@
     ],
     "ipc": {
       "upstreamDocumentedMode": "host IPC; upstream README states --ipc=host is mandatory for sharing memory with a protected attachment, and official APISIX Compose assigns host IPC to both Agent and gateway",
-      "forgeTargetMode": "private-container-pair candidate (experimental; not supported until exact attachment integration test passes)",
+      "forgeTargetMode": "private-container-pair candidate (experimental; not supported until its own exact attachment integration test passes)",
       "pairwiseIpcCandidate": "shareable Agent IPC + APISIX Runtime joins the Agent IPC namespace",
       "gatewayJoinsAgentNamespace": true,
       "hostIpcRequiredByUpstream": true,
       "hostIpcRequiredForForgeCandidate": null,
-      "validation": "pending exact APISIX Runtime and attachment integration test; do not treat pairwise mode as supported"
+      "validation": "Upstream-documented host-IPC baseline passed with APISIX Runtime 1.4.3, APISIX 3.21.0 and NGINX attachment 0.1.0; benign HTTP 200 and test-only prevention HTTP 403 verified in integration run 49142728050. Experimental pairwise-IPC candidate remains unvalidated and unsupported."
     },
     "agentTokenEmbedded": false,
     "advancedModelIncluded": false,
@@ -123,11 +123,12 @@
     "gatewayRuntimeVersion": "1.4.3",
     "nginxCoreVersion": "1.31.9",
     "tests": [
-      "agent standalone initialization",
-      "HTTP transaction handler readiness",
+      "Agent standalone initialization",
+      "HTTP Transaction Handler readiness",
       "attachment registration",
-      "private IPC namespace shared only by Agent and APISIX Runtime",
-      "real HTTP request inspection through the APISIX NGINX attachment"
+      "shared-memory IPC using the upstream-documented host-IPC baseline",
+      "benign HTTP request proxied to the backend with HTTP 200",
+      "test-only HTTP prevention verdict of HTTP 403 through the real APISIX NGINX attachment"
     ]
   },
   "artifactInterfaces": {

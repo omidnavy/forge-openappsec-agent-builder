@@ -46,6 +46,14 @@ jobs:
       - name: Check out the mirrored Forge product definitions
         uses: actions/checkout@v4
 
+      - name: Validate runtime test scripts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n tests/crowdsec-host-artifact-smoke.sh
+          bash -n tests/crowdsec-firewall-runtime-integration.sh
+          bash -n tests/crowdsec-ebpf-runtime-integration.sh
+
       - name: Set up BuildKit
         uses: docker/setup-buildx-action@v3
 

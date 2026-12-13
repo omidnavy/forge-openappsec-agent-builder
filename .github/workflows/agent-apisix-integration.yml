@@ -292,6 +292,66 @@ jobs:
 
           echo "Agent and APISIX started with the upstream-documented host IPC namespace." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Wait for actual HTTP Transaction Handler registration and IPC readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=0
+          for _ in $(seq 1 60); do
+            # A request triggers the NGINX attachment's worker registration.
+            # Upstream deliberately delays its first worker registration by
+            # five seconds, so a first HTTP 200 alone is not an IPC-ready signal.
+            curl --silent --show-error --output /dev/null --max-time 3 \
+              --resolve "forge-test.local:$TEST_PORT:127.0.0.1" \
+              "http://forge-test.local:$TEST_PORT/" 2>/dev/null || true
+
+            if docker exec "$AGENT_NAME" bash -c '
+              set -e
+              handler=/etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler
+              test -x "$handler"
+              pgrep -f "[/]etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler" >/dev/null
+              socket="$(find /dev/shm/check-point -maxdepth 1 -type s \
+                -name "cp-nano-http-transaction-handler-*" -print -quit)"
+              test -n "$socket"
+              test -e "$socket"
+            ' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" != "1" ]; then
+            echo "HTTP Transaction Handler did not register and create its attachment IPC socket." >&2
+            docker exec "$AGENT_NAME" sh -c '
+              echo "--- registered static services ---"
+              cat /etc/cp/watchdog/wd.services 2>/dev/null || true
+              echo "--- registered volatile services ---"
+              cat /etc/cp/watchdog/wd.volatile_services 2>/dev/null || true
+              echo "--- watchdog startup queue ---"
+              cat /etc/cp/watchdog/wd.startup 2>/dev/null || true
+              echo "--- handler directory ---"
+              ls -la /etc/cp/HttpTransactionHandler 2>/dev/null || true
+              echo "--- handler dependency closure ---"
+              ldd /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler 2>&1 || true
+              echo "--- shared-memory paths ---"
+              find /dev/shm/check-point -maxdepth 1 -type s -o -type f
+              echo "--- processes ---"
+              ps -ef
+            ' >&2 || true
+            docker logs "$AGENT_NAME" >&2 || true
+            docker logs "$GATEWAY_NAME" >&2 || true
+            exit 1
+          fi
+
+          {
+            echo "## Agent attachment IPC readiness"
+            echo
+            echo "- HTTP Transaction Handler process is running."
+            echo "- Attachment-specific shared-memory IPC socket exists."
+            echo "- The test waited for the upstream five-second worker registration delay."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify attachment load, benign traffic and WAF prevention
         shell: bash
         run: |
@@ -367,6 +427,15 @@ jobs:
           docker cp "$GATEWAY_NAME:/usr/local/apisix/conf/nginx.conf" "$out/diagnostics/apisix-nginx.conf" 2>/dev/null || true
           docker exec "$AGENT_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \
             > "$out/diagnostics/agent-shm.txt" 2>&1 || true
+          for path in wd.services wd.volatile_services wd.startup wd.startup-services; do
+            docker cp "$AGENT_NAME:/etc/cp/watchdog/$path" "$out/diagnostics/$path" 2>/dev/null || true
+          done
+          docker exec "$AGENT_NAME" sh -c '
+            ldd /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler 2>&1 || true
+          ' > "$out/diagnostics/http-transaction-handler-ldd.txt" 2>&1 || true
+          docker exec "$AGENT_NAME" sh -c '
+            ldd /etc/cp/agentCache/cp-nano-agent-cache 2>&1 || true
+          ' > "$out/diagnostics/agent-cache-ldd.txt" 2>&1 || true
           docker exec "$GATEWAY_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \
             > "$out/diagnostics/gateway-shm.txt" 2>&1 || true
           docker exec "$GATEWAY_NAME" sh -c 'ps -ef' \

@@ -26,15 +26,18 @@ A successful image build does **not** by itself prove Agent/attachment IPC or re
 
 ## Private GHCR publication
 
-The normal build workflow does not push images. The separate `.github/workflows/publish-agent.yml` workflow is manual-only and repeats the validated build, publishes the artifact and runtime tags to the existing private package `ghcr.io/omidnavy/forge`, then verifies:
+The normal build workflow does not push images. The separate `.github/workflows/publish-agent.yml` workflow is manual-only and rebuilds and validates the artifact and runtime images before publishing them to the dedicated private package `ghcr.io/omidnavy/forge-openappsec-agent`:
 
-- Anonymous pulls are denied.
-- Authenticated pull-back succeeds.
-- Pulled image IDs match the images built in the workflow.
-- Agent installer files and provenance remain present.
+- `openappsec-agent-build-0.1.0-linux-amd64-generic`
+- `openappsec-agent-0.1.0-linux-amd64-generic`
 
-Before running it, the `forge-openappsec-agent-builder` repository must be granted **Write** under the package's **Manage Actions access** settings. Keep that access only while publication and any follow-up authenticated integration tests that need to pull the private images are being performed; then remove the repository's temporary package access. GitHub warns that granting a public repository access to a private package may also let forks access it; this builder deliberately has no `pull_request` build or publication trigger. Review this tradeoff before granting access.
+The images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge` so GHCR associates this package with the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. The workflow checks the package visibility after pushing and separately confirms anonymous pulls are denied.
 
-The publisher job runs only from the canonical repository's `main` branch; forked repositories and non-main refs are rejected by an explicit job condition. The workflow has no `pull_request` trigger.
+**No repository Actions access is granted to this public builder.** That avoids granting its forks access to a private package. Instead, the publisher uses a short-lived personal access token (classic) stored only as the `GHCR_TOKEN` Actions secret:
 
-The workflow uses its short-lived `GITHUB_TOKEN`; no personal access token, registration token, API key, or other credential is stored in this repository.
+1. Create a classic token with only `read:packages` and `write:packages` scopes. Do not select `repo` or `delete:packages`; use a short expiration.
+2. In this repository, open **Settings → Secrets and variables → Actions**, create a repository secret named `GHCR_TOKEN`, and paste the token value.
+3. Run the manual publisher from the canonical repository's `main` branch.
+4. Keep the secret only until the authenticated pull-back and follow-up Agent/attachment integration checks are complete; then delete the secret and revoke the classic token.
+
+The workflow never prints the token, rejects forked repositories and non-main refs, has no `pull_request` trigger, and does not request `packages: write` for the public repository's `GITHUB_TOKEN`.

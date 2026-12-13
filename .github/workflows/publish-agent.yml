@@ -115,6 +115,9 @@ jobs:
           done
           jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6b6df51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "APISIX"' "$out/metadata.json" >/dev/null
           jq -e '.runtime.containerUser == "0:0" and .runtime.entrypoint == "/cp-nano-agent" and .runtime.defaultArguments == ["--standalone"]' "$out/metadata.json" >/dev/null
+          expected_runtime_packages="$(jq -c '.runtime.packages' "$out/source.lock")"
+          expected_ipc_contract="$(jq -c '.runtime.ipc' "$out/source.lock")"
+          jq -e --argjson packages "$expected_runtime_packages" --argjson ipc "$expected_ipc_contract" '.runtime.packages == $packages and .runtime.ipc == $ipc' "$out/metadata.json" >/dev/null
           patch_sha="$(jq -er '.build.sourcePatches[0].sha256' "$out/metadata.json")"
           printf '%s  %s\n' "$patch_sha" "$out/artifacts/development/openappsec-agent-source-fixes.patch" | sha256sum --check --strict
           grep -Fx "install-cp-nano-agent.sh" "$out/artifacts/development/required-service-packages.txt"

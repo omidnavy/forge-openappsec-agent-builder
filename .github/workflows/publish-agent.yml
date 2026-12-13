@@ -48,6 +48,7 @@ jobs:
           printf '%s' "$(jq -er '.build.yq.licenseSha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
           test "$(jq -er '.runtime.registeredServer' "$lock")" = "APISIX"
           test "$(jq -r '.runtime.packages[]' "$lock" | grep -Fx liblzf1)" = "liblzf1"
+          jq -e '.runtime.ipc.hostIpcRequiredByUpstream == true and .runtime.ipc.hostIpcRequiredForForgeCandidate == null and (.runtime.ipc.validation | contains("host-IPC baseline passed"))' "$lock" >/dev/null
           test "$(jq -er '.runtime.defaultArguments[0]' "$lock")" = "--standalone"
           test "$(jq -r '.runtime.agentTokenEmbedded' "$lock")" = "false"
           test "$(jq -r '.runtime.advancedModelIncluded' "$lock")" = "false"
@@ -307,7 +308,8 @@ jobs:
             install-cp-nano-agent-cache.sh; do
             test -s "$verify/installers/$package"
           done
-          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false' "$verify/metadata.json" >/dev/null
+          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "APISIX" and (.runtime.packages | index("liblzf1") != null)' "$verify/metadata.json" >/dev/null
+          jq -e '.runtime.ipc.hostIpcRequiredByUpstream == true and .runtime.ipc.hostIpcRequiredForForgeCandidate == null and (.runtime.ipc.validation | contains("host-IPC baseline passed"))' "$verify/metadata.json" >/dev/null
           docker run --rm --entrypoint /bin/bash "$RUNTIME_REMOTE" -c 'test -x /cp-nano-agent && test -s /nano-service-installers/install-cp-nano-agent.sh'
           {
             echo "## Private open-appsec Agent publication"

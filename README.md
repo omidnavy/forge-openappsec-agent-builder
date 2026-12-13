@@ -31,7 +31,7 @@ The normal build workflow does not push images. The separate `.github/workflows/
 - `openappsec-agent-build-0.1.0-linux-amd64-generic`
 - `openappsec-agent-0.1.0-linux-amd64-generic`
 
-The images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge` so GHCR associates this package with the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. The workflow checks the package visibility after pushing and separately confirms anonymous pulls are denied.
+Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge`. That links the package to the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. The workflow checks the package visibility after pushing and separately confirms anonymous pulls are denied.
 
 **No repository Actions access is granted to this public builder.** That avoids granting its forks access to a private package. Instead, the publisher uses a short-lived personal access token (classic) stored only as the `GHCR_TOKEN` Actions secret:
 

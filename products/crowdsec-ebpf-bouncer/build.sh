@@ -93,6 +93,8 @@ while IFS='|' read -r module module_dir; do
     done
   done
 done < <(go list -m -f '{{.Path}}@{{.Version}}|{{.Dir}}' all)
+mkdir -p "$ROOTFS/usr/share/licenses/forge/$PRODUCT/third-party"
+cp -a "/opt/forge/licenses/$PRODUCT/third-party/." "$ROOTFS/usr/share/licenses/forge/$PRODUCT/third-party/"
 
 cat > "$OUT/metadata.json" <<EOF
 {

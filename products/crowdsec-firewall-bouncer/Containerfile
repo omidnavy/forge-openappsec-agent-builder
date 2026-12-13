@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1.7
+ARG GO_BUILDER_IMAGE=golang:1.25.14-bookworm@sha256:c268a04d59aea0b180ed9946a658cfab9e7b3391dc90eed6e4969ccff98c851f
+FROM --platform=linux/amd64 $GO_BUILDER_IMAGE AS builder
+ARG GO_BUILDER_IMAGE
+ARG GO_VERSION=1.25.14
+ARG CPU_TARGET=generic
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local TZ=UTC
+WORKDIR /forge-product
+COPY . /forge-product/
+RUN set -eux; test "$(go env GOVERSION)" = "go$GO_VERSION"; test "$(go env CGO_ENABLED)" = "0"; CPU_TARGET="$CPU_TARGET" GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" GO_VERSION="$GO_VERSION" bash /forge-product/build.sh
+
+FROM scratch AS artifact
+LABEL org.opencontainers.image.title="Forge CrowdSec Firewall Bouncer host artifact"
+LABEL org.opencontainers.image.description="Static x86-64 CrowdSec Firewall Bouncer plus a host filesystem bundle; not a runtime container"
+LABEL org.opencontainers.image.version="v0.0.38"
+LABEL io.system-atlas-factory.product="crowdsec-firewall-bouncer"
+LABEL io.system-atlas-factory.artifact-kind="host-native-bundle"
+COPY --from=builder /opt/forge/artifacts/ /

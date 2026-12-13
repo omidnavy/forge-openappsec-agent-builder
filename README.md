@@ -36,7 +36,7 @@ Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/f
 **No repository Actions access is granted to this public builder.** That avoids granting its forks access to a private package. Instead, the publisher uses a short-lived personal access token (classic) stored only as the `GHCR_TOKEN` Actions secret:
 
 1. Create a classic token with only `read:packages` and `write:packages` scopes. Do not select `repo` or `delete:packages`; use a short expiration.
-2. In this repository, open **Settings → Secrets and variables → Actions**, create a repository secret named `GHCR_TOKEN`, and paste the token value.
+2. In this repository, open **Settings → Secrets and variables → Actions**, create a repository secret named `GHCR_TOKEN`, and paste the token value directly into GitHub. Do not paste the token into chat, a GitHub issue, or a commit.
 3. Run the manual publisher from the canonical repository's `main` branch.
 4. Keep the secret only until the authenticated pull-back and follow-up Agent/attachment integration checks are complete; then delete the secret and revoke the classic token.
 

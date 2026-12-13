@@ -184,7 +184,7 @@ jobs:
             if docker exec "$name" test -e /etc/cp/watchdog/wd.startup 2>/dev/null \\
               && docker exec "$name" grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log 2>/dev/null \\
               && docker exec "$name" test -x /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler 2>/dev/null \\
-              && docker exec "$name" bash -c 'ps -eo args | grep -F "/etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler" | grep -v grep' >/dev/null 2>&1; then
+              && docker exec "$name" bash -c 'ps -eo args | grep -F "cp-nano-http-transaction-handler" | grep -v grep' >/dev/null 2>&1; then
               ready=1
               break
             fi

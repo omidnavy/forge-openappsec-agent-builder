@@ -48,12 +48,12 @@ The normal build workflow does not push images. The separate `.github/workflows/
 
 Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge`. That links the package to the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. APISIX-configured publisher run [#49138844629](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49138844629) successfully overwrote both tags with images built using `registered_server=APISIX`. It re-ran the source fetch, artifact/provenance checks, runtime-contract checks and standalone startup smoke test; GHCR reported the package private, denied anonymous pulls, and returned the exact images on authenticated pull-back.
 
-| Image | Tag | Registry digest |
+| Previous image | Tag | Previous registry digest (superseded) |
 |---|---|---|
 | Build artifact | `openappsec-agent-build-0.1.0-linux-amd64-generic` | `sha256:7f6d10ec158b6b6313a0b08db31754474b52a6d95c38005b649bb75e5b1ef5c9` |
 | Runtime | `openappsec-agent-0.1.0-linux-amd64-generic` | `sha256:7e5e4a68e117a7b329032474fd6e6764ff3c99ef9f6c882ec23a0275cbf92c7b` |
 
-The previous generic-NGINX digests are superseded.
+These are pre-`liblzf1` image digests, not the final corrected images. Run the manual publisher after build [#49145416289](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49145416289) to replace both tags and record the new digests.
 
 **No repository Actions access is granted to this public builder.** That avoids granting its forks access to a private package. Instead, the publisher uses a short-lived personal access token (classic) stored only as the `GHCR_TOKEN` Actions secret:
 

@@ -1,0 +1,27 @@
+name: Public runner allocation probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/runner-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-probe:
+    name: Verify free public Ubuntu runner allocation
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner assignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "PUBLIC_RUNNER_PROBE_STARTED"
+          echo "OS: $(uname -s)"
+          echo "ARCH: $(uname -m)"
+          echo "RUNNER: ${RUNNER_NAME:-unknown}"
+          echo "PUBLIC_RUNNER_PROBE_PASSED"

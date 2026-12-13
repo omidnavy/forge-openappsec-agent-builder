@@ -4,7 +4,6 @@ Wants=network-online.target
 After=network-online.target crowdsec.service
 [Service]
 Type=notify
-EnvironmentFile=-/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.env
 ExecStartPre=/usr/local/bin/crowdsec-firewall-bouncer -c /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml -t
 ExecStart=/usr/local/bin/crowdsec-firewall-bouncer -c /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
 Restart=always

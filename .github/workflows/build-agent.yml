@@ -49,8 +49,8 @@ jobs:
           printf '%s' "$(jq -er '.build.yq.licenseSha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
           test "$(jq -er '.runtime.registeredServer' "$lock")" = "nginx"
           test "$(jq -er '.runtime.defaultArguments[0]' "$lock")" = "--standalone"
-          test "$(jq -er '.runtime.agentTokenEmbedded' "$lock")" = "false"
-          test "$(jq -er '.runtime.advancedModelIncluded' "$lock")" = "false"
+          test "$(jq -r '.runtime.agentTokenEmbedded' "$lock")" = "false"
+          test "$(jq -r '.runtime.advancedModelIncluded' "$lock")" = "false"
           bash -n products/openappsec-agent/build.sh
 
       - name: Build standalone Agent artifact image

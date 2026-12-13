@@ -1,0 +1,360 @@
+name: Integrate Forge open-appsec Agent with APISIX
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-openappsec-agent-apisix-integration
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder' && github.ref == 'refs/heads/main'
+    name: Test Agent + APISIX Runtime + NGINX attachment
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PLATFORM: linux/amd64
+      BUILD_BASE_IMAGE: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      FORGE_IMAGE: ghcr.io/omidnavy/forge
+      AGENT_IMAGE: ghcr.io/omidnavy/forge-openappsec-agent
+      FORGE_RUNTIME_TAG: apisix-runtime-1.4.3-linux-amd64-generic
+      FORGE_APISIX_TAG: apisix-3.21.0-linux-amd64-generic
+      FORGE_ATTACHMENT_TAG: openappsec-nginx-attachment-0.1.0-linux-amd64-generic
+      AGENT_ARTIFACT_TAG: openappsec-agent-build-0.1.0-linux-amd64-generic
+      AGENT_RUNTIME_TAG: openappsec-agent-0.1.0-linux-amd64-generic
+      AGENT_NAME: forge-appsec-agent
+      GATEWAY_NAME: forge-appsec-apisix
+      BACKEND_NAME: forge-appsec-backend
+      TEST_NETWORK: forge-appsec-integration
+      TEST_PORT: "19080"
+
+    steps:
+      - name: Check out pinned Agent product inputs
+        uses: actions/checkout@v4
+
+      - name: Authenticate to private GHCR packages
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Pull and verify exact private product artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$FORGE_IMAGE:$FORGE_RUNTIME_TAG"
+          docker pull "$FORGE_IMAGE:$FORGE_APISIX_TAG"
+          docker pull "$FORGE_IMAGE:$FORGE_ATTACHMENT_TAG"
+          docker pull "$AGENT_IMAGE:$AGENT_ARTIFACT_TAG"
+          docker pull "$AGENT_IMAGE:$AGENT_RUNTIME_TAG"
+
+          inspect_metadata() {
+            local image="$1" destination="$2" container
+            container="$(docker create "$image")"
+            docker cp "$container:/opt/forge/metadata.json" "$destination"
+            docker rm "$container" >/dev/null
+          }
+
+          mkdir -p "$RUNNER_TEMP/openappsec-apisix-integration"
+          out="$RUNNER_TEMP/openappsec-apisix-integration"
+          inspect_metadata "$FORGE_IMAGE:$FORGE_RUNTIME_TAG" "$out/apisix-runtime-metadata.json"
+          inspect_metadata "$FORGE_IMAGE:$FORGE_APISIX_TAG" "$out/apisix-metadata.json"
+          inspect_metadata "$FORGE_IMAGE:$FORGE_ATTACHMENT_TAG" "$out/attachment-metadata.json"
+          inspect_metadata "$AGENT_IMAGE:$AGENT_ARTIFACT_TAG" "$out/agent-metadata.json"
+
+          jq -e '.product == "apisix-runtime" and .version == "1.4.3"' "$out/apisix-runtime-metadata.json" >/dev/null
+          jq -e '.product == "apisix" and .version == "3.21.0"' "$out/apisix-metadata.json" >/dev/null
+          jq -e '.product == "openappsec-nginx-attachment" and .version == "0.1.0" and .build.nginxModule == "ngx_cp_attachment_module.so"' "$out/attachment-metadata.json" >/dev/null
+          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .runtime.registeredServer == "APISIX"' "$out/agent-metadata.json" >/dev/null
+
+          agent_envs="$(docker image inspect "$AGENT_IMAGE:$AGENT_RUNTIME_TAG" --format '{{range .Config.Env}}{{println .}}{{end}}')"
+          grep -Fx "registered_server=APISIX" <<< "$agent_envs"
+          entrypoint="$(docker image inspect "$AGENT_IMAGE:$AGENT_RUNTIME_TAG" --format '{{json .Config.Entrypoint}}')"
+          command="$(docker image inspect "$AGENT_IMAGE:$AGENT_RUNTIME_TAG" --format '{{json .Config.Cmd}}')"
+          test "$entrypoint" = '["/cp-nano-agent"]'
+          test "$command" = '["--standalone"]'
+
+          echo "All private product tags and metadata match the APISIX integration target."
+
+      - name: Assemble a disposable APISIX gateway from Forge artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/openappsec-apisix-integration"
+          rootfs="$RUNNER_TEMP/forge-apisix-rootfs"
+          build="$RUNNER_TEMP/forge-apisix-gateway-build"
+          mkdir -p "$rootfs" "$build"
+
+          extract_runtime_rootfs() {
+            local image="$1" container
+            container="$(docker create "$image")"
+            docker cp "$container:/opt/forge/artifacts/runtime/." "$rootfs/"
+            docker rm "$container" >/dev/null
+          }
+
+          # Overlay order: exact OpenResty runtime, APISIX application, then the
+          # NGINX attachment module and its runtime shared-library closure.
+          extract_runtime_rootfs "$FORGE_IMAGE:$FORGE_RUNTIME_TAG"
+          extract_runtime_rootfs "$FORGE_IMAGE:$FORGE_APISIX_TAG"
+          extract_runtime_rootfs "$FORGE_IMAGE:$FORGE_ATTACHMENT_TAG"
+
+          test -x "$rootfs/usr/local/bin/apisix"
+          test -x "$rootfs/usr/local/openresty/nginx/sbin/nginx"
+          test -s "$rootfs/usr/lib/nginx/modules/ngx_cp_attachment_module.so"
+
+          mkdir -p "$rootfs/usr/local/apisix/conf"
+          cat > "$rootfs/usr/local/apisix/conf/config.yaml" <<'APISIX_CONFIG'
+          deployment:
+            role: traditional
+            role_traditional:
+              config_provider: yaml
+          apisix:
+            node_listen: 9080
+          nginx_config:
+            worker_processes: 1
+            error_log: /dev/stderr
+            http:
+              client_max_body_size: 0
+            main_configuration_snippet: |
+              load_module /usr/lib/nginx/modules/ngx_cp_attachment_module.so;
+          APISIX_CONFIG
+
+          cat > "$rootfs/usr/local/apisix/conf/apisix.yaml" <<'APISIX_ROUTES'
+          routes:
+            - id: 1
+              uri: /*
+              upstream:
+                type: roundrobin
+                nodes:
+                  "forge-appsec-backend:1980": 1
+          #END
+          APISIX_ROUTES
+
+          cp -a "$rootfs/." "$build/"
+          cat > "$build/Dockerfile" <<'DOCKERFILE'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          COPY . /
+          ENV APISIX_HOME=/usr/local/apisix \
+              OPENRESTY_PREFIX=/usr/local/openresty \
+              APISIX_STAND_ALONE=true
+          EXPOSE 9080
+          ENTRYPOINT ["/bin/sh", "-ec"]
+          CMD ["/usr/local/bin/apisix start; exec sleep infinity"]
+          DOCKERFILE
+
+          docker build --platform "$PLATFORM" \
+            --build-arg BASE_IMAGE="$BUILD_BASE_IMAGE" \
+            --tag local/forge-apisix-appsec-integration:3.21.0 \
+            "$build"
+
+          docker run --rm --entrypoint /bin/sh \
+            local/forge-apisix-appsec-integration:3.21.0 -ec '
+              test -x /usr/local/bin/apisix
+              test -s /usr/lib/nginx/modules/ngx_cp_attachment_module.so
+              ldd /usr/local/openresty/nginx/sbin/nginx
+              ldd /usr/lib/nginx/modules/ngx_cp_attachment_module.so
+              ! ldd /usr/lib/nginx/modules/ngx_cp_attachment_module.so | grep -q "not found"
+              /usr/local/bin/apisix version | grep -Fx "3.21.0"
+            '
+
+          echo "Assembled gateway includes the pinned APISIX app/runtime and attachment module." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare a test-only local prevention policy from the pinned Agent source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit="$(jq -er '.source.commit' products/openappsec-agent/source.lock)"
+          source="$RUNNER_TEMP/openappsec-source"
+          local_config="$RUNNER_TEMP/openappsec-local-config"
+          mkdir -p "$local_config"
+
+          git init --quiet "$source"
+          git -C "$source" remote add origin https://github.com/openappsec/openappsec.git
+          GIT_TERMINAL_PROMPT=0 git -C "$source" fetch --quiet --no-tags --depth=1 origin "$source_commit"
+          fetched_commit="$(git -C "$source" rev-parse FETCH_HEAD)"
+          test "$fetched_commit" = "$source_commit"
+          git -C "$source" checkout --quiet --detach FETCH_HEAD
+
+          policy="$source/config/linux/v1beta1/prevent/local_policy.yaml"
+          test -s "$policy"
+          cp "$policy" "$local_config/local_policy.yaml"
+
+          # CI-only deterministic threshold: the normal upstream prevention
+          # policy is retained, but this isolated test uses a 1 KB request-body
+          # limit so an oversized request can prove the attachment/Agent path.
+          python3 - "$local_config/local_policy.yaml" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text(encoding="utf-8")
+          text, count = re.subn(
+              r"(?m)^(\s*max-body-size-kb:\s*)\d+(\s*(?:#.*)?)$",
+              r"\g<1>1\2",
+              text,
+          )
+          if count != 1:
+              raise SystemExit(f"expected exactly one max-body-size-kb setting, found {count}")
+          if "mode: prevent-learn" not in text or "override-mode: as-top-level" not in text:
+              raise SystemExit("pinned local policy does not expose the expected prevent-learn practice")
+          path.write_text(text, encoding="utf-8")
+          PY
+
+          grep -F "max-body-size-kb: 1" "$local_config/local_policy.yaml"
+          echo "Prepared a disposable prevent-learn policy from pinned source $source_commit." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start backend, Agent and APISIX with upstream host-IPC baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          local_config="$RUNNER_TEMP/openappsec-local-config"
+          backend_root="$RUNNER_TEMP/openappsec-backend"
+          mkdir -p "$backend_root"
+          printf 'forge-appsec-backend-ok\n' > "$backend_root/index.html"
+
+          docker network create "$TEST_NETWORK"
+          docker run --detach --name "$BACKEND_NAME" \
+            --network "$TEST_NETWORK" \
+            --volume "$backend_root:/www:ro" \
+            busybox:1.37.0 httpd -f -p 1980 -h /www
+
+          docker run --detach --name "$AGENT_NAME" \
+            --network "$TEST_NETWORK" \
+            --ipc=host \
+            --env registered_server=APISIX \
+            --env autoPolicyLoad=true \
+            --volume "$local_config:/ext/appsec:ro" \
+            "$AGENT_IMAGE:$AGENT_RUNTIME_TAG" --standalone
+
+          ready=0
+          for _ in $(seq 1 90); do
+            if docker exec "$AGENT_NAME" bash -c '
+              set -e
+              test -x /etc/cp/watchdog/cp-nano-watchdog
+              test -x /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler
+              test -x /etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh
+              grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log
+              pgrep -f "[c]p-nano-watchdog" >/dev/null
+              pgrep -f "[k]8s-log-file-handler.sh" >/dev/null
+            ' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "Agent did not reach standalone service startup." >&2
+            docker logs "$AGENT_NAME" >&2 || true
+            exit 1
+          fi
+
+          docker exec "$AGENT_NAME" test -s /etc/cp/policy/local_policy.yaml
+          docker exec "$AGENT_NAME" open-appsec-ctl --apply-policy
+
+          docker run --detach --name "$GATEWAY_NAME" \
+            --network "$TEST_NETWORK" \
+            --ipc=host \
+            --publish "127.0.0.1:$TEST_PORT:9080" \
+            local/forge-apisix-appsec-integration:3.21.0
+
+          echo "Agent and APISIX started with the upstream-documented host IPC namespace." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify attachment load, benign traffic and WAF prevention
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=0
+          for _ in $(seq 1 90); do
+            status="$(curl --silent --show-error --output "$RUNNER_TEMP/benign-response.txt" \
+              --write-out '%{http_code}' --max-time 3 "http://127.0.0.1:$TEST_PORT/" 2>/dev/null || true)"
+            if [ "$status" = "200" ] && grep -Fxq "forge-appsec-backend-ok" "$RUNNER_TEMP/benign-response.txt"; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = "1" || {
+            echo "APISIX did not proxy a benign request to the disposable backend." >&2
+            docker logs "$GATEWAY_NAME" >&2 || true
+            exit 1
+          }
+
+          docker exec "$GATEWAY_NAME" grep -F \
+            "load_module /usr/lib/nginx/modules/ngx_cp_attachment_module.so;" \
+            /usr/local/apisix/conf/nginx.conf
+
+          python3 - <<'PY' > "$RUNNER_TEMP/oversized-request.bin"
+          import sys
+          sys.stdout.buffer.write(b"A" * 4096)
+          PY
+
+          blocked_status="$(curl --silent --show-error --output "$RUNNER_TEMP/blocked-response.txt" \
+            --write-out '%{http_code}' --max-time 20 \
+            --request POST --header 'Content-Type: application/octet-stream' \
+            --data-binary @"$RUNNER_TEMP/oversized-request.bin" \
+            "http://127.0.0.1:$TEST_PORT/" || true)"
+
+          if [ "$blocked_status" != "403" ]; then
+            echo "Expected the test-only open-appsec policy to block the 4 KB request with HTTP 403; received $blocked_status." >&2
+            docker logs "$AGENT_NAME" >&2 || true
+            docker logs "$GATEWAY_NAME" >&2 || true
+            exit 1
+          fi
+
+          {
+            echo "## APISIX + open-appsec integration"
+            echo
+            echo "- Exact APISIX Runtime 1.4.3, APISIX 3.21.0 and NGINX attachment 0.1.0 artifacts assembled."
+            echo "- Agent image metadata and environment use `registered_server=APISIX`."
+            echo "- Agent and APISIX used the upstream-documented `--ipc=host` baseline."
+            echo "- APISIX generated NGINX configuration loaded `ngx_cp_attachment_module.so`."
+            echo "- Benign request reached the backend and returned HTTP 200."
+            echo "- 4 KB request was blocked with HTTP 403 by the disposable 1 KB open-appsec body-size policy."
+            echo
+            echo "This validates the host-IPC integration path for these exact product artifacts. It does not validate the experimental pairwise-IPC candidate."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect integration diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          out="$RUNNER_TEMP/openappsec-apisix-integration"
+          mkdir -p "$out/diagnostics"
+          for name in "$AGENT_NAME" "$GATEWAY_NAME" "$BACKEND_NAME"; do
+            docker logs "$name" > "$out/diagnostics/$name.log" 2>&1
+          done
+          docker cp "$AGENT_NAME:/var/log/nano_agent/." "$out/diagnostics/agent-files/" 2>/dev/null || true
+          docker cp "$GATEWAY_NAME:/usr/local/apisix/logs/." "$out/diagnostics/apisix-files/" 2>/dev/null || true
+          docker exec "$AGENT_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \
+            > "$out/diagnostics/agent-shm.txt" 2>&1
+          docker exec "$GATEWAY_NAME" sh -c 'find /dev/shm -maxdepth 4 -type f -o -type s' \
+            > "$out/diagnostics/gateway-shm.txt" 2>&1
+          docker exec "$GATEWAY_NAME" sh -c 'ps -ef' \
+            > "$out/diagnostics/gateway-processes.txt" 2>&1
+          docker exec "$AGENT_NAME" sh -c 'ps -ef' \
+            > "$out/diagnostics/agent-processes.txt" 2>&1
+
+      - name: Upload integration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-openappsec-apisix-integration-diagnostics
+          path: ${{ runner.temp }}/openappsec-apisix-integration/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Clean up disposable containers and network
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          docker rm --force "$GATEWAY_NAME" "$AGENT_NAME" "$BACKEND_NAME" >/dev/null 2>&1
+          docker network rm "$TEST_NETWORK" >/dev/null 2>&1

@@ -47,6 +47,7 @@ jobs:
           printf '%s' "$(jq -er '.build.yq.sha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
           printf '%s' "$(jq -er '.build.yq.licenseSha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
           test "$(jq -er '.runtime.registeredServer' "$lock")" = "APISIX"
+          test "$(jq -r '.runtime.packages[]' "$lock" | grep -Fx liblzf1)" = "liblzf1"
           test "$(jq -er '.runtime.defaultArguments[0]' "$lock")" = "--standalone"
           test "$(jq -r '.runtime.agentTokenEmbedded' "$lock")" = "false"
           test "$(jq -r '.runtime.advancedModelIncluded' "$lock")" = "false"
@@ -161,6 +162,7 @@ jobs:
             docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c "test -s /nano-service-installers/$package && head -n 1 /nano-service-installers/$package | grep -Fx -e '#!/bin/sh' -e '#!/bin/bash'"
           done
           docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c 'test -d /etc/cp/conf && test -d /etc/cp/data && test -d /var/log/nano_agent && test -d /dev/shm'
+          docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c 'ldconfig -p | grep -q "liblzf.so.1"'
 
       - name: Smoke-test standalone Agent and HTTP Transaction Handler startup (upstream IPC baseline)
         shell: bash
@@ -188,6 +190,7 @@ jobs:
               test -x /etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh
               grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log
               pgrep -f '[c]p-nano-watchdog' >/dev/null
+              pgrep -f '[c]p-nano-agent-cache' >/dev/null
               pgrep -f '[k]8s-log-file-handler.sh' >/dev/null
             '; then
               ready=1
@@ -201,7 +204,7 @@ jobs:
             docker exec "$name" bash -c 'ps -ef; find /etc/cp/watchdog -maxdepth 1 -type f -print' >&2 || true
             exit 1
           fi
-          echo "Standalone Agent startup reached watchdog; HTTP Transaction Handler install completed and its process is running."
+          echo "Standalone Agent startup reached watchdog and Agent Cache; HTTP Transaction Handler install completed and its Docker-mode supervisor is running."
           docker exec "$name" bash -c 'ps -eo pid,comm,args | grep -E "[/]etc/cp/watchdog/cp-nano-watchdog|[/]etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh"'
 
       - name: Require the dedicated GHCR publisher secret

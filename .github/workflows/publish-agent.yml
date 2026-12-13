@@ -202,7 +202,7 @@ jobs:
             exit 1
           fi
           echo "Standalone Agent startup reached watchdog; HTTP Transaction Handler install completed and its process is running."
-          docker exec "$name" bash -c 'ps -eo pid,comm,args | grep -E "cp-nano-watchdog|cp-nano-http-transaction-handler" | grep -v grep'
+          docker exec "$name" bash -c 'ps -eo pid,comm,args | grep -E "cp-nano-watchdog|k8s-log-file-handler.sh" | grep -v grep'
 
       - name: Require the dedicated GHCR publisher secret
         shell: bash

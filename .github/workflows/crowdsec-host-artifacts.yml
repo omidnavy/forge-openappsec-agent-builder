@@ -129,3 +129,40 @@ jobs:
           path: ${{ runner.temp }}/forge-crowdsec-fw-it-*/diagnostics/
           if-no-files-found: warn
           retention-days: 7
+
+
+  xdp-runtime:
+    name: Native XDP attach, IPv4 block, unblock and detach
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+      XDP_TEST_IMAGE: golang:1.24.4-bookworm@sha256:57c2a5d8fa190d48c3ab19374eee0df78766263072c99c8d569c909335212f44
+    steps:
+      - name: Check out runtime harness
+        uses: actions/checkout@v4
+      - name: Authenticate to Forge GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+      - name: Download exact eBPF Bouncer bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-crowdsec-ebpf-bouncer-host-artifact
+          path: ${{ runner.temp }}/xdp-output
+      - name: Run native XDP attach, block and detach test
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/xdp-output
+        run: bash tests/crowdsec-ebpf-runtime-integration.sh
+      - name: Upload XDP diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-crowdsec-ebpf-runtime-diagnostics
+          path: ${{ runner.temp }}/forge-crowdsec-xdp-it-*/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

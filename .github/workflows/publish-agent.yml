@@ -1,4 +1,4 @@
-name: Publish open-appsec Agent to private Forge GHCR
+name: Publish open-appsec Agent to its dedicated private GHCR package
 
 on:
   workflow_dispatch:
@@ -18,13 +18,12 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      packages: write
     env:
       PLATFORM: linux/amd64
       BUILD_JOBS: "4"
       ARTIFACT_IMAGE: localhost/forge/openappsec-agent:0.1.0-generic-artifact
       RUNTIME_IMAGE: localhost/forge/openappsec-agent:0.1.0-generic-runtime
-      GHCR_IMAGE: ghcr.io/omidnavy/forge
+      GHCR_IMAGE: ghcr.io/omidnavy/forge-openappsec-agent
 
     steps:
       - name: Check out pinned Agent build inputs
@@ -133,6 +132,10 @@ jobs:
           test "$entrypoint" = '["/cp-nano-agent"]'
           test "$command" = '["--standalone"]'
           test "$user" = "0:0"
+          source_label="$(docker image inspect "$RUNTIME_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.source" }}')"
+          test "$source_label" = "https://github.com/omidnavy/forge"
+          artifact_source_label="$(docker image inspect "$ARTIFACT_IMAGE" --format '{{ index .Config.Labels "org.opencontainers.image.source" }}')"
+          test "$artifact_source_label" = "https://github.com/omidnavy/forge"
           envs="$(docker image inspect "$RUNTIME_IMAGE" --format '{{range .Config.Env}}{{println .}}{{end}}')"
           grep -Fx "registered_server=nginx" <<< "$envs"
           grep -Fx "OPENAPPSEC_NANO_AGENT=TRUE" <<< "$envs"
@@ -146,12 +149,20 @@ jobs:
           done
           docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c 'test -d /etc/cp/conf && test -d /etc/cp/data && test -d /var/log/nano_agent && test -d /dev/shm'
 
-      - name: Authenticate to GHCR using this workflow's scoped token
+      - name: Require the dedicated GHCR publisher secret
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GHCR_TOKEN" || { echo "Add the GHCR_TOKEN Actions secret before running this workflow." >&2; exit 1; }
+
+      - name: Authenticate to GHCR with the short-lived package token
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
 
       - name: Push private Agent artifact and runtime tags
         id: push
@@ -170,6 +181,18 @@ jobs:
           echo "runtime_id=$runtime_id" >> "$GITHUB_OUTPUT"
           echo "artifact_remote=$artifact_remote" >> "$GITHUB_OUTPUT"
           echo "runtime_remote=$runtime_remote" >> "$GITHUB_OUTPUT"
+
+      - name: Assert dedicated GHCR package visibility is private
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          matches="$(gh api '/user/packages?package_type=container&per_page=100' --jq '.[] | select(.name == "forge-openappsec-agent") | .visibility')"
+          test "$matches" = "private" || {
+            echo "Expected ghcr.io/omidnavy/forge-openappsec-agent to be private; observed: $matches" >&2
+            exit 1
+          }
 
       - name: Confirm GHCR package is not anonymously readable
         shell: bash
@@ -196,8 +219,8 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
 
       - name: Verify private GHCR pull-back identity and contents
         shell: bash

@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1.7
+ARG GO_BUILDER_IMAGE=golang:1.24.4-bookworm@sha256:57c2a5d8fa190d48c3ab19374eee0df78766263072c99c8d569c909335212f44
+FROM --platform=linux/amd64 $GO_BUILDER_IMAGE AS builder
+ARG GO_BUILDER_IMAGE
+ARG GO_VERSION=1.24.4
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG CPU_TARGET=generic
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local TZ=UTC
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s/ bookworm main\n' "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list; \
+    printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/%s/ bookworm-security main\n' "$DEBIAN_SNAPSHOT" >> /etc/apt/sources.list; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends clang llvm libbpf-dev linux-libc-dev binutils; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /forge-product
+COPY . /forge-product/
+RUN set -eux; test "$(go env GOVERSION)" = "go$GO_VERSION"; test "$(go env CGO_ENABLED)" = "0"; CPU_TARGET="$CPU_TARGET" GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" GO_VERSION="$GO_VERSION" DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" bash /forge-product/build.sh
+
+FROM scratch AS artifact
+LABEL org.opencontainers.image.title="Forge CrowdSec eBPF Bouncer host artifact"
+LABEL org.opencontainers.image.description="Experimental IPv4 XDP bouncer host bundle; not a runtime container"
+LABEL org.opencontainers.image.version="0.0.0-20250917+ccbaff2"
+LABEL io.system-atlas-factory.product="crowdsec-ebpf-bouncer"
+LABEL io.system-atlas-factory.artifact-kind="host-native-bundle"
+LABEL io.system-atlas-factory.maturity="experimental"
+COPY --from=builder /opt/forge/artifacts/ /

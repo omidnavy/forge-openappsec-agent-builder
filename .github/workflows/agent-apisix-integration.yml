@@ -2,10 +2,6 @@ name: Integrate Forge open-appsec Agent with APISIX
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/agent-apisix-integration.yml"
 
 permissions:
   contents: read
@@ -74,7 +70,8 @@ jobs:
           jq -e '.product == "apisix-runtime" and .version == "1.4.3"' "$out/apisix-runtime-metadata.json" >/dev/null
           jq -e '.product == "apisix" and .version == "3.21.0"' "$out/apisix-metadata.json" >/dev/null
           jq -e '.product == "openappsec-nginx-attachment" and .version == "0.1.0" and .integration.modulePath == "/usr/lib/nginx/modules/ngx_cp_attachment_module.so"' "$out/attachment-metadata.json" >/dev/null
-          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .runtime.registeredServer == "APISIX"' "$out/agent-metadata.json" >/dev/null
+          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .runtime.registeredServer == "APISIX" and (.runtime.packages | index("liblzf1") != null)' "$out/agent-metadata.json" >/dev/null
+          jq -e '.runtime.ipc.hostIpcRequiredByUpstream == true and .runtime.ipc.hostIpcRequiredForForgeCandidate == null and (.runtime.ipc.validation | contains("host-IPC baseline passed"))' "$out/agent-metadata.json" >/dev/null
 
           agent_envs="$(docker image inspect "$AGENT_IMAGE:$AGENT_RUNTIME_TAG" --format '{{range .Config.Env}}{{println .}}{{end}}')"
           grep -Fx "registered_server=APISIX" <<< "$agent_envs"
@@ -309,6 +306,9 @@ jobs:
               set -e
               handler=/etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler
               test -x "$handler"
+              test -x /etc/cp/agentCache/cp-nano-agent-cache
+              ldconfig -p | grep -q "liblzf.so.1"
+              pgrep -f "[/]etc/cp/agentCache/cp-nano-agent-cache" >/dev/null
               pgrep -f "[/]etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler" >/dev/null
               socket="$(find /dev/shm/check-point -maxdepth 1 -type s \
                 -name "cp-nano-http-transaction-handler-*" -print -quit)"

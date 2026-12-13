@@ -62,6 +62,7 @@ printf 'forge-xdp-runtime-ok\n' > "$tmp/www/index.html"
 
 docker pull "$CROWDSEC_ENGINE_IMAGE"
 docker pull "$XDP_TEST_IMAGE"
+docker volume create "$volume" >/dev/null
 
 echo "Starting Forge CrowdSec Engine/LAPI on a disposable host port."
 docker run --detach \

@@ -28,7 +28,7 @@ For those reasons this is an **optional IPv4 fast-path experiment**, not the bas
 | Target | linux/amd64, generic x86-64 |
 | Output | Host-rootfs bundle and SHA-256 file |
 
-The build runs the upstream code generation step for little-endian and big-endian BPF targets, compiles the daemon, runs upstream Go tests, verifies static ELF linkage, and retains both generated BPF ELF objects and their section listings for inspection. It preserves the upstream MIT Go license and GPL-3.0-only BPF program license, plus collected third-party notices.
+The build runs the upstream code generation step for little-endian and big-endian BPF targets, compiles the daemon, runs upstream Go tests, verifies static ELF linkage, and retains both generated BPF ELF objects and their section listings for inspection. Debian exposes x86-64 UAPI asm headers under its multiarch include directory, so the build container creates the temporary symlink /usr/include/asm to /usr/include/x86_64-linux-gnu/asm for Clang's BPF target; no upstream source is patched. It preserves the upstream MIT Go license and GPL-3.0-only BPF program license, plus collected third-party notices.
 
 ## Host requirements and privilege boundary
 
@@ -42,7 +42,7 @@ The unit runs as root but bounds the process capabilities to CAP_BPF and CAP_NET
 
 ## Validation boundary
 
-The initial Forge validation is a **build/package validation**: exact source pin, module integrity, upstream Go tests, generated BPF object presence and ELF inspection, static daemon linkage, license retention, no-secret checks and staged installer. It does not claim that XDP attached to a real NIC, that packets were dropped in native driver mode, that IPv6 was blocked, or that restart/crash behavior was exercised against a live kernel.
+The initial Forge validation is a **build/package validation**: exact source pin, module integrity, upstream Go tests, generated BPF object presence and ELF inspection, static daemon linkage, license retention, no-secret checks and staged installer. The public-runner build/package validation passed in [run #49168455257](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257); its exported evidence artifact is [16698649290](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49168455257/artifacts/16698649290), retained through December 20, 2026. It does not claim that XDP attached to a real NIC, that packets were dropped in native driver mode, that IPv6 was blocked, or that restart/crash behavior was exercised against a live kernel.
 
 Before production consideration, this product needs a separate runtime engineering pass: add and test IPv6 support, confirm XDP link mode and compatibility, measure map memory, establish restart/crash behavior, and test actual packet drops on a disposable Linux host with suitable capabilities. Keep nftables dual-stack enforcement active throughout.
 

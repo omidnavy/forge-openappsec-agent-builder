@@ -78,7 +78,7 @@ echo "Validating CrowdSec SPOA build metadata"
 jq -e '.product == "crowdsec-spoa-bouncer" and .version == "v0.4.0" and .target.platform == "linux/amd64" and .target.cpuTarget == "generic" and .build.unitTests.result == "passed"' \
   "$work_dir/spoa-metadata.json" >/dev/null || { cat "$work_dir/spoa-metadata.json" >&2; exit 1; }
 echo "Validating HAProxy build metadata"
-jq -e '.product == "haproxy" and .version == "3.4.9" and .target.architecture == "amd64" and .target.cpuTarget == "generic" and .build.testsRun == true' \
+jq -e '.product == "haproxy" and .version == "3.4.9" and .target.architecture == "amd64" and .target.cpuTarget == "generic" and (.build.testsRun == 1 or .build.testsRun == true)' \
   "$work_dir/haproxy-metadata.json" >/dev/null || { cat "$work_dir/haproxy-metadata.json" >&2; exit 1; }
 echo "All three Forge product metadata contracts passed."
 

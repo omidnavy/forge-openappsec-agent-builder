@@ -60,48 +60,8 @@ jq -e --arg product "$product" --arg version "$version" \
 
 if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
   config="$rootfs/etc/crowdsec/bouncers/$product.yaml"
-  grep -Eq '^api_key: ""
-if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
-  config="$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
-  grep -Eq '^[[:space:]]+set-only: true$' "$config"
-  grep -Eq '^[[:space:]]+enabled: true$' "$config"
-  grep -Eq '^[[:space:]]+ipv4:$' "$config"
-  grep -Eq '^[[:space:]]+ipv6:$' "$config"
-  grep -Fq 'CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-else
-  development="$output/development/$product"
-  test -s "$development/xdp_bpfel.o"
-  test -s "$development/xdp_bpfeb.o"
-  readelf -h "$development/xdp_bpfel.o" >/dev/null
-  readelf -h "$development/xdp_bpfeb.o" >/dev/null
-  grep -Fq '"ipv6"' "$rootfs/usr/share/forge/$product/metadata.json"
-  grep -Fq 'CAP_BPF CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-  grep -Fq '16,777,216' "$tmp/stage/usr/share/forge/$product/README.md"
-fi
-
-echo "PASS: $product $version host-native bundle, static binary, metadata, secret boundary and DESTDIR installer."
- "$config"
-  grep -Eq '^api_url: http://127\.0\.0\.1:8080/
-if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
-  config="$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
-  grep -Eq '^[[:space:]]+set-only: true$' "$config"
-  grep -Eq '^[[:space:]]+enabled: true$' "$config"
-  grep -Eq '^[[:space:]]+ipv4:$' "$config"
-  grep -Eq '^[[:space:]]+ipv6:$' "$config"
-  grep -Fq 'CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-else
-  development="$output/development/$product"
-  test -s "$development/xdp_bpfel.o"
-  test -s "$development/xdp_bpfeb.o"
-  readelf -h "$development/xdp_bpfel.o" >/dev/null
-  readelf -h "$development/xdp_bpfeb.o" >/dev/null
-  grep -Fq '"ipv6"' "$rootfs/usr/share/forge/$product/metadata.json"
-  grep -Fq 'CAP_BPF CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-  grep -Fq '16,777,216' "$tmp/stage/usr/share/forge/$product/README.md"
-fi
-
-echo "PASS: $product $version host-native bundle, static binary, metadata, secret boundary and DESTDIR installer."
- "$config"
+  grep -Eq '^api_key: ""$' "$config"
+  grep -Eq '^api_url: http://127\.0\.0\.1:8080/$' "$config"
   if grep -Fq '${API_' "$config"; then
     echo "Firewall Bouncer config contains an unsupported shell expansion." >&2
     exit 1
@@ -111,27 +71,8 @@ echo "PASS: $product $version host-native bundle, static binary, metadata, secre
     exit 1
   fi
 else
-  if grep -Eq '^API_KEY=.+
-if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
-  config="$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
-  grep -Eq '^[[:space:]]+set-only: true$' "$config"
-  grep -Eq '^[[:space:]]+enabled: true$' "$config"
-  grep -Eq '^[[:space:]]+ipv4:$' "$config"
-  grep -Eq '^[[:space:]]+ipv6:$' "$config"
-  grep -Fq 'CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-else
-  development="$output/development/$product"
-  test -s "$development/xdp_bpfel.o"
-  test -s "$development/xdp_bpfeb.o"
-  readelf -h "$development/xdp_bpfel.o" >/dev/null
-  readelf -h "$development/xdp_bpfeb.o" >/dev/null
-  grep -Fq '"ipv6"' "$rootfs/usr/share/forge/$product/metadata.json"
-  grep -Fq 'CAP_BPF CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-  grep -Fq '16,777,216' "$tmp/stage/usr/share/forge/$product/README.md"
-fi
-
-echo "PASS: $product $version host-native bundle, static binary, metadata, secret boundary and DESTDIR installer."
- "$rootfs/etc/crowdsec/bouncers/$product.env"; then
+  test -s "$rootfs/etc/crowdsec/bouncers/$product.env"
+  if grep -Eq '^API_KEY=.+$' "$rootfs/etc/crowdsec/bouncers/$product.env"; then
     echo "A non-empty API key was found in the exported artifact." >&2
     exit 1
   fi
@@ -141,42 +82,19 @@ DESTDIR="$tmp/stage" bash "$bundle/install.sh"
 test -x "$tmp/stage/usr/local/bin/$binary"
 test -s "$tmp/stage/etc/systemd/system/$product.service"
 test -s "$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
+
 if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
-  test "$(stat -c '%a' "$tmp/stage/etc/crowdsec/bouncers/$product.yaml")" = "600"
+  config="$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
+  test "$(stat -c '%a' "$config")" = "600"
   test ! -e "$tmp/stage/etc/crowdsec/bouncers/$product.env"
+  grep -Eq '^[[:space:]]+set-only: true$' "$config"
+  grep -Eq '^[[:space:]]+enabled: true$' "$config"
+  grep -Eq '^[[:space:]]+ipv4:$' "$config"
+  grep -Eq '^[[:space:]]+ipv6:$' "$config"
+  grep -Fq 'CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
 else
   test -s "$tmp/stage/etc/crowdsec/bouncers/$product.env"
-  grep -Eq '^API_KEY=
-if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
-  config="$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
-  grep -Eq '^[[:space:]]+set-only: true$' "$config"
-  grep -Eq '^[[:space:]]+enabled: true$' "$config"
-  grep -Eq '^[[:space:]]+ipv4:$' "$config"
-  grep -Eq '^[[:space:]]+ipv6:$' "$config"
-  grep -Fq 'CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-else
-  development="$output/development/$product"
-  test -s "$development/xdp_bpfel.o"
-  test -s "$development/xdp_bpfeb.o"
-  readelf -h "$development/xdp_bpfel.o" >/dev/null
-  readelf -h "$development/xdp_bpfeb.o" >/dev/null
-  grep -Fq '"ipv6"' "$rootfs/usr/share/forge/$product/metadata.json"
-  grep -Fq 'CAP_BPF CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-  grep -Fq '16,777,216' "$tmp/stage/usr/share/forge/$product/README.md"
-fi
-
-echo "PASS: $product $version host-native bundle, static binary, metadata, secret boundary and DESTDIR installer."
- "$tmp/stage/etc/crowdsec/bouncers/$product.env"
-fi
-
-if [[ "$product" == "crowdsec-firewall-bouncer" ]]; then
-  config="$tmp/stage/etc/crowdsec/bouncers/$product.yaml"
-  grep -Eq '^[[:space:]]+set-only: true$' "$config"
-  grep -Eq '^[[:space:]]+enabled: true$' "$config"
-  grep -Eq '^[[:space:]]+ipv4:$' "$config"
-  grep -Eq '^[[:space:]]+ipv6:$' "$config"
-  grep -Fq 'CAP_NET_ADMIN' "$tmp/stage/etc/systemd/system/$product.service"
-else
+  grep -Eq '^API_KEY=$' "$tmp/stage/etc/crowdsec/bouncers/$product.env"
   development="$output/development/$product"
   test -s "$development/xdp_bpfel.o"
   test -s "$development/xdp_bpfeb.o"

@@ -2,6 +2,10 @@ name: Integrate Forge open-appsec Agent with APISIX
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/agent-apisix-integration.yml"
 
 permissions:
   contents: read

@@ -27,7 +27,7 @@ APISIX-targeted public build [#49142719333](https://github.com/omidnavy/forge-op
 
 ## APISIX traffic integration
 
-The workflow `.github/workflows/agent-apisix-integration.yml` can be launched manually from `main`; it also runs automatically when that workflow file changes on `main`.
+The workflow `.github/workflows/agent-apisix-integration.yml` is manual-only. Run it from `main` after the corrected Agent images have been published and pulled back successfully.
 
 It pulls the exact private Forge artifacts for APISIX Runtime 1.4.3, APISIX 3.21.0 and open-appsec NGINX Attachment 0.1.0, plus the APISIX-configured Agent artifact/runtime pair. It assembles a disposable gateway image, loads the attachment through APISIX's main-configuration snippet, and starts the Agent and gateway using the upstream-documented host-IPC baseline.
 
@@ -37,7 +37,7 @@ The workflow has read-only repository/package use; it does not push or modify an
 
 **Verified traffic integration:** run [#49142728050](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142728050) completed successfully against APISIX Runtime 1.4.3, APISIX 3.21.0, NGINX Attachment 0.1.0, and the APISIX-configured Agent image. It verified the HTTP Transaction Handler process and attachment-specific shared-memory socket; a benign request reached the backend (HTTP 200), and a test-only 4 KB request was blocked (HTTP 403) under a pinned 1 KB body-size policy. The test used upstream-documented host IPC. The experimental private pairwise-IPC candidate remains unvalidated.
 
-**Agent Cache runtime correction built:** diagnostics from integration run #49142728050 exposed the missing `liblzf.so.1` dependency in the previously published image. The source-of-truth Containerfile and source.lock now include Debian `liblzf1`; build [#49142719333](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142719333) passed the library-presence assertion and standalone smoke test with Agent Cache running. The private GHCR tags still point to the earlier image and must be replaced before the final integration rerun.
+**Agent Cache runtime correction built:** diagnostics from integration run #49142728050 exposed the missing `liblzf.so.1` dependency in the then-published image. The source-of-truth Containerfile and source.lock now include Debian `liblzf1`; build [#49142719333](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49142719333) passed the library-presence assertion and standalone smoke test with Agent Cache running. The metadata-corrected rebuild [#49145416289](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49145416289) is in progress; the private GHCR tags still point to the earlier image and must be replaced before the final integration rerun.
 
 ## Private GHCR publication
 
@@ -62,6 +62,6 @@ The previous generic-NGINX digests are superseded.
 3. Run the manual publisher from the canonical repository's `main` branch.
 4. Keep the secret only until the authenticated pull-back and follow-up Agent/attachment integration checks are complete; then delete the secret and revoke the classic token.
 
-Before publishing, the workflow starts the standalone Agent in a disposable runner container using the upstream-documented host-IPC baseline. It verifies the watchdog executable and running process, the HTTP Transaction Handler installer's success log, and the running Docker-mode `k8s-log-file-handler.sh` supervisor. This is a startup smoke test only; it does not prove attachment registration or live HTTP inspection.
+Before publishing, the workflow starts the standalone Agent in a disposable runner container using the upstream-documented host-IPC baseline. It verifies the watchdog executable and running process, the presence of `liblzf.so.1`, the Agent Cache process, the HTTP Transaction Handler installer's success log, and the running Docker-mode `k8s-log-file-handler.sh` supervisor. It also checks that generated runtime metadata preserves the host-IPC requirement and the experimental status of pairwise IPC. This is a startup smoke test only; it does not prove attachment registration or live HTTP inspection.
 
 The workflow never prints the token, rejects forked repositories and non-main refs, has no `pull_request` trigger, and does not request `packages: write` for the public repository's `GITHUB_TOKEN`.

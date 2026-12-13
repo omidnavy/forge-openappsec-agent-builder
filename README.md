@@ -12,6 +12,9 @@ A push to `main` builds and verifies the build-artifact and runtime images local
 
 ## Product inputs
 
+- This Agent product targets APISIX and sets `registered_server=APISIX`, matching the official upstream APISIX Compose deployment. Generic NGINX is a different registration target.
+- The first published image pair used `registered_server=nginx`; it is a historical generic-NGINX build, not the APISIX integration candidate. The APISIX-configured rebuild and publication must supersede those tags before deployment or integration testing.
+
 - The Containerfile and `source.lock` are copied from Forge PR #11.
 - The build script keeps the GraphQL generated-header include workaround and stages generated Bison support headers in the disposable source checkout.
 - It also applies one narrowly scoped, deterministic CMake install-rule correction for the pinned upstream `nginx_conf_collector` target. The exact patch is retained in the development artifact and its SHA-256 is recorded in generated metadata.
@@ -20,7 +23,7 @@ A push to `main` builds and verifies the build-artifact and runtime images local
 
 ## Validation boundary
 
-The successful public build [#49132347849](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49132347849) validated compilation, all four upstream service installer bundles, artifact provenance/checksums, runtime filesystem/entrypoint contracts, and standalone Agent startup. The smoke test confirmed the watchdog process, completed HTTP Transaction Handler install, and running Docker-mode `k8s-log-file-handler.sh` supervisor. The upstream C++ project's test suite is not claimed as run.
+Historical generic-NGINX build [#49132347849](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49132347849) validated compilation, all four upstream service installer bundles, artifact provenance/checksums, runtime filesystem/entrypoint contracts, and standalone Agent startup. The smoke test confirmed the watchdog process, completed HTTP Transaction Handler install, and running Docker-mode `k8s-log-file-handler.sh` supervisor. Its `registered_server=nginx` setting was not the correct APISIX target; this evidence does not validate the APISIX-configured Agent. The APISIX build must rerun the same gates with `registered_server=APISIX`. The upstream C++ project's test suite is not claimed as run.
 
 ## Private GHCR publication
 
@@ -29,7 +32,7 @@ The normal build workflow does not push images. The separate `.github/workflows/
 - `openappsec-agent-build-0.1.0-linux-amd64-generic`
 - `openappsec-agent-0.1.0-linux-amd64-generic`
 
-Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge`. That links the package to the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. Publisher run [#49133902325](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49133902325) successfully published both tags, checked the package visibility, confirmed anonymous pulls are denied, and authenticated again to pull back both images with matching image IDs. Registry digests: artifact `sha256:d36f8b96401b4fb86a25285843cb726dbaa2b92eec630c0151951e3924daa1ef`; runtime `sha256:7c5664b6b8b0bbde75c72e262c3fae1d68d15f59138670274d58cd870feb7566`.
+Both images carry `org.opencontainers.image.source=https://github.com/omidnavy/forge`. That links the package to the **private Forge repository**, not this public build harness. GitHub's Container registry defaults newly published personal-account packages to private. The first publication [#49133902325](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49133902325) successfully verified private visibility, anonymous-pull denial, and authenticated pull-back for both tags. Those images carry the generic-NGINX `registered_server=nginx` setting and are not the APISIX-targeted Agent. They will be superseded in the same dedicated private package by a rebuild using `registered_server=APISIX`; the previous digests are retained only as historical evidence.
 
 **No repository Actions access is granted to this public builder.** That avoids granting its forks access to a private package. Instead, the publisher uses a short-lived personal access token (classic) stored only as the `GHCR_TOKEN` Actions secret:
 

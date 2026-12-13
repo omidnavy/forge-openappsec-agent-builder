@@ -9,9 +9,10 @@ set -Eeuo pipefail
 suffix="$$"
 engine="forge-crowdsec-xdp-engine-${suffix}"
 xdp="forge-crowdsec-xdp-daemon-${suffix}"
+volume="forge-crowdsec-xdp-data-${suffix}"
 netns="forge-xdp-client-${suffix}"
-host_if="forge-xdp0"
-peer_if="forge-xdp1"
+host_if="fgt0"
+peer_if="fgt1"
 api_port=18080
 server_ip=198.18.0.1
 blocked_ip=198.18.0.2
@@ -34,8 +35,9 @@ finish() {
     > "${work}/diagnostics/bouncers.json" 2>&1
   docker exec "${engine}" /usr/local/bin/cscli -c /etc/crowdsec/config.yaml decisions list -o json \
     > "${work}/diagnostics/decisions.json" 2>&1
-  [[ -z "$server_pid" ]] || sudo kill "$server_pid" 2>/dev/null
+  [[ -z "$server_pid" ]] || kill "$server_pid" 2>/dev/null
   docker rm -f "${xdp}" "${engine}" >/dev/null 2>&1
+  docker volume rm "${volume}" >/dev/null 2>&1
   sudo ip netns del "${netns}" >/dev/null 2>&1
   sudo ip link del "${host_if}" >/dev/null 2>&1
   [[ -z "$tmp" ]] || rm -rf "$tmp"
@@ -68,7 +70,7 @@ docker run --detach \
   --read-only \
   --tmpfs /tmp:rw,nosuid,nodev,size=16m,uid=65532,gid=65532,mode=0750 \
   --tmpfs /etc/crowdsec:rw,nosuid,nodev,size=32m,uid=65532,gid=65532,mode=0750 \
-  --mount "type=volume,src=forge-crowdsec-xdp-data-${suffix},dst=/var/lib/crowdsec/data" \
+  --mount "type=volume,src=${volume},dst=/var/lib/crowdsec/data" \
   --cap-drop=ALL \
   --security-opt=no-new-privileges \
   "$CROWDSEC_ENGINE_IMAGE" >/dev/null

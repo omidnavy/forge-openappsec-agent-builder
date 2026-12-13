@@ -52,7 +52,7 @@ RUN set -eux; \
     apt-get -o Acquire::Check-Valid-Until=false update; \
     apt-get install -y --no-install-recommends \
       bash busybox ca-certificates coreutils curl gdb procps \
-      libboost-all-dev libbrotli1 libicu76 libjemalloc2 liblua5.4-0 \
+      libboost-all-dev libbrotli1 libicu76 libjemalloc2 liblzf1 liblua5.4-0 \
       libpcre2-8-0 libssl3t64 libstdc++6 libunwind8 libxml2 zlib1g; \
     rm -rf /var/lib/apt/lists/*; \
     mkdir -p /etc/cp/conf /etc/cp/data /var/log/nano_agent /tmp /var/tmp; \

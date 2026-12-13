@@ -181,15 +181,17 @@ jobs:
               docker logs "$name" >&2 || true
               exit 1
             fi
-            if docker exec "$name" test -e /etc/cp/watchdog/wd.startup 2>/dev/null; then
-              if docker exec "$name" grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log 2>/dev/null; then
-                if docker exec "$name" test -x /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler 2>/dev/null; then
-                  if docker exec "$name" bash -c 'ps -eo args | grep -F "cp-nano-http-transaction-handler" | grep -v grep' >/dev/null 2>&1; then
-                    ready=1
-                    break
-                  fi
-                fi
-              fi
+            if docker exec "$name" bash -c '
+              set -e
+              test -x /etc/cp/watchdog/cp-nano-watchdog
+              test -x /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler
+              test -x /etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh
+              grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log
+              ps -eo args | grep -F "/etc/cp/watchdog/cp-nano-watchdog" | grep -v grep >/dev/null
+              ps -eo args | grep -F "/etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh" | grep -v grep >/dev/null
+            '; then
+              ready=1
+              break
             fi
             sleep 2
           done

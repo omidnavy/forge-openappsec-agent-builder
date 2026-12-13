@@ -32,6 +32,7 @@ finish() {
     > "$work_dir/diagnostics/crowdsec-bouncers.json" 2>&1
   docker exec "$engine" /usr/local/bin/cscli -c /etc/crowdsec/config.yaml decisions list -o json \
     > "$work_dir/diagnostics/crowdsec-decisions.json" 2>&1
+  cp "$work_dir/"*-metadata.json "$work_dir/diagnostics/" 2>/dev/null
   if sudo test -S "$socket_dir/spoa.sock"; then
     sudo stat -c 'owner=%u:%g mode=%a type=%F' "$socket_dir/spoa.sock" \
       > "$work_dir/diagnostics/spoa-socket.txt"
@@ -52,21 +53,34 @@ docker pull "$HAPROXY_RUNTIME_IMAGE"
 docker pull "$CURL_TEST_IMAGE"
 
 extract_metadata() {
-  local image="$1" destination="$2" container
+  local image="$1" destination="$2" label="$3" container
+  echo "Extracting $label metadata from $image"
   container="$(docker create "$image")"
-  docker cp "$container:/usr/share/forge/metadata.json" "$destination"
+  docker cp "$container:/usr/share/forge/metadata.json" "$destination" || {
+    echo "Missing /usr/share/forge/metadata.json in $label runtime image." >&2
+    docker inspect "$image" >&2
+    docker rm "$container" >/dev/null 2>&1 || true
+    return 1
+  }
   docker rm "$container" >/dev/null
+  test -s "$destination"
+  echo "Extracted $label metadata:"
+  cat "$destination"
 }
-extract_metadata "$CROWDSEC_ENGINE_IMAGE" "$work_dir/crowdsec-metadata.json"
-extract_metadata "$SPOA_RUNTIME_IMAGE" "$work_dir/spoa-metadata.json"
-extract_metadata "$HAPROXY_RUNTIME_IMAGE" "$work_dir/haproxy-metadata.json"
+extract_metadata "$CROWDSEC_ENGINE_IMAGE" "$work_dir/crowdsec-metadata.json" "CrowdSec Engine"
+extract_metadata "$SPOA_RUNTIME_IMAGE" "$work_dir/spoa-metadata.json" "CrowdSec SPOA"
+extract_metadata "$HAPROXY_RUNTIME_IMAGE" "$work_dir/haproxy-metadata.json" "HAProxy"
 
+echo "Validating CrowdSec Engine build metadata"
 jq -e '.product == "crowdsec" and .version == "v1.8.3" and .target.platform == "linux/amd64" and .target.cpuTarget == "generic" and .build.staticLink == true' \
-  "$work_dir/crowdsec-metadata.json" >/dev/null
+  "$work_dir/crowdsec-metadata.json" >/dev/null || { cat "$work_dir/crowdsec-metadata.json" >&2; exit 1; }
+echo "Validating CrowdSec SPOA build metadata"
 jq -e '.product == "crowdsec-spoa-bouncer" and .version == "v0.4.0" and .target.platform == "linux/amd64" and .target.cpuTarget == "generic" and .build.unitTests.result == "passed"' \
-  "$work_dir/spoa-metadata.json" >/dev/null
+  "$work_dir/spoa-metadata.json" >/dev/null || { cat "$work_dir/spoa-metadata.json" >&2; exit 1; }
+echo "Validating HAProxy build metadata"
 jq -e '.product == "haproxy" and .version == "3.4.9" and .target.architecture == "amd64" and .target.cpuTarget == "generic" and .build.testsRun == true' \
-  "$work_dir/haproxy-metadata.json" >/dev/null
+  "$work_dir/haproxy-metadata.json" >/dev/null || { cat "$work_dir/haproxy-metadata.json" >&2; exit 1; }
+echo "All three Forge product metadata contracts passed."
 
 for image in "$CROWDSEC_ENGINE_IMAGE" "$SPOA_RUNTIME_IMAGE" "$HAPROXY_RUNTIME_IMAGE"; do
   os="$(docker image inspect "$image" --format '{{.Os}}')"

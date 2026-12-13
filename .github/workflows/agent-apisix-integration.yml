@@ -266,7 +266,7 @@ jobs:
           policy_apply_output="$(docker exec "$AGENT_NAME" open-appsec-ctl --apply-policy 2>&1)"
           policy_apply_status=$?
           set -e
-          printf '%s\\n' "$policy_apply_output"
+          printf '%s\n' "$policy_apply_output"
           if [ "$policy_apply_status" -eq 1 ] && grep -Fq "New policy applied." <<< "$policy_apply_output"; then
             echo "Upstream policy apply completed (the pinned CLI returns status 1 after its success message)."
           elif [ "$policy_apply_status" -eq 0 ] && grep -Fq "Policy didn't changed." <<< "$policy_apply_output"; then

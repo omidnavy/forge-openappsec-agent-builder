@@ -90,7 +90,11 @@ patch_path.write_text(patch, encoding="utf-8")
 print(hashlib.sha256(patch.encode("utf-8")).hexdigest())
 PY
 )"
-printf '%s' "$COLLECTOR_INSTALL_PATCH_SHA256" | grep -Eq '^[0-9a-f]{64}
+test "${#COLLECTOR_INSTALL_PATCH_SHA256}" -eq 64
+case "$COLLECTOR_INSTALL_PATCH_SHA256" in
+    *[!0-9a-f]*|'') die "Invalid upstream patch SHA-256" ;;
+esac
+
 yq_binary="$WORK/yq_linux_amd64"
 curl --fail --location --retry 3 --output "$yq_binary" "$YQ_URL"
 printf '%s  %s\n' "$YQ_SHA256" "$yq_binary" | sha256sum --check --strict

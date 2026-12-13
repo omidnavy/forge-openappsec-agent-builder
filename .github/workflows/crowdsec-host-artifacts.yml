@@ -7,6 +7,8 @@ on:
       - "products/crowdsec-firewall-bouncer/**"
       - "products/crowdsec-ebpf-bouncer/**"
       - "tests/crowdsec-host-artifact-smoke.sh"
+      - "tests/crowdsec-firewall-runtime-integration.sh"
+      - "tests/crowdsec-ebpf-runtime-integration.sh"
       - ".github/workflows/crowdsec-host-artifacts.yml"
   pull_request:
     paths:
@@ -78,4 +80,113 @@ jobs:
             echo "- Exported as a host filesystem artifact; not a runtime OCI image."
             echo "- Verified tarball checksum, static ELF linkage, product metadata and secret-free configuration."
             echo "- Executed the installer against a disposable DESTDIR and verified its installed files."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+
+  firewall-runtime:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Live dual-stack nftables enforcement
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+      CURL_TEST_IMAGE: curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a
+      FIREWALL_TEST_IMAGE: golang:1.25.14-bookworm@sha256:c268a04d59aea0b180ed9946a658cfab9e7b3391dc90eed6e4969ccff98c851f
+      OUTPUT: ${{ runner.temp }}/firewall-output
+
+    steps:
+      - name: Check out the runtime harness
+        uses: actions/checkout@v4
+
+      - name: Authenticate to the private Forge GHCR package
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Download the exact Firewall Bouncer bundle built by the build job
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-crowdsec-firewall-bouncer-host-artifact
+          path: ${{ runner.temp }}/firewall-output
+
+      - name: Run real IPv4/IPv6 nftables ban, allow and unban tests
+        shell: bash
+        run: bash tests/crowdsec-firewall-runtime-integration.sh
+
+      - name: Upload nftables integration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-crowdsec-firewall-runtime-diagnostics
+          path: ${{ runner.temp }}/forge-crowdsec-fw-it-*/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record Firewall Bouncer runtime result
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## Firewall Bouncer live dual-stack enforcement passed"
+            echo "- The built host-native binary ran in a disposable Linux network namespace."
+            echo "- Atlas-owned IPv4/IPv6 tables and input rules referenced the timed sets managed by the bouncer."
+            echo "- Banned IPv4 and IPv6 clients were dropped; clean clients reached the service."
+            echo "- Deleting the decisions removed both set elements and restored connectivity."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  xdp-runtime:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Native XDP attach, block, unblock and detach
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CROWDSEC_ENGINE_IMAGE: ghcr.io/omidnavy/forge@sha256:36ade1a7f1f16f3ba1b4e881a6a9bc17f2b2bda7d84474fb777a5e309bdbeb1a
+      XDP_TEST_IMAGE: golang:1.24.4-bookworm@sha256:57c2a5d8fa190d48c3ab19374eee0df78766263072c99c8d569c909335212f44
+      OUTPUT: ${{ runner.temp }}/xdp-output
+
+    steps:
+      - name: Check out the runtime harness
+        uses: actions/checkout@v4
+
+      - name: Authenticate to the private Forge GHCR package
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Download the exact eBPF Bouncer bundle built by the build job
+        uses: actions/download-artifact@v4
+        with:
+          name: forge-crowdsec-ebpf-bouncer-host-artifact
+          path: ${{ runner.temp }}/xdp-output
+
+      - name: Run native XDP runtime test on a disposable veth pair
+        shell: bash
+        run: bash tests/crowdsec-ebpf-runtime-integration.sh
+
+      - name: Upload XDP integration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-crowdsec-ebpf-runtime-diagnostics
+          path: ${{ runner.temp }}/forge-crowdsec-xdp-it-*/diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record XDP runtime result
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## CrowdSec eBPF/XDP runtime test passed"
+            echo "- The pinned daemon attached to an isolated veth ingress interface in driver/native XDP mode."
+            echo "- A live LAPI IPv4 ban dropped packets before the host network stack; a clean source remained reachable."
+            echo "- Deleting the decision restored reachability."
+            echo "- Stopping the daemon detached its process-owned XDP link."
+            echo "- This is an IPv4-only test; it does not claim IPv6 XDP enforcement or automatic nftables fallback."
           } >> "$GITHUB_STEP_SUMMARY"

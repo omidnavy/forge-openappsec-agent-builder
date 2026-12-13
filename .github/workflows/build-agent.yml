@@ -85,7 +85,8 @@ jobs:
           test -s "$out/source.lock"
           test -s "$out/artifacts/runtime/entry.sh"
           test -L "$out/artifacts/runtime/cp-nano-agent"
-          test -x "$out/artifacts/runtime/cp-nano-agent"
+          test "$(readlink "$out/artifacts/runtime/cp-nano-agent")" = "/entry.sh"
+          test -x "$out/artifacts/runtime/entry.sh"
           echo "Verified runtime entrypoint files."
           for package in \
             install-cp-nano-agent.sh \

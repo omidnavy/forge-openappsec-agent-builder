@@ -87,7 +87,7 @@ def generate_keypair(binary: Optional[str], image: Optional[str]) -> tuple[str, 
             index = lines.index(marker)
             values[marker] = lines[index + 1]
         except (ValueError, IndexError) as exc:
-            raise RuntimeError(f"Unexpected --genkey output: {output!r}") from exc
+            raise RuntimeError("Unexpected --genkey output shape (key material redacted)") from exc
     if not values["Private Key:"] or not values["Public Key:"]:
         raise RuntimeError("Rathole --genkey returned an empty key")
     return values["Private Key:"], values["Public Key:"]
@@ -224,7 +224,8 @@ def start_containers(
     client_config: pathlib.Path,
     container_names: list[str],
 ) -> None:
-    names = [f"rathole-smoke-server-{os.getpid()}", f"rathole-smoke-client-{os.getpid()}"]
+    run_id = work.name.replace("rathole-smoke-", "", 1)
+    names = [f"rathole-smoke-server-{run_id}", f"rathole-smoke-client-{run_id}"]
     configs = [server_config, client_config]
     modes = ["--server", "--client"]
     paths = ["/etc/rathole/server.toml", "/etc/rathole/client.toml"]
@@ -318,7 +319,10 @@ def save_runner_diagnostic(name: str, content: str) -> None:
     if not runner_temp:
         return
     destination = pathlib.Path(runner_temp) / f"rathole-{name}.log"
-    destination.write_text(content, encoding="utf-8")
+    try:
+        destination.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        print(f"Unable to save {destination}: {exc}", file=sys.stderr)
 
 
 def print_diagnostics(

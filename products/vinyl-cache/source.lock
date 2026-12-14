@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "product": "vinyl-cache",
+  "atlasIdentity": {
+    "station": "Cache Depot",
+    "component": "Sonyl",
+    "capability": "advanced-http-cache"
+  },
+  "version": "9.1.1",
+  "source": {
+    "repository": "https://code.vinyl-cache.org/vinyl-cache/vinyl-cache",
+    "releaseUrl": "https://vinyl-cache.org/releases/rel9.1.1.html",
+    "archiveUrl": "https://vinyl-cache.org/downloads/vinyl-cache-9.1.1.tgz",
+    "archiveSha256": "697cf80e93d7bd107f43bb3e9ed2f17e0eb56e6eaa3f4ac4b4c51eefea008160",
+    "releasedAt": "2026-12-10",
+    "license": "BSD-2-Clause"
+  },
+  "target": {
+    "platform": "linux/amd64",
+    "cpuTarget": "generic",
+    "compilerFlags": "-O3 -pipe -march=x86-64 -mtune=generic -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2"
+  },
+  "build": {
+    "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "configureOptions": ["--prefix=/usr", "--sysconfdir=/etc", "--localstatedir=/var", "--with-statedir=/var/lib/vinyl-cache", "--with-jemalloc"],
+    "buildPackages": ["autoconf", "automake", "autotools-dev", "build-essential", "ca-certificates", "cpio", "curl", "furo", "jq", "libedit-dev", "libjemalloc-dev", "libncurses-dev", "libpcre2-dev", "libtool", "pkg-config", "python3", "python3-docutils", "python3-sphinx"],
+    "tests": ["upstream make check", "VCL runtime compilation", "HTTP cache-hit and authorization-bypass smoke test"]
+  },
+  "runtime": {
+    "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "packages": ["binutils", "ca-certificates", "gcc", "libc6-dev", "libedit2", "libjemalloc2", "libncursesw6", "libpcre2-8-0", "libtinfo6"],
+    "vclCompiler": "gcc (required at runtime for VCL-to-shared-object compilation)",
+    "processUser": "65532:65532",
+    "jailMode": "none (unprivileged container profile)",
+    "defaultListen": ":8080",
+    "defaultCacheStorage": "malloc,256M",
+    "adminCli": "127.0.0.1:6082 (loopback only; runtime-generated secret)",
+    "workdir": "/var/lib/vinyl-cache",
+    "workdirFilesystem": "writable and executable; tmpfs recommended on Linux",
+    "memlock": "raise the container memlock ulimit to accommodate VSM mappings"
+  },
+  "artifactInterfaces": {
+    "runtime": "/opt/forge/artifacts/runtime"
+  },
+  "integration": {
+    "gatewayDependencies": [],
+    "optionalConsumers": ["haproxy", "apisix"],
+    "contract": "Independent HTTP caching proxy; gateway integrations are separate optional deployment contracts and are not build dependencies."
+  }
+}

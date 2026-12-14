@@ -93,7 +93,8 @@ install -D -m 0644 /usr/share/forge/source.lock "$stage/usr/share/forge/source.l
 # Copy the staged tree into the builder for isolated executable runtime checks.
 cp -a "$stage/." /
 
-vinyld -V | grep -F "$VINYL_CACHE_VERSION"
+vinyld -V > /tmp/vinyld-version.txt 2>&1 || true; \
+    grep -F "vinyl-cache-$VINYL_CACHE_VERSION" /tmp/vinyld-version.txt
 ldd -r /usr/sbin/vinyld > /tmp/vinyld-ldd.txt
 if grep -F "not found" /tmp/vinyld-ldd.txt; then
     echo "Vinyl Cache has unresolved runtime libraries." >&2

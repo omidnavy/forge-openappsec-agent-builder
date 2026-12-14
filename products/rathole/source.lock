@@ -47,7 +47,7 @@
       "websocket-native-tls",
       "console"
     ],
-    "testCommand": "cargo test --locked --no-default-features --features server,client,rustls,noise,websocket-rustls,hot-reload",
+    "testCommand": "timeout --signal=INT --kill-after=15s 10m cargo test --locked --no-default-features --features server,client,rustls,noise,websocket-rustls,hot-reload",
     "buildCommand": "cargo build --release --locked --no-default-features --features server,client,rustls,noise,websocket-rustls,hot-reload",
     "buildPackages": [
       "build-essential",
@@ -57,9 +57,11 @@
       "jq",
       "pkg-config",
       "python3",
-      "rustc"
+      "rustc",
+      "openssl"
     ],
     "tests": [
+      "regenerate expired upstream TLS/WebSocket test certificates using the upstream helper in the disposable builder; verify the CA chain and PKCS#12 fixture; restore all tracked fixtures before release build",
       "upstream cargo test with the selected Rustls/Noise/WebSocket feature set",
       "binary version and generic x86-64 artifact inspection",
       "mutually authenticated Noise KK client/server tunnel",

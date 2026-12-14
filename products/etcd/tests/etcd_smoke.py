@@ -89,6 +89,8 @@ def create_tls(work: pathlib.Path) -> None:
 
 def write_config(work: pathlib.Path, client_port: int, peer_port: int, state: str, tls_dir: str, data_dir: str) -> pathlib.Path:
     config = work / "etcd.yaml"
+    if config.exists():
+        config.chmod(0o644)
     config.write_text(
         "\n".join([
             "name: forge-etcd-smoke",

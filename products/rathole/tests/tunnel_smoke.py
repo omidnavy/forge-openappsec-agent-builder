@@ -336,7 +336,7 @@ def print_diagnostics(
                 text=True,
                 timeout=5,
             ).stdout
-            print(f"--- {name} logs ---\\n{output}", file=sys.stderr)
+            print(f"--- {name} logs ---\n{output}", file=sys.stderr)
             save_runner_diagnostic(name, output)
         except Exception as exc:
             print(f"Unable to read {name} logs: {exc}", file=sys.stderr)
@@ -344,7 +344,7 @@ def print_diagnostics(
         path = work / name
         if path.exists():
             content = path.read_text(errors="replace")
-            print(f"--- {name} ---\\n{content}", file=sys.stderr)
+            print(f"--- {name} ---\n{content}", file=sys.stderr)
             save_runner_diagnostic(name, content)
 
 

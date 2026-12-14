@@ -98,9 +98,9 @@ RUN set -eux; \
     ldconfig; \
     make install > /tmp/suricata-install.log 2>&1 || { tail -n 120 /tmp/suricata-install.log >&2; exit 1; }; \
     make install-conf >> /tmp/suricata-install.log 2>&1 || { tail -n 120 /tmp/suricata-install.log >&2; exit 1; }; \
-    mkdir -p /var/lib/suricata/rules /var/log/suricata /var/run/suricata; \
+    mkdir -p /var/lib/suricata/rules /var/log/suricata /run/suricata; \
     : > /var/lib/suricata/rules/suricata.rules; \
-    chown -R 65532:65532 /var/lib/suricata /var/log/suricata /var/run/suricata; \
+    chown -R 65532:65532 /var/lib/suricata /var/log/suricata /run/suricata; \
     test "$(/usr/bin/suricata -V | grep -c '8.0.8')" -eq 1; \
     /usr/bin/suricata --build-info > /tmp/suricata-build-info.txt; \
     grep -E 'AF_PACKET support: +yes' /tmp/suricata-build-info.txt; \
@@ -113,9 +113,9 @@ RUN set -eux; \
     mkdir -p /opt/forge/rootfs; \
     make DESTDIR=/opt/forge/rootfs install > /tmp/suricata-stage-install.log 2>&1 || { tail -n 120 /tmp/suricata-stage-install.log >&2; exit 1; }; \
     make DESTDIR=/opt/forge/rootfs install-conf >> /tmp/suricata-stage-install.log 2>&1 || { tail -n 120 /tmp/suricata-stage-install.log >&2; exit 1; }; \
-    mkdir -p /opt/forge/rootfs/etc/ld.so.conf.d /opt/forge/rootfs/var/lib/suricata/rules /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/var/run/suricata /opt/forge/licenses/suricata; \
+    mkdir -p /opt/forge/rootfs/etc/ld.so.conf.d /opt/forge/rootfs/var/lib/suricata/rules /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/run/suricata /opt/forge/licenses/suricata; \
     : > /opt/forge/rootfs/var/lib/suricata/rules/suricata.rules; \
-    chown -R 65532:65532 /opt/forge/rootfs/var/lib/suricata /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/var/run/suricata; \
+    chown -R 65532:65532 /opt/forge/rootfs/var/lib/suricata /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/run/suricata; \
     printf '%s\n' /usr/local/openresty/pcre2/lib /usr/local/openresty/zlib/lib /usr/local/forge/vectorscan/lib > /opt/forge/rootfs/etc/ld.so.conf.d/forge-suricata.conf; \
     install -m 0644 LICENSE /opt/forge/licenses/suricata/LICENSE; \
     cp /tmp/suricata-build-info.txt /opt/forge/suricata-build-info.txt; \
@@ -163,7 +163,7 @@ RUN set -eux; \
     test -s /opt/forge/licenses/simde/COPYING; \
     test -s /opt/forge/licenses/boost/copyright; \
     test -s /opt/forge/licenses/suricata/LICENSE; \
-    chown -R 65532:65532 /var/lib/suricata /var/log/suricata /var/run/suricata
+    chown -R 65532:65532 /var/lib/suricata /var/log/suricata /run/suricata
 
 ARG SURICATA_VERSION=8.0.8
 ARG CPU_TARGET=generic

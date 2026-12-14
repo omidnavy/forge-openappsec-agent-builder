@@ -1,8 +1,14 @@
 # Forge open-appsec Agent builder
 
-This public repository is a minimal, isolated execution mirror for building and testing selected Forge product definitions. Its open-appsec Agent inputs mirror products/openappsec-agent/; the Vinyl Cache / Sonyl product mirrors products/vinyl-cache/; the two CrowdSec host-native bouncer directories mirror products/crowdsec-firewall-bouncer/ and products/crowdsec-ebpf-bouncer/ from private Forge, which remains the source of truth.
+This public repository is a minimal, isolated execution mirror for building and testing selected Forge product definitions. Its open-appsec Agent inputs mirror products/openappsec-agent/; the Vinyl Cache / Sonyl product mirrors products/vinyl-cache/; the Rathole reverse-tunnel product mirrors products/rathole/; the two CrowdSec host-native bouncer directories mirror products/crowdsec-firewall-bouncer/ and products/crowdsec-ebpf-bouncer/ from private Forge, which remains the source of truth.
 
 **This repository is not the product source of truth and its OCI images are not the project deliverable.** The durable reference deliverables are the Forge Containerfile, build script, source lock, dependency/runtime contract, CPU-profile definition, and validation documentation. The public mirror exists to run disposable proof builds and downstream integration checks on free public GitHub-hosted runners.
+
+## Rathole reverse-tunnel validation
+
+The `products/rathole/` directory and the `.github/workflows/rathole.yml` workflow mirror the private Forge source definition. Rathole is a single binary with separate server and client runtime roles; this workflow builds both roles and tests authenticated Noise KK TCP and UDP forwarding. It uses no gateway, WAF, cache, or firewall dependency.
+
+**Validation status: pending.** This public mirror is only the execution harness. The private Forge repository remains the source of truth, and the workflow does not publish an OCI image or treat it as the deliverable.
 
 ## Product input and build
 

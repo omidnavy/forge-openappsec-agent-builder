@@ -1,0 +1,31 @@
+# Rathole server-side example.
+# Generate a server/client keypair with: rathole --genkey
+# Replace every placeholder before deployment. Never reuse upstream example keys.
+
+[server]
+bind_addr = "0.0.0.0:2333"
+
+[server.transport]
+type = "noise"
+
+[server.transport.noise]
+pattern = "Noise_KK_25519_ChaChaPoly_BLAKE2s"
+local_private_key = "REPLACE_WITH_SERVER_PRIVATE_KEY"
+remote_public_key = "REPLACE_WITH_CLIENT_PUBLIC_KEY"
+
+[server.services.ssh]
+type = "tcp"
+token = "REPLACE_WITH_LONG_RANDOM_SSH_SERVICE_TOKEN"
+# Loopback keeps the forwarded service behind the server host.
+# Change to a public bind only when the host firewall explicitly permits it.
+bind_addr = "127.0.0.1:5202"
+
+[server.services.metrics]
+type = "tcp"
+token = "REPLACE_WITH_A_DIFFERENT_LONG_RANDOM_METRICS_TOKEN"
+bind_addr = "127.0.0.1:5203"
+
+[server.services.udp_app]
+type = "udp"
+token = "REPLACE_WITH_A_DIFFERENT_LONG_RANDOM_UDP_TOKEN"
+bind_addr = "127.0.0.1:5204"

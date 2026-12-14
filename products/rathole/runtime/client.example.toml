@@ -1,0 +1,30 @@
+# Rathole client-side example for a device behind NAT.
+# Generate a separate client keypair with: rathole --genkey
+# The server and client must agree on each service name and its token.
+
+[client]
+remote_addr = "rathole.example.net:2333"
+retry_interval = 1
+
+[client.transport]
+type = "noise"
+
+[client.transport.noise]
+pattern = "Noise_KK_25519_ChaChaPoly_BLAKE2s"
+local_private_key = "REPLACE_WITH_CLIENT_PRIVATE_KEY"
+remote_public_key = "REPLACE_WITH_SERVER_PUBLIC_KEY"
+
+[client.services.ssh]
+type = "tcp"
+token = "REPLACE_WITH_LONG_RANDOM_SSH_SERVICE_TOKEN"
+local_addr = "127.0.0.1:22"
+
+[client.services.metrics]
+type = "tcp"
+token = "REPLACE_WITH_A_DIFFERENT_LONG_RANDOM_METRICS_TOKEN"
+local_addr = "127.0.0.1:9100"
+
+[client.services.udp_app]
+type = "udp"
+token = "REPLACE_WITH_A_DIFFERENT_LONG_RANDOM_UDP_TOKEN"
+local_addr = "127.0.0.1:8125"

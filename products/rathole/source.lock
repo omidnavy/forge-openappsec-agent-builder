@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "product": "rathole",
+  "upstreamVersion": "0.5.0",
+  "identity": {
+    "name": "Rathole",
+    "capability": "authenticated-nat-traversal-and-reverse-tunnelling"
+  },
+  "source": {
+    "type": "git-commit",
+    "repository": "https://github.com/rathole-org/rathole.git",
+    "revision": "a292f7ed5402f840415fc6a53827da2f34337856",
+    "revisionDate": "2026-08-23T15:38:43Z",
+    "cargoLockBlobSha": "95fb8ac46d121aeb16cb87d25badd65750067055",
+    "license": "Apache-2.0",
+    "latestPublishedRelease": {
+      "tag": "v0.5.0",
+      "publishedAt": "2023-10-01T10:14:10Z"
+    },
+    "note": "The pinned main-branch commit is newer than the latest published release tag; Cargo.toml still reports version 0.5.0."
+  },
+  "target": {
+    "platform": "linux/amd64",
+    "cpuTarget": "generic",
+    "rustTarget": "x86_64-unknown-linux-gnu",
+    "rustFlags": "-C target-cpu=x86-64 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now"
+  },
+  "toolchain": {
+    "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "rustcPackage": "1.85.1+dfsg1-1+deb13u1",
+    "cargoPackage": "1.85.1+dfsg1-1+deb13u1",
+    "upstreamRustToolchainFile": "1.71.0",
+    "toolchainNote": "Forge pins Debian's Rust 1.85.1 toolchain from its package snapshot rather than following the upstream rust-toolchain file."
+  },
+  "build": {
+    "features": [
+      "server",
+      "client",
+      "rustls",
+      "noise",
+      "websocket-rustls",
+      "hot-reload"
+    ],
+    "disabledFeatures": [
+      "native-tls",
+      "websocket-native-tls",
+      "console"
+    ],
+    "testCommand": "timeout --signal=INT --kill-after=15s 10m cargo test --locked --no-default-features --features server,client,rustls,noise,websocket-rustls,hot-reload",
+    "buildCommand": "cargo build --release --locked --no-default-features --features server,client,rustls,noise,websocket-rustls,hot-reload",
+    "buildPackages": [
+      "build-essential",
+      "ca-certificates",
+      "cargo",
+      "git",
+      "jq",
+      "pkg-config",
+      "python3",
+      "rustc",
+      "openssl"
+    ],
+    "tests": [
+      "regenerate expired upstream TLS/WebSocket test certificates using the upstream helper in the disposable builder; verify the CA chain and PKCS#12 fixture; restore all tracked fixtures before release build",
+      "upstream cargo test with the selected Rustls/Noise/WebSocket feature set",
+      "binary version and generic x86-64 artifact inspection",
+      "mutually authenticated Noise KK client/server tunnel",
+      "TCP service forwarding",
+      "UDP service forwarding",
+      "hardened non-root runtime with read-only root filesystem"
+    ]
+  },
+  "runtime": {
+    "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "packages": [
+      "ca-certificates",
+      "libgcc-s1"
+    ],
+    "processUser": "65532:65532",
+    "defaultCapabilities": "none",
+    "readOnlyRootFilesystem": true,
+    "writableRuntimePaths": [],
+    "entrypoint": [
+      "/usr/local/bin/rathole"
+    ],
+    "stopSignal": "SIGINT",
+    "configuration": "Mount a deployment-owned TOML file read-only and select --server or --client explicitly.",
+    "secretHandling": "Tokens and Noise private keys are supplied only in deployment configuration; no credentials are embedded in the image.",
+    "defaultTransportSecurity": "The upstream default transport is plain TCP. Use Noise or TLS for untrusted networks; shipped examples demonstrate mutually authenticated Noise KK.",
+    "fileDescriptorLimit": "Raise the nofile limit for high-connection workloads; upstream systemd examples use 1048576."
+  },
+  "integration": {
+    "gatewayBuildDependencies": [],
+    "optionalConsumers": [],
+    "contract": "Independent tunnel endpoint; it forwards configured TCP and UDP services between a public server and a client behind NAT. It does not configure host firewalls or require Hapro/Luna."
+  },
+  "artifactInterfaces": {
+    "binary": "/opt/forge/artifacts/runtime/usr/local/bin/rathole",
+    "metadata": "/opt/forge/metadata.json",
+    "sourceLock": "/opt/forge/source.lock",
+    "license": "/opt/forge/licenses/rathole/LICENSE"
+  }
+}

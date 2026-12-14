@@ -1,0 +1,82 @@
+name: Build and verify Rathole reverse tunnel
+
+on:
+  pull_request:
+    paths:
+      - "products/rathole/**"
+      - "tests/rathole/**"
+      - ".github/workflows/rathole.yml"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-rathole-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-runtime-test:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Build pinned Rathole source and verify TCP/UDP tunnel
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the mirrored Forge product
+        uses: actions/checkout@v4
+
+      - name: Validate Python test harness
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 -m py_compile products/rathole/tests/tunnel_smoke.py
+
+      - name: Set up BuildKit
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build pinned generic x86-64 runtime image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            --tag localhost/forge/rathole:0.5.0-git-a292f7e \
+            --file products/rathole/Containerfile \
+            products/rathole
+          docker image inspect localhost/forge/rathole:0.5.0-git-a292f7e \
+            --format '{{ index .Config.Labels "io.system-atlas-factory.product" }}' | grep -Fx rathole
+          docker image inspect localhost/forge/rathole:0.5.0-git-a292f7e \
+            --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' | grep -Fx 0.5.0
+
+      - name: Test actual container as non-root with no capabilities
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 products/rathole/tests/tunnel_smoke.py \
+            --docker-image localhost/forge/rathole:0.5.0-git-a292f7e
+
+      - name: Upload Rathole diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-rathole-runtime-diagnostics
+          path: |
+            ${{ runner.temp }}/rathole-*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record proof boundary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## Rathole generic x86-64 reference passed"
+            echo "- Pinned upstream commit and Cargo.lock blob verified."
+            echo "- Upstream Cargo tests passed with Rustls, Noise, WebSocket and hot-reload features."
+            echo "- Build-stage mutual Noise KK test passed for TCP and UDP service forwarding."
+            echo "- Actual container test passed as UID/GID 65532 with read-only root, all capabilities dropped, and no-new-privileges."
+            echo "- No Hapro, Luna, Sonyl or firewall integration is included in this standalone proof."
+            echo "- Generic linux/amd64 only."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -52,7 +52,7 @@ RUN set -eux; \
     test "${cargo_package}" = "1.85.1+dfsg1-1+deb13u1"; \
     test "$(dpkg-query -W -f='${Version}' cbindgen)" = "0.27.0-1+b4"; \
     test "$(cbindgen --version)" = "cbindgen 0.27.0"; \
-    printf '%s\n' '#!/bin/sh' 'case "${1:-}" in' '  --version|-V) exec /usr/bin/cargo "$@" ;;' '  build|test|check|fetch|metadata) command="$1"; shift; exec /usr/bin/cargo "$command" --locked "$@" ;;' '  *) exec /usr/bin/cargo "$@" ;;' 'esac' > /usr/local/bin/cargo; \
+    printf '%s\n' '#!/bin/sh' 'case "${1:-}" in' '  --version|-V) exec /usr/bin/cargo "$@" ;;' '  build|test|check|fetch|metadata) command="$1"; shift; for arg do [ "$arg" = "--locked" ] && exec /usr/bin/cargo "$command" "$@"; done; exec /usr/bin/cargo "$command" --locked "$@" ;;' '  *) exec /usr/bin/cargo "$@" ;;' 'esac' > /usr/local/bin/cargo; \
     chmod 0755 /usr/local/bin/cargo; \
     git init .; \
     git remote add origin https://github.com/OISF/suricata.git; \

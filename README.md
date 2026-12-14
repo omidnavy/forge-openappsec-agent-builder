@@ -1,6 +1,6 @@
 # Forge open-appsec Agent builder
 
-This public repository is a minimal, isolated execution mirror for building and testing selected Forge product definitions. Its open-appsec Agent inputs mirror products/openappsec-agent/; the two CrowdSec host-native bouncer directories mirror products/crowdsec-firewall-bouncer/ and products/crowdsec-ebpf-bouncer/ from private Forge, which remains the source of truth.
+This public repository is a minimal, isolated execution mirror for building and testing selected Forge product definitions. Its open-appsec Agent inputs mirror products/openappsec-agent/; the Vinyl Cache / Sonyl product mirrors products/vinyl-cache/; the two CrowdSec host-native bouncer directories mirror products/crowdsec-firewall-bouncer/ and products/crowdsec-ebpf-bouncer/ from private Forge, which remains the source of truth.
 
 **This repository is not the product source of truth and its OCI images are not the project deliverable.** The durable reference deliverables are the Forge Containerfile, build script, source lock, dependency/runtime contract, CPU-profile definition, and validation documentation. The public mirror exists to run disposable proof builds and downstream integration checks on free public GitHub-hosted runners.
 
@@ -80,3 +80,10 @@ The host-artifact workflow now follows the build/package gate with two disposabl
 - eBPF/XDP Bouncer: the daemon attached to a disposable veth ingress interface, blocked a live IPv4 ban while a clean source remained reachable, restored access after decision deletion, and detached its process-owned XDP link on daemon shutdown. Diagnostics: [artifact 16700935962](https://github.com/omidnavy/forge-openappsec-agent-builder/actions/runs/49172815457/artifacts/16700935962).
 
 These tests make no changes to the hosted runner's production firewall rules or physical interfaces; all packet paths use disposable networks/namespaces. The XDP result proves behavior on the runner kernel and veth driver only, not compatibility with every physical NIC or IPv6 blocking. Both diagnostics artifacts are retained until December 20, 2026.
+
+
+## Sonyl / Cache Depot — independent advanced caching
+
+The Vinyl Cache 9.1.1 product mirrors private Forge's products/vinyl-cache/ reference definition. In System Atlas it is Sonyl, an optional independent Advanced Cache capability. It is not a HAProxy or APISIX module, and neither gateway is required to build or run it. Hapro and Luna can use their native caching with Sonyl disabled; either, both or neither can optionally route selected traffic to Sonyl.
+
+The dedicated .github/workflows/sonyl-vinyl-cache.yml workflow runs the pinned source build, upstream test suite, build-stage cache tests and a disposable non-root runtime test with a read-only root filesystem. This evidence does not include gateway integration or production sizing.

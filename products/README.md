@@ -24,7 +24,12 @@ This directory contains the reference product definitions maintained by Forge. E
 | `pcre2-shared` | Shared PCRE2 provider | [README](pcre2-shared/README.md) |
 | `pcre2-static` | Static PCRE2 provider | [README](pcre2-static/README.md) |
 | `re2` | RE2 regular-expression library provider | [README](re2/README.md) |
+| `vinyl-cache` | Sonyl / independent Advanced HTTP Cache for the optional Cache Depot | [README](vinyl-cache/README.md) |
 | `zlib-shared` | Shared zlib compression library | [README](zlib-shared/README.md) |
+
+## Cache Depot / Sonyl product boundary
+
+`vinyl-cache` is mirrored from private Forge as **Sonyl**, System Atlas's optional Advanced Cache capability. It is an independent HTTP caching proxy: neither Hapro/HAProxy nor Luna/APISIX is a build or runtime dependency. Either gateway can use native caching without Sonyl, route selected traffic to Sonyl, or be disabled. Gateway-specific integrations are separate optional tracks. The current public workflow proves the standalone build/runtime behavior only.
 
 ## open-appsec product boundary
 

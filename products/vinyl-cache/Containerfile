@@ -1,0 +1,199 @@
+# syntax=docker/dockerfile:1.7
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG VINYL_CACHE_VERSION=9.1.1
+ARG VINYL_CACHE_ARCHIVE_URL=https://vinyl-cache.org/downloads/vinyl-cache-9.1.1.tgz
+ARG VINYL_CACHE_SHA256=697cf80e93d7bd107f43bb3e9ed2f17e0eb56e6eaa3f4ac4b4c51eefea008160
+
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG VINYL_CACHE_VERSION
+ARG VINYL_CACHE_ARCHIVE_URL
+ARG VINYL_CACHE_SHA256
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG CPU_TARGET=generic
+ARG BUILD_JOBS=4
+ARG RUN_TESTS=1
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV CFLAGS="-O3 -pipe -march=x86-64 -mtune=generic -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/vinyl-cache=."
+ENV LDFLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed"
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+      autoconf automake autotools-dev build-essential ca-certificates cpio curl \
+      furo jq libedit-dev libjemalloc-dev libncurses-dev libpcre2-dev libtool \
+      pkg-config python3 python3-docutils python3-sphinx; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /usr/src
+COPY source.lock /usr/share/forge/source.lock
+COPY runtime/default.vcl /tmp/forge-tests/default.vcl
+COPY tests/ /tmp/forge-tests/
+
+RUN <<'EOF'
+set -eux
+
+test "$VINYL_CACHE_VERSION" = "9.1.1"
+test "$CPU_TARGET" = "generic"
+test "$BUILD_BASE_IMAGE" = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+test "$DEBIAN_SNAPSHOT" = "20261209T000000Z"
+test "$(jq -er '.version' /usr/share/forge/source.lock)" = "$VINYL_CACHE_VERSION"
+test "$(jq -er '.source.archiveUrl' /usr/share/forge/source.lock)" = "$VINYL_CACHE_ARCHIVE_URL"
+test "$(jq -er '.source.archiveSha256' /usr/share/forge/source.lock)" = "$VINYL_CACHE_SHA256"
+printf '%s' "$VINYL_CACHE_SHA256" | grep -Eq '^[0-9a-f]{64}$'
+case "$BUILD_JOBS" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac
+test "$BUILD_JOBS" -gt 0
+case "$RUN_TESTS" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac
+
+curl --fail --location --retry 3 "$VINYL_CACHE_ARCHIVE_URL" -o "/tmp/vinyl-cache-$VINYL_CACHE_VERSION.tgz"
+printf '%s  %s\n' "$VINYL_CACHE_SHA256" "/tmp/vinyl-cache-$VINYL_CACHE_VERSION.tgz" | sha256sum --check --strict
+
+mkdir -p /usr/src/vinyl-cache
+tar --extract --gzip --file "/tmp/vinyl-cache-$VINYL_CACHE_VERSION.tgz" \
+    --directory /usr/src/vinyl-cache --strip-components=1
+test -s /usr/src/vinyl-cache/autogen.sh
+test -s /usr/src/vinyl-cache/LICENSE
+
+cd /usr/src/vinyl-cache
+sh autogen.sh
+
+./configure \
+    --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --with-statedir=/var/lib/vinyl-cache \
+    --with-jemalloc
+
+if ! make -j"$BUILD_JOBS" > /tmp/vinyl-cache-build.log 2>&1; then
+    echo "Vinyl Cache compilation failed; last 200 build-log lines:" >&2
+    tail -n 200 /tmp/vinyl-cache-build.log >&2
+    exit 1
+fi
+
+if [ "$RUN_TESTS" = "1" ]; then
+    if ! make check > /tmp/vinyl-cache-tests.log 2>&1; then
+        echo "Vinyl Cache upstream tests failed; last 240 test-log lines:" >&2
+        tail -n 240 /tmp/vinyl-cache-tests.log >&2
+        exit 1
+    fi
+fi
+
+stage=/opt/forge/stage
+runtime=/opt/forge/artifacts/runtime
+mkdir -p "$stage" "$runtime"
+make install DESTDIR="$stage"
+install -D -m 0644 /tmp/forge-tests/default.vcl "$stage/etc/vinyl-cache/default.vcl"
+install -D -m 0644 /usr/share/forge/source.lock "$stage/usr/share/forge/source.lock"
+
+# Copy the staged tree into the builder for isolated executable runtime checks.
+cp -a "$stage/." /
+
+vinyld -V > /tmp/vinyld-version.txt 2>&1 || true; \
+    grep -F "vinyl-cache-$VINYL_CACHE_VERSION" /tmp/vinyld-version.txt
+ldd -r /usr/sbin/vinyld > /tmp/vinyld-ldd.txt
+if grep -F "not found" /tmp/vinyld-ldd.txt; then
+    echo "Vinyl Cache has unresolved runtime libraries." >&2
+    exit 1
+fi
+
+if [ "$RUN_TESTS" = "1" ]; then
+    /bin/sh /tmp/forge-tests/runtime-cache-smoke.sh
+fi
+
+cp -a "$stage/." "$runtime/"
+
+mkdir -p /opt/forge/licenses/vinyl-cache
+install -m 0644 /usr/src/vinyl-cache/LICENSE /opt/forge/licenses/vinyl-cache/LICENSE
+
+compiler="$(cc --version | sed -n '1p')"
+configure_options='--prefix=/usr --sysconfdir=/etc --localstatedir=/var --with-statedir=/var/lib/vinyl-cache --with-jemalloc'
+jq \
+  --arg compiler "$compiler" \
+  --arg cpu "$CPU_TARGET" \
+  --arg cflags "$CFLAGS" \
+  --arg ldflags "$LDFLAGS" \
+  --arg options "$configure_options" \
+  --arg base "$BUILD_BASE_IMAGE" \
+  --arg snapshot "$DEBIAN_SNAPSHOT" \
+  --arg tests "$RUN_TESTS" \
+  '. + {build:(.build + {baseImage:$base,debianSnapshot:$snapshot,compiler:$compiler,cflags:$cflags,ldflags:$ldflags,configureOptions:$options,testsRun:($tests == "1"),testCommands:["make check","runtime-cache-smoke.sh"]}),target:(.target + {platform:"linux/amd64",cpuTarget:$cpu})}' \
+  /usr/share/forge/source.lock > /opt/forge/metadata.json
+
+cp /usr/share/forge/source.lock /opt/forge/source.lock
+EOF
+
+FROM scratch AS artifact
+ARG VINYL_CACHE_VERSION=9.1.1
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - Vinyl Cache artifact" \
+      org.opencontainers.image.description="Source-built Vinyl Cache advanced HTTP caching proxy for System Atlas Sonyl" \
+      org.opencontainers.image.version="${VINYL_CACHE_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="vinyl-cache" \
+      io.system-atlas-factory.atlas-name="Sonyl" \
+      io.system-atlas-factory.station="Cache Depot" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/
+
+FROM ${BUILD_BASE_IMAGE} AS runtime
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG VINYL_CACHE_VERSION=9.1.1
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory - Sonyl Advanced Cache runtime" \
+      org.opencontainers.image.description="Vinyl Cache 9.1.1 with the runtime C toolchain required for VCL compilation" \
+      org.opencontainers.image.version="${VINYL_CACHE_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory" \
+      org.opencontainers.image.base.name="${BUILD_BASE_IMAGE}" \
+      io.system-atlas-factory.product="vinyl-cache" \
+      io.system-atlas-factory.atlas-name="Sonyl" \
+      io.system-atlas-factory.station="Cache Depot" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+      binutils ca-certificates gcc libc6-dev libedit2 libjemalloc2 \
+      libncursesw6 libpcre2-8-0 libtinfo6; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=artifact /opt/forge/artifacts/runtime/ /
+COPY --from=artifact /opt/forge/metadata.json /usr/share/forge/metadata.json
+COPY --from=artifact /opt/forge/source.lock /usr/share/forge/source.lock
+COPY --from=artifact /opt/forge/licenses/ /usr/share/licenses/forge/
+COPY runtime/entrypoint.sh /usr/local/bin/sonyl-entrypoint
+
+RUN set -eux; \
+    if ! grep -q '^sonyl:' /etc/passwd; then printf 'sonyl:x:65532:65532:Sonyl Advanced Cache:/nonexistent:/usr/sbin/nologin\n' >> /etc/passwd; fi; \
+    if ! grep -q '^sonyl:' /etc/group; then printf 'sonyl:x:65532:\n' >> /etc/group; fi; \
+    mkdir -p /var/lib/vinyl-cache /run/vinyl-cache /etc/vinyl-cache; \
+    gcc --version | head -n 1; \
+    ldd -r /usr/sbin/vinyld; \
+    chmod 0755 /usr/local/bin/sonyl-entrypoint; \
+    chown -R 65532:65532 /var/lib/vinyl-cache /run/vinyl-cache; \
+    chmod 0750 /var/lib/vinyl-cache /run/vinyl-cache; \
+    chmod 0644 /etc/vinyl-cache/default.vcl
+
+ENV LISTEN_ADDRESS=":8080" \
+    CACHE_SIZE="256M" \
+    VINYL_WORKDIR="/var/lib/vinyl-cache" \
+    VCL_FILE="/etc/vinyl-cache/default.vcl" \
+    VINYL_CLI_SECRET_FILE="/run/vinyl-cache/secret"
+
+USER 65532:65532
+WORKDIR /
+EXPOSE 8080/tcp
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/sonyl-entrypoint"]

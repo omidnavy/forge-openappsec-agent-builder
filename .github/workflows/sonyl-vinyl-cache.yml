@@ -1,0 +1,80 @@
+name: Build and verify Sonyl Advanced Cache
+
+on:
+  pull_request:
+    paths:
+      - "products/vinyl-cache/**"
+      - "tests/sonyl-runtime-smoke.sh"
+      - ".github/workflows/sonyl-vinyl-cache.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-sonyl-vinyl-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-runtime-test:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Build Vinyl Cache 9.1.1 and verify Sonyl runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the mirrored Forge product
+        uses: actions/checkout@v4
+
+      - name: Validate shell and Python test harnesses
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n products/vinyl-cache/runtime/entrypoint.sh
+          bash -n products/vinyl-cache/tests/runtime-cache-smoke.sh
+          bash -n tests/sonyl-runtime-smoke.sh
+          python3 -m py_compile products/vinyl-cache/tests/counter-origin.py
+
+      - name: Set up BuildKit
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build pinned generic x86-64 runtime image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            --tag localhost/forge/vinyl-cache:9.1.1-generic \
+            --file products/vinyl-cache/Containerfile \
+            products/vinyl-cache
+          docker image inspect localhost/forge/vinyl-cache:9.1.1-generic \
+            --format '{{ index .Config.Labels "io.system-atlas-factory.atlas-name" }}' | grep -Fx Sonyl
+          echo "The image build passed archive checksum verification, upstream make check, dynamic-link checks and the build-stage cache smoke test."
+
+      - name: Test non-root read-only runtime with executable workdir
+        shell: bash
+        run: bash tests/sonyl-runtime-smoke.sh localhost/forge/vinyl-cache:9.1.1-generic "$GITHUB_WORKSPACE"
+
+      - name: Upload Sonyl build and runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-sonyl-vinyl-cache-runtime-diagnostics
+          path: |
+            ${{ runner.temp }}/sonyl-*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record proof boundary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## Sonyl / Vinyl Cache 9.1.1 passed"
+            echo "- Built from the pinned release archive and SHA-256."
+            echo "- Upstream `make check` passed as part of the Containerfile build."
+            echo "- Build-stage cache smoke passed: anonymous cache hit and Authorization bypass."
+            echo "- Non-root runtime passed with a read-only root filesystem and writable executable workdir."
+            echo "- No HAProxy or APISIX dependency or integration is included in this proof."
+            echo "- Generic linux/amd64 only."
+          } >> "$GITHUB_STEP_SUMMARY"

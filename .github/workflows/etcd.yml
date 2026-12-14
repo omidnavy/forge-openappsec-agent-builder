@@ -1,12 +1,6 @@
 name: Build and verify etcd distributed key-value store
 
 on:
-  push:
-    branches:
-      - "feat/etcd-3.7.4"
-    paths:
-      - "products/etcd/**"
-      - ".github/workflows/etcd.yml"
   pull_request:
     paths:
       - "products/etcd/**"
@@ -17,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: forge-etcd-${{ github.ref }}
+  group: forge-etcd-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

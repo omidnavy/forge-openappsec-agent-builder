@@ -222,6 +222,7 @@ def start_containers(
     image: str,
     server_config: pathlib.Path,
     client_config: pathlib.Path,
+    work: pathlib.Path,
     container_names: list[str],
 ) -> None:
     run_id = work.name.replace("rathole-smoke-", "", 1)
@@ -374,7 +375,7 @@ def main() -> int:
 
         if args.docker_image:
             start_containers(
-                args.docker_image, server_config, client_config, container_names
+                args.docker_image, server_config, client_config, work, container_names
             )
         else:
             local_processes, log_handles, container_names = start_local(

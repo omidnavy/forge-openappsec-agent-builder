@@ -1,0 +1,138 @@
+name: Build and verify Surita passive observation
+
+on:
+  pull_request:
+    paths:
+      - "products/pcre2-shared/**"
+      - "products/zlib-shared/**"
+      - "products/vectorscan/**"
+      - "products/suricata/**"
+      - ".github/workflows/suricata.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-suricata-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-runtime-test:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Build providers and Suricata 8.0.8 passive runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Check out mirrored Forge products
+        uses: actions/checkout@v4
+
+      - name: Validate source locks and smoke harness
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 -m json.tool products/pcre2-shared/source.lock >/dev/null
+          python3 -m json.tool products/zlib-shared/source.lock >/dev/null
+          python3 -m json.tool products/vectorscan/source.lock >/dev/null
+          python3 -m json.tool products/suricata/source.lock >/dev/null
+          python3 -m py_compile products/suricata/tests/suricata_smoke.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          lock = json.loads(Path("products/suricata/source.lock").read_text())
+          assert lock["features"]["passiveOnly"] is True
+          assert lock["features"]["afPacket"] is True
+          for name in ("nfqueue", "nflog", "afXdp", "ebpf", "dpdk", "pfRing", "netmap", "inlineIps"):
+              assert lock["features"][name] is False, name
+          print("PASS: source lock feature boundary")
+          PY
+          grep -Fx '  - /var/log/suricata/eve.json' products/suricata/runtime/crowdsec-acquisition.yaml.example
+          grep -Fx '  type: suricata-evelogs' products/suricata/runtime/crowdsec-acquisition.yaml.example
+
+      - name: Set up BuildKit
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build existing shared PCRE2 provider
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build --platform linux/amd64 --load \
+            --tag localhost/forge/pcre2-shared:10.49-generic \
+            --file products/pcre2-shared/Containerfile products/pcre2-shared
+          docker image inspect localhost/forge/pcre2-shared:10.49-generic >/dev/null
+
+      - name: Build existing shared zlib provider
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build --platform linux/amd64 --load \
+            --tag localhost/forge/zlib-shared:1.4-generic \
+            --file products/zlib-shared/Containerfile products/zlib-shared
+          docker image inspect localhost/forge/zlib-shared:1.4-generic >/dev/null
+
+      - name: Build Vectorscan 5.4.14 provider
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build --platform linux/amd64 --load \
+            --tag localhost/forge/vectorscan:5.4.14-generic \
+            --file products/vectorscan/Containerfile products/vectorscan
+          docker image inspect localhost/forge/vectorscan:5.4.14-generic \
+            --format '{{ index .Config.Labels "io.system-atlas-factory.product" }}' | grep -Fx vectorscan
+
+      - name: Build Suricata 8.0.8 passive runtime
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build --platform linux/amd64 --load \
+            --build-arg PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2-shared:10.49-generic \
+            --build-arg ZLIB_PROVIDER_IMAGE=localhost/forge/zlib-shared:1.4-generic \
+            --build-arg VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic \
+            --tag localhost/forge/suricata:8.0.8-generic \
+            --file products/suricata/Containerfile products/suricata
+          docker image inspect localhost/forge/suricata:8.0.8-generic \
+            --format '{{.Config.User}} {{ index .Config.Labels "io.system-atlas-factory.atlas-name" }} {{ index .Config.Labels "io.system-atlas-factory.inline-ips" }}' \
+            | grep -F '65532:65532 Surita false'
+          docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
+            | tee "$RUNNER_TEMP/suricata-build-info.log" \
+            | grep -E 'AF_PACKET support: +yes'
+          docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
+            | grep -E 'AF_XDP support: +no'
+          docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
+            | grep -E 'NFQueue support: +no'
+          docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
+            | grep -E 'Hyperscan support: +yes'
+
+      - name: Test hardened non-root runtime and EVE handoff
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 products/suricata/tests/suricata_smoke.py \
+            --docker-image localhost/forge/suricata:8.0.8-generic
+
+      - name: Upload Suricata build and runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-surita-suricata-8.0.8-diagnostics
+          path: |
+            ${{ runner.temp }}/suricata-*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record proof boundary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## Surita / Suricata 8.0.8 passed"
+            echo "- Built existing Forge PCRE2 10.49 and zlib 1.4 shared providers."
+            echo "- Built Vectorscan 5.4.14 with x86-64 FAT_RUNTIME and ran CTest plus libhs API smoke."
+            echo "- Built Suricata 8.0.8 from the pinned commit and Rust lock template."
+            echo "- Upstream \`make check\`, configuration validation and HTTP PCAP replay passed."
+            echo "- EVE JSON contained the expected Suricata alert (SID 9000001) and HTTP event."
+            echo "- Actual image test passed as UID/GID 65532 with a read-only root, all capabilities dropped, and no-new-privileges."
+            echo "- AF_PACKET is compiled; NFQUEUE, NFLOG, AF_XDP, DPDK, PF_RING and Netmap are disabled."
+            echo "- Ricata's CrowdSec Suricata collection is an optional Hub selection; Mission Control remains optional."
+            echo "- Generic linux/amd64 only; a physical mirror-port capture, throughput and production ruleset efficacy are not claimed."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,172 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2-shared:10.49-generic
+ARG ZLIB_PROVIDER_IMAGE=localhost/forge/zlib-shared:1.4-generic
+ARG VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic
+
+FROM ${PCRE2_PROVIDER_IMAGE} AS pcre2
+FROM ${ZLIB_PROVIDER_IMAGE} AS zlib
+FROM ${VECTORSCAN_PROVIDER_IMAGE} AS vectorscan
+
+FROM ${BUILD_BASE_IMAGE} AS builder
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG SURICATA_VERSION=8.0.8
+ARG SURICATA_TAG=suricata-8.0.8
+ARG SURICATA_COMMIT=89d2ac5e371873c32c8acbd7a02170a99c39bb0c
+ARG BUILD_JOBS=2
+ARG BASE_CFLAGS="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/suricata=."
+ARG BASE_LDFLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed"
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV CARGO_HOME=/opt/forge/cargo-home
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
+ENV RUSTFLAGS="-C target-cpu=x86-64 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now"
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+      autoconf automake build-essential ca-certificates file git jq \
+      libcap-ng-dev libjansson-dev libmagic-dev libmagic-mgc libpcap-dev libtool \
+      libyaml-dev cbindgen make pkg-config python3 python3-yaml rustc cargo; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=pcre2 /opt/forge/artifacts/development/ /
+COPY --from=zlib /opt/forge/artifacts/development/ /
+COPY --from=vectorscan /opt/forge/artifacts/development/ /
+COPY source.lock /usr/share/forge/source.lock
+COPY tests/suricata_smoke.py /tmp/forge-tests/suricata_smoke.py
+
+WORKDIR /usr/src/suricata
+RUN set -eux; \
+    case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    rust_package="$(dpkg-query -W -f='${Version}' rustc)"; \
+    cargo_package="$(dpkg-query -W -f='${Version}' cargo)"; \
+    test "${rust_package}" = "1.85.1+dfsg1-1+deb13u1"; \
+    test "${cargo_package}" = "1.85.1+dfsg1-1+deb13u1"; \
+    test "$(dpkg-query -W -f='${Version}' cbindgen)" = "0.27.0-1+b4"; \
+    test "$(cbindgen --version)" = "cbindgen 0.27.0"; \
+    printf '%s\n' '#!/bin/sh' 'case "${1:-}" in' '  --version|-V) exec /usr/bin/cargo "$@" ;;' '  build|test|check|fetch|metadata) command="$1"; shift; exec /usr/bin/cargo "$command" --locked "$@" ;;' '  *) exec /usr/bin/cargo "$@" ;;' 'esac' > /usr/local/bin/cargo; \
+    chmod 0755 /usr/local/bin/cargo; \
+    git init .; \
+    git remote add origin https://github.com/OISF/suricata.git; \
+    git fetch --depth 1 origin "refs/tags/${SURICATA_TAG}"; \
+    git checkout --detach "${SURICATA_COMMIT}"; \
+    test "$(git rev-parse HEAD)" = "${SURICATA_COMMIT}"; \
+    test "$(git rev-parse HEAD:configure.ac)" = 9b2c9b28359f34410559db06293a9b031ffd37e5; \
+    test "$(git rev-parse HEAD:autogen.sh)" = a40d3f90e8c092ffa9b961db5ec0c5e5fa50f500; \
+    test "$(git rev-parse HEAD:Makefile.am)" = e99cea855b299aa6dd14df3988f237fabd70bf87; \
+    test "$(git rev-parse HEAD:rust/Makefile.am)" = 7bb37c6050590833d7627056d40aaa50e52e36ec; \
+    test "$(git rev-parse HEAD:rust/Cargo.lock.in)" = 6cd2b598580f57e0bfcebe5d67425d1d65fd3744; \
+    test "$(git rev-parse HEAD:LICENSE)" = d159169d1050894d3ea3b98e1c965c4058208fe1; \
+    test "$(git rev-parse HEAD:suricata.yaml.in)" = 53485cc45d8a3c40e48662272079893c72343e6d; \
+    ./autogen.sh > /tmp/suricata-autogen.log 2>&1 || { tail -n 160 /tmp/suricata-autogen.log >&2; exit 1; }; \
+    pcre_prefix=/usr/local/openresty/pcre2; zlib_prefix=/usr/local/openresty/zlib; vectorscan_prefix=/usr/local/forge/vectorscan; \
+    export PKG_CONFIG_PATH="${pcre_prefix}/lib/pkgconfig:${zlib_prefix}/lib/pkgconfig:${vectorscan_prefix}/lib/pkgconfig"; \
+    export LD_LIBRARY_PATH="${pcre_prefix}/lib:${zlib_prefix}/lib:${vectorscan_prefix}/lib"; \
+    export CFLAGS="${BASE_CFLAGS} -march=x86-64 -mtune=generic"; \
+    export CXXFLAGS="${BASE_CFLAGS} -march=x86-64 -mtune=generic"; \
+    export LDFLAGS="${BASE_LDFLAGS} -L${pcre_prefix}/lib -L${zlib_prefix}/lib -L${vectorscan_prefix}/lib"; \
+    ./configure \
+      --prefix=/usr --sysconfdir=/etc --localstatedir=/var --datadir=/usr/share \
+      --disable-gccmarch-native --enable-gccprotect --enable-af-packet \
+      --disable-af-xdp --disable-nfqueue --disable-nflog --disable-dpdk \
+      --disable-pfring --disable-netmap --enable-libmagic \
+      --with-libpcre2-includes="${pcre_prefix}/include" \
+      --with-libpcre2-libraries="${pcre_prefix}/lib" \
+      --with-zlib-includes="${zlib_prefix}/include" \
+      --with-zlib-libraries="${zlib_prefix}/lib" \
+      --with-libhs-includes="${vectorscan_prefix}/include/hs" \
+      --with-libhs-libraries="${vectorscan_prefix}/lib" \
+      > /tmp/suricata-configure.log 2>&1 || { tail -n 220 /tmp/suricata-configure.log >&2; exit 1; }; \
+    grep -E 'AF_PACKET support: +yes' /tmp/suricata-configure.log; \
+    grep -E 'AF_XDP support: +no' /tmp/suricata-configure.log; \
+    grep -E 'NFQueue support: +no' /tmp/suricata-configure.log; \
+    grep -E 'NFLOG support: +no' /tmp/suricata-configure.log; \
+    grep -E 'Hyperscan support: +yes' /tmp/suricata-configure.log; \
+    (cd rust && cargo fetch --locked) > /tmp/suricata-cargo-fetch.log 2>&1 || { tail -n 160 /tmp/suricata-cargo-fetch.log >&2; exit 1; }; \
+    if ! make -j"${BUILD_JOBS}" > /tmp/suricata-build.log 2>&1; then tail -n 240 /tmp/suricata-build.log >&2; exit 1; fi; \
+    if ! timeout --signal=INT --kill-after=30s 18m make check > /tmp/suricata-test.log 2>&1; then tail -n 240 /tmp/suricata-test.log >&2; exit 1; fi; \
+    test "$(git hash-object rust/Cargo.lock.in)" = 6cd2b598580f57e0bfcebe5d67425d1d65fd3744; \
+    printf '%s\n' /usr/local/openresty/pcre2/lib /usr/local/openresty/zlib/lib /usr/local/forge/vectorscan/lib > /etc/ld.so.conf.d/forge-suricata.conf; \
+    ldconfig; \
+    make install > /tmp/suricata-install.log 2>&1 || { tail -n 120 /tmp/suricata-install.log >&2; exit 1; }; \
+    make install-conf >> /tmp/suricata-install.log 2>&1 || { tail -n 120 /tmp/suricata-install.log >&2; exit 1; }; \
+    mkdir -p /var/lib/suricata/rules /var/log/suricata /var/run/suricata; \
+    : > /var/lib/suricata/rules/suricata.rules; \
+    chown -R 65532:65532 /var/lib/suricata /var/log/suricata /var/run/suricata; \
+    test "$(/usr/bin/suricata -V | grep -c '8.0.8')" -eq 1; \
+    /usr/bin/suricata --build-info > /tmp/suricata-build-info.txt; \
+    grep -E 'AF_PACKET support: +yes' /tmp/suricata-build-info.txt; \
+    grep -E 'AF_XDP support: +no' /tmp/suricata-build-info.txt; \
+    grep -E 'NFQueue support: +no' /tmp/suricata-build-info.txt; \
+    grep -E 'NFLOG support: +no' /tmp/suricata-build-info.txt; \
+    grep -E 'Hyperscan support: +yes' /tmp/suricata-build-info.txt; \
+    /usr/bin/suricata -T -c /etc/suricata/suricata.yaml > /tmp/suricata-config-test.log 2>&1 || { tail -n 180 /tmp/suricata-config-test.log >&2; exit 1; }; \
+    python3 /tmp/forge-tests/suricata_smoke.py --suricata /usr/bin/suricata --config /etc/suricata/suricata.yaml; \
+    mkdir -p /opt/forge/rootfs; \
+    make DESTDIR=/opt/forge/rootfs install > /tmp/suricata-stage-install.log 2>&1 || { tail -n 120 /tmp/suricata-stage-install.log >&2; exit 1; }; \
+    make DESTDIR=/opt/forge/rootfs install-conf >> /tmp/suricata-stage-install.log 2>&1 || { tail -n 120 /tmp/suricata-stage-install.log >&2; exit 1; }; \
+    mkdir -p /opt/forge/rootfs/etc/ld.so.conf.d /opt/forge/rootfs/var/lib/suricata/rules /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/var/run/suricata /opt/forge/licenses/suricata; \
+    : > /opt/forge/rootfs/var/lib/suricata/rules/suricata.rules; \
+    chown -R 65532:65532 /opt/forge/rootfs/var/lib/suricata /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/var/run/suricata; \
+    printf '%s\n' /usr/local/openresty/pcre2/lib /usr/local/openresty/zlib/lib /usr/local/forge/vectorscan/lib > /opt/forge/rootfs/etc/ld.so.conf.d/forge-suricata.conf; \
+    install -m 0644 LICENSE /opt/forge/licenses/suricata/LICENSE; \
+    cp /tmp/suricata-build-info.txt /opt/forge/suricata-build-info.txt; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    jq --arg compiler "${compiler}" --arg rustc "$(rustc --version)" --arg cargo "$(cargo --version)" \
+      --arg snapshot "${DEBIAN_SNAPSHOT}" \
+      '. + {build: {debianSnapshot:$snapshot,compiler:$compiler,rustc:$rustc,cargo:$cargo,testsRun:true,upstreamTests:"bounded make check",runtimeSmoke:"offline PCAP to EVE alert"}}' \
+      /usr/share/forge/source.lock > /opt/forge/metadata.json; \
+    cp /usr/share/forge/source.lock /opt/forge/source.lock
+
+FROM ${BUILD_BASE_IMAGE} AS runtime
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends libcap-ng0 libdbus-1-3 libgcc-s1 libjansson4 libmagic1t64 libmagic-mgc libpcap0.8t64 libstdc++6 libyaml-0-2; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=pcre2 /opt/forge/artifacts/runtime/ /
+COPY --from=zlib /opt/forge/artifacts/runtime/ /
+COPY --from=vectorscan /opt/forge/artifacts/runtime/ /
+COPY --from=builder /opt/forge/rootfs/ /
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/suricata-build-info.txt /opt/forge/suricata-build-info.txt
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/
+
+RUN set -eux; \
+    printf '%s\n' /usr/local/openresty/pcre2/lib /usr/local/openresty/zlib/lib /usr/local/forge/vectorscan/lib > /etc/ld.so.conf.d/forge-suricata.conf; \
+    ldconfig; \
+    test -x /usr/bin/suricata; \
+    test -r /etc/suricata/suricata.yaml; \
+    test -r /usr/share/misc/magic.mgc; \
+    /usr/bin/suricata -V | grep -F '8.0.8'; \
+    /usr/bin/suricata --build-info | grep -E 'AF_PACKET support: +yes'; \
+    /usr/bin/suricata --build-info | grep -E 'AF_XDP support: +no'; \
+    /usr/bin/suricata --build-info | grep -E 'NFQueue support: +no'; \
+    ldd -r /usr/bin/suricata; \
+    chown -R 65532:65532 /var/lib/suricata /var/log/suricata /var/run/suricata
+
+ARG SURICATA_VERSION=8.0.8
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - Suricata passive observer" \
+      org.opencontainers.image.description="Passive-only Suricata 8.0.8 with AF_PACKET, EVE JSON and Vectorscan" \
+      org.opencontainers.image.version="${SURICATA_VERSION}" \
+      io.system-atlas-factory.product="suricata" \
+      io.system-atlas-factory.atlas-name="Surita" \
+      io.system-atlas-factory.capability="Passive Observation Station" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}" \
+      io.system-atlas-factory.inline-ips="false"
+
+USER 65532:65532
+WORKDIR /var/lib/suricata
+STOPSIGNAL SIGINT
+ENTRYPOINT ["/usr/bin/suricata"]

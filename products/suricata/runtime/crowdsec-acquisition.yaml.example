@@ -1,0 +1,6 @@
+# Mount this file as an acquisition entry under /etc/crowdsec/acquis.d/.
+# The directory containing eve.json must be shared with CrowdSec read-only.
+filenames:
+  - /var/log/suricata/eve.json
+labels:
+  type: suricata-evelogs

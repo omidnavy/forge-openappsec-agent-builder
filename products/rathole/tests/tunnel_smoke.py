@@ -116,8 +116,14 @@ def write_configs(
     udp_token = "rathole-build-smoke-udp-token-2026"
     pattern = "Noise_KK_25519_ChaChaPoly_BLAKE2s"
 
+    control_port = ports["control"]
+    server_tcp_port = ports["server_tcp"]
+    server_udp_port = ports["server_udp"]
+    origin_tcp_port = ports["origin_tcp"]
+    origin_udp_port = ports["origin_udp"]
+
     server = f"""[server]
-bind_addr = "127.0.0.1:{ports["control"]}"
+bind_addr = "127.0.0.1:{control_port}"
 
 [server.transport]
 type = "noise"
@@ -130,16 +136,16 @@ remote_public_key = "{client_public}"
 [server.services.tcp_echo]
 type = "tcp"
 token = "{tcp_token}"
-bind_addr = "127.0.0.1:{ports["server_tcp"]}"
+bind_addr = "127.0.0.1:{server_tcp_port}"
 
 [server.services.udp_echo]
 type = "udp"
 token = "{udp_token}"
-bind_addr = "127.0.0.1:{ports["server_udp"]}"
+bind_addr = "127.0.0.1:{server_udp_port}"
 """
 
     client = f"""[client]
-remote_addr = "127.0.0.1:{ports["control"]}"
+remote_addr = "127.0.0.1:{control_port}"
 retry_interval = 1
 
 [client.transport]
@@ -153,12 +159,12 @@ remote_public_key = "{server_public}"
 [client.services.tcp_echo]
 type = "tcp"
 token = "{tcp_token}"
-local_addr = "127.0.0.1:{ports["origin_tcp"]}"
+local_addr = "127.0.0.1:{origin_tcp_port}"
 
 [client.services.udp_echo]
 type = "udp"
 token = "{udp_token}"
-local_addr = "127.0.0.1:{ports["origin_udp"]}"
+local_addr = "127.0.0.1:{origin_udp_port}"
 """
 
     server_path = work / "server.toml"
@@ -216,13 +222,20 @@ def start_containers(
     image: str,
     server_config: pathlib.Path,
     client_config: pathlib.Path,
-    work: pathlib.Path,
-):
+    container_names: list[str],
+) -> None:
     names = [f"rathole-smoke-server-{os.getpid()}", f"rathole-smoke-client-{os.getpid()}"]
     configs = [server_config, client_config]
     modes = ["--server", "--client"]
     paths = ["/etc/rathole/server.toml", "/etc/rathole/client.toml"]
     for name, config, mode, destination in zip(names, configs, modes, paths):
+        # Remove only this test's exact PID-derived name after an interrupted attempt.
+        subprocess.run(
+            ["docker", "rm", "-f", name],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         command_output(
             [
                 "docker", "run", "-d", "--name", name,
@@ -238,7 +251,8 @@ def start_containers(
                 image, mode, destination,
             ]
         )
-    return names
+        # Add each successfully-created role immediately for reliable cleanup.
+        container_names.append(name)
 
 
 def check_running(local_processes, container_names: list[str]) -> None:
@@ -299,6 +313,14 @@ def assert_hardening(image: str, container_names: list[str]) -> None:
             raise RuntimeError(f"{name}: privileged mode must remain disabled")
 
 
+def save_runner_diagnostic(name: str, content: str) -> None:
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if not runner_temp:
+        return
+    destination = pathlib.Path(runner_temp) / f"rathole-{name}.log"
+    destination.write_text(content, encoding="utf-8")
+
+
 def print_diagnostics(
     work: pathlib.Path,
     container_names: list[str],
@@ -314,13 +336,16 @@ def print_diagnostics(
                 text=True,
                 timeout=5,
             ).stdout
-            print(f"--- {name} logs ---\n{output}", file=sys.stderr)
+            print(f"--- {name} logs ---\\n{output}", file=sys.stderr)
+            save_runner_diagnostic(name, output)
         except Exception as exc:
             print(f"Unable to read {name} logs: {exc}", file=sys.stderr)
     for name in ("server.log", "client.log"):
         path = work / name
         if path.exists():
-            print(f"--- {name} ---\n{path.read_text(errors='replace')}", file=sys.stderr)
+            content = path.read_text(errors="replace")
+            print(f"--- {name} ---\\n{content}", file=sys.stderr)
+            save_runner_diagnostic(name, content)
 
 
 def main() -> int:
@@ -344,8 +369,8 @@ def main() -> int:
         tcp_origin, udp_origin = start_origins(ports)
 
         if args.docker_image:
-            container_names = start_containers(
-                args.docker_image, server_config, client_config, work
+            start_containers(
+                args.docker_image, server_config, client_config, container_names
             )
         else:
             local_processes, log_handles, container_names = start_local(

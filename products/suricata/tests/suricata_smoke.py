@@ -127,6 +127,22 @@ def run_local(binary: str, config: str, root: Path) -> None:
     verify_events(output_dir / "eve.json")
 
 
+def make_host_tree_removable(image: str, data_dir: Path) -> None:
+    """Restore host cleanup access to files created by the non-root test container."""
+    command = [
+        "docker", "run", "--rm", "--network", "none", "--read-only",
+        "--user", "0:0",
+        "--mount", f"type=bind,src={data_dir},dst=/cleanup",
+        "--entrypoint", "/usr/bin/chmod", image, "-R", "a+rwX", "/cleanup",
+    ]
+    result = subprocess.run(command, text=True, capture_output=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError(
+            "Could not restore host cleanup permissions for the temporary data mount.\\n"
+            f"stdout:\\n{result.stdout[-2000:]}\\nstderr:\\n{result.stderr[-3000:]}"
+        )
+
+
 def run_container(image: str, root: Path) -> None:
     input_dir, output_dir, _, _ = write_inputs(root)
     for directory in (input_dir, output_dir, root / "data"):
@@ -145,11 +161,14 @@ def run_container(image: str, root: Path) -> None:
         "-l", "/var/log/suricata",
         "--set", "outputs.1.eve-log.enabled=yes",
     ]
-    result = subprocess.run(command, text=True, capture_output=True, timeout=180)
+    result = None
+    try:
+        result = subprocess.run(command, text=True, capture_output=True, timeout=180)
+    finally:
+        make_host_tree_removable(image, root / "data")
     if result.returncode:
-        raise RuntimeError(f"Hardened container replay failed.\nstdout:\n{result.stdout[-3000:]}\nstderr:\n{result.stderr[-5000:]}")
+        raise RuntimeError(f"Hardened container replay failed.\\nstdout:\\n{result.stdout[-3000:]}\\nstderr:\\n{result.stderr[-5000:]}")
     verify_events(output_dir / "eve.json")
-
 
 def main() -> int:
     parser = argparse.ArgumentParser()

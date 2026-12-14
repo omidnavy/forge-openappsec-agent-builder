@@ -35,7 +35,7 @@ jobs:
           python3 -m json.tool products/zlib-shared/source.lock >/dev/null
           python3 -m json.tool products/vectorscan/source.lock >/dev/null
           python3 -m json.tool products/suricata/source.lock >/dev/null
-          python3 -m py_compile products/suricata/tests/suricata_smoke.py
+          python3 -m py_compile products/suricata/tests/suricata_smoke.py products/suricata/tests/suricata_nfqueue_smoke.py
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -83,7 +83,7 @@ jobs:
           docker image inspect localhost/forge/vectorscan:5.4.14-generic \
             --format '{{ index .Config.Labels "io.system-atlas-factory.product" }}' | grep -Fx vectorscan
 
-      - name: Build Suricata 8.0.8 passive runtime
+      - name: Build Suricata 8.0.8 inspection/IPS runtime
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -113,6 +113,15 @@ jobs:
           python3 products/suricata/tests/suricata_smoke.py \
             --docker-image localhost/forge/suricata:8.0.8-generic
 
+      - name: Test live NFQUEUE verdict path
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nftables
+          python3 products/suricata/tests/suricata_nfqueue_smoke.py \
+            --docker-image localhost/forge/suricata:8.0.8-generic
+
       - name: Upload Suricata build and runtime diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -134,6 +143,7 @@ jobs:
             echo "- Built Suricata 8.0.8 from the pinned commit and Rust lock template."
             echo "- Upstream \`make check\`, configuration validation and HTTP PCAP replay passed."
             echo "- EVE JSON contained the expected Suricata alert (SID 9000001) and HTTP event."
+            echo "- Disposable loopback NFQUEUE smoke passed: allowed flow forwarded, selected TCP flow dropped, and EVE alert emitted."
             echo "- Actual image test passed as UID/GID 65532 with a read-only root, all capabilities dropped, and no-new-privileges."
             echo "- AF_PACKET IDS/L2 IPS and NFQUEUE L3 IPS support are compiled and linked."
             echo "- NFLOG, AF_XDP, eBPF/XDP, DPDK, PF_RING and Netmap remain disabled."

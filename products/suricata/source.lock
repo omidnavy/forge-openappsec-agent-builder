@@ -149,7 +149,8 @@
     "tests": {
       "upstream": "timeout --signal=INT --kill-after=30s 18m make check",
       "runtimeSmoke": "Python-generated Ethernet/IPv4/TCP/HTTP PCAP with SID 9000001; alert and HTTP EVE JSON assertions",
-      "runtimeContainer": "non-root UID/GID 65532, read-only root, no capabilities, no-new-privileges, offline PCAP processing"
+      "runtimeContainer": "non-root UID/GID 65532, read-only root, no capabilities, no-new-privileges, offline PCAP processing",
+      "nfqueueSmoke": "Disposable nftables loopback queue; allowed TCP flow forwarded, blocked TCP flow emits EVE SID 9000002 with action=blocked"
     },
     "cargoLockEnforcement": "CARGO wrapper injects --locked for build, test, check, fetch and metadata; rust/Cargo.lock.in blob is rechecked after build"
   },
@@ -196,7 +197,8 @@
       "af-packet-l2-ips",
       "nfqueue-l3-ips"
     ],
-    "firewallPolicyOwner": "Atlas Guardians"
+    "firewallPolicyOwner": "Atlas Guardians",
+    "nfqueueTest": "Loopback-only Linux NFQUEUE verdict test with temporary nftables rules"
   },
   "integration": {
     "observer": "Surita",

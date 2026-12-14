@@ -58,8 +58,8 @@ RUN set -eux; \
     openssl verify -CAfile examples/tls/rootCA.crt examples/tls/server.crt; \
     openssl pkcs12 -in examples/tls/identity.pfx -passin pass:1234 -noout; \
     timeout --signal=INT --kill-after=15s 10m cargo test --locked --no-default-features --features server,client,rustls,noise,websocket-rustls,hot-reload; \
-    git restore -- examples/tls/rootCA.crt examples/tls/server.crt examples/tls/identity.pfx; \
-    rm -f examples/tls/rootCA.key examples/tls/server.key examples/tls/rootCA.srl; \
+    git restore -- examples/tls/; \
+    rm -f examples/tls/rootCA.srl; \
     test "$(git status --porcelain)" = ""; \
     cargo build --release --locked --no-default-features --features server,client,rustls,noise,websocket-rustls,hot-reload; \
     install -D -m 0755 target/release/rathole /opt/forge/stage/usr/local/bin/rathole; \

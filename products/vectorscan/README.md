@@ -7,7 +7,8 @@ Source-built shared Vectorscan provider for consumers of the Hyperscan 5.4-compa
 - Upstream: https://github.com/VectorCamp/vectorscan
 - Tag: `vectorscan/5.4.14`
 - Immutable commit: `57b313cfe740395ccfeb902951d3805592be115f`
-- GitHub reports the commit signature as valid (verified 2026-11-09).
+- GitHub reports the Vectorscan commit signature as valid (verified 2026-11-09).
+- Pinned SIMDe submodule commit: `416091ebdb9e901b29d026633e73167d6353a0b0` (unsigned upstream submodule commit); its required SSE4.2 header is checked. The SIMDe MIT license and Debian Boost copyright notice are retained in the artifact.
 - Target: generic `linux/amd64`, no `-march=native`.
 - License: BSD-3-Clause.
 
@@ -30,7 +31,7 @@ The artifact image is a filesystem provider, not a runnable daemon. A consuming 
 
 Suricata's configure logic probes the `libhs` pkg-config module and the Hyperscan-compatible `hs.h` API. The matching Suricata product passes the exact include/library paths, verifies that Hyperscan support was enabled in `suricata --build-info`, and tests a real signature scan.
 
-Vectorscan is not an enforcement engine and does not add NFQUEUE, AF_XDP, or firewall behavior to Suricata.
+Vectorscan uses the pinned SIMDe submodule for its portable x86 runtime-dispatch build. SIMDe is not a separate Atlas runtime service. Vectorscan is not an enforcement engine and does not add NFQUEUE, AF_XDP, or firewall behavior to Suricata.
 
 ## Validation status
 

@@ -236,6 +236,8 @@ def start_containers(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        # Register before launch so cleanup also covers partial docker-run failures.
+        container_names.append(name)
         command_output(
             [
                 "docker", "run", "-d", "--name", name,
@@ -251,8 +253,6 @@ def start_containers(
                 image, mode, destination,
             ]
         )
-        # Add each successfully-created role immediately for reliable cleanup.
-        container_names.append(name)
 
 
 def check_running(local_processes, container_names: list[str]) -> None:

@@ -1,12 +1,6 @@
 name: Build and verify Sonyl Advanced Cache
 
 on:
-  push:
-    branches: [main, feat/sonyl-vinyl-cache-9.1.1]
-    paths:
-      - "products/vinyl-cache/**"
-      - "tests/sonyl-runtime-smoke.sh"
-      - ".github/workflows/sonyl-vinyl-cache.yml"
   pull_request:
     paths:
       - "products/vinyl-cache/**"

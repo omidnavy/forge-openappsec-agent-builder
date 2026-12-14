@@ -19,6 +19,9 @@ ENV CARGO_HOME=/usr/local/cargo
 ENV RUSTFLAGS="-C target-cpu=x86-64 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now"
 ENV PATH="/usr/local/cargo/bin:${PATH}"
 
+# The pinned toolchain/package assertions below consume this product lock.
+COPY source.lock /usr/share/forge/source.lock
+
 RUN set -eux; \
     rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
     printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
@@ -35,7 +38,6 @@ RUN set -eux; \
     test "$(dpkg-query -W -f='${Version}' cargo)" = "${cargo_package_version}"
 
 WORKDIR /usr/src
-COPY source.lock /usr/share/forge/source.lock
 COPY runtime/ /tmp/forge-runtime/
 COPY tests/tunnel_smoke.py /tmp/forge-tests/tunnel_smoke.py
 

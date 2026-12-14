@@ -153,6 +153,8 @@ RUN set -eux; \
     ldconfig; \
     test -x /usr/bin/suricata; \
     test -r /etc/suricata/suricata.yaml; \
+    chmod 0755 /etc/suricata; \
+    chmod 0644 /etc/suricata/suricata.yaml; \
     test -r /usr/share/misc/magic.mgc; \
     /usr/bin/suricata -V | grep -F '8.0.8'; \
     /usr/bin/suricata --build-info | grep -E 'AF_PACKET support: +yes'; \

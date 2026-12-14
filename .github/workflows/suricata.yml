@@ -49,14 +49,11 @@ jobs:
           grep -Fx '  - /var/log/suricata/eve.json' products/suricata/runtime/crowdsec-acquisition.yaml.example
           grep -Fx '  type: suricata-evelogs' products/suricata/runtime/crowdsec-acquisition.yaml.example
 
-      - name: Set up BuildKit
-        uses: docker/setup-buildx-action@v3
-
       - name: Build existing shared PCRE2 provider
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker buildx build --platform linux/amd64 --load \
+          DOCKER_BUILDKIT=1 docker build --platform linux/amd64 \
             --tag localhost/forge/pcre2-shared:10.49-generic \
             --file products/pcre2-shared/Containerfile products/pcre2-shared
           docker image inspect localhost/forge/pcre2-shared:10.49-generic >/dev/null
@@ -65,7 +62,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker buildx build --platform linux/amd64 --load \
+          DOCKER_BUILDKIT=1 docker build --platform linux/amd64 \
             --tag localhost/forge/zlib-shared:1.4-generic \
             --file products/zlib-shared/Containerfile products/zlib-shared
           docker image inspect localhost/forge/zlib-shared:1.4-generic >/dev/null
@@ -74,7 +71,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker buildx build --platform linux/amd64 --load \
+          DOCKER_BUILDKIT=1 docker build --platform linux/amd64 \
             --tag localhost/forge/vectorscan:5.4.14-generic \
             --file products/vectorscan/Containerfile products/vectorscan
           docker image inspect localhost/forge/vectorscan:5.4.14-generic \
@@ -84,7 +81,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker buildx build --platform linux/amd64 --load \
+          DOCKER_BUILDKIT=1 docker build --platform linux/amd64 \
             --build-arg PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2-shared:10.49-generic \
             --build-arg ZLIB_PROVIDER_IMAGE=localhost/forge/zlib-shared:1.4-generic \
             --build-arg VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic \

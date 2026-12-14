@@ -74,7 +74,7 @@ RUN set -eux; \
     install -m 0644 "${boost_copyright}" /opt/forge/licenses/boost/copyright; \
     compiler="$(cc --version | sed -n '1p')"; \
     jq --arg compiler "${compiler}" --arg snapshot "${DEBIAN_SNAPSHOT}" \
-      '. + {build: {debianSnapshot:$snapshot,compiler:$compiler,testsRun:true,testsMode:"bounded ctest",runtimeDispatch:"FAT_RUNTIME",cpuTarget:"generic x86-64"}}' \
+      '. + {build: {debianSnapshot:$snapshot,compiler:$compiler,testsRun:true,testsMode:"bounded upstream unit target",runtimeDispatch:"FAT_RUNTIME",cpuTarget:"generic x86-64"}}' \
       /usr/share/forge/source.lock > /opt/forge/metadata.json; \
     cp /usr/share/forge/source.lock /opt/forge/source.lock
 

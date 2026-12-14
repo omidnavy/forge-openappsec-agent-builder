@@ -74,7 +74,7 @@
       "etcdutl"
     ],
     "buildCommand": "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GO_BUILD_FLAGS='-v -mod=readonly' ./scripts/build.sh",
-    "testCommand": "timeout --signal=INT --kill-after=30s 25m env RACE=false PASSES=unit TIMEOUT=3m ./scripts/test.sh",
+    "testCommand": "timeout --signal=INT --kill-after=30s 25m env CGO_ENABLED=0 RACE=false PASSES=unit TIMEOUT=3m ./scripts/test.sh",
     "tests": [
       "verify signed v3.7.4 tag object and immutable source commit",
       "verify all root and workspace go.mod/go.sum/go.work blobs",

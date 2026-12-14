@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "product": "etcd",
+  "version": "v3.7.4",
+  "identity": {
+    "name": "etcd",
+    "capability": "distributed-key-value-store-and-control-plane-configuration-store"
+  },
+  "source": {
+    "type": "signed-git-tag",
+    "repository": "https://github.com/etcd-io/etcd.git",
+    "tag": "v3.7.4",
+    "tagObject": "09cbd4bd1a4dcffc20c051393b02bb39a5ddf8ae",
+    "revision": "2e8a5c99e4982c8d4c521be15364ea4c5c68a489",
+    "publishedAt": "2026-11-19T00:06:43Z",
+    "tagSignature": {
+      "githubVerification": "verified",
+      "verificationReason": "valid"
+    },
+    "license": "Apache-2.0",
+    "goWorkspaceFiles": {
+      "go.mod": "911d7da0b212aae2bb9eabae676565d0b65edf3f",
+      "go.sum": "266f405545afb2e5d45408da82e14fcbd51cbee5",
+      "go.work": "a04dc55ab396414b443067ea46bd29ea1a5d3af1",
+      "go.work.sum": "006b146d0511b91ad53cdb080c508f23cd35b0af",
+      "api/go.mod": "0d2bae7ccb15ca0c73cdaae1952911667610bc96",
+      "api/go.sum": "0d2c810231225b2ea2a8718643df3be320835d01",
+      "cache/go.mod": "831f37b4f109ec3c7b2e395814fd965ed683da6f",
+      "cache/go.sum": "87161ab6691e0f0dc14fc3e34b9d6aa0a9299b1e",
+      "client/pkg/go.mod": "60e1627e91190e9a86ba6ef590cef27e550b4d1e",
+      "client/pkg/go.sum": "43ba1502888724f08b1fc27af3765a3bcf33f65d",
+      "client/v3/go.mod": "667a7e0e08a9cd3b7fbb691e1540b4d702f0c0e4",
+      "client/v3/go.sum": "dfe60b02093605d85f3f4713b8dabbc9feb0ec2c",
+      "etcdctl/go.mod": "32bc346052bd807e39eb6b439eebdfc71cfdef2c",
+      "etcdctl/go.sum": "62763d88b6b0bbcb4bdb990744743318da988f11",
+      "etcdutl/go.mod": "2d17b531b4c33774652a7005c06dd1cba6020ef5",
+      "etcdutl/go.sum": "4ac83d160520a92e027f49a7752935e01544e994",
+      "pkg/go.mod": "aebad9e94c93d3551b45c430b8ca1e0870b3f816",
+      "pkg/go.sum": "d5153f19a4e82aa4364046dedd7fd60573527ada",
+      "server/go.mod": "b011b44da13b2440292fa922b830cfcb11ef1cda",
+      "server/go.sum": "2bf911dc661d1df38be42ab1d64114e53421fc73",
+      "tests/go.mod": "bb361d89b393f783fb2d8eb382d7d44a6c4d6d64",
+      "tests/go.sum": "507f94b78e7295c0857dc0be1d77091cf6965bca",
+      "tools/mod/go.mod": "748f57966650ba85de73607f6fb9fe76be0d0d94",
+      "tools/mod/go.sum": "3b007a63ea4ef5e15f5e44dfc1229a018ea31f8f",
+      "tools/rw-heatmaps/go.mod": "74fa99806e09888231be27fe2826f2dcdf510fdd",
+      "tools/rw-heatmaps/go.sum": "7b84fb7f3c02c8287c1f7951157bda94e4d90eef",
+      "tools/testgrid-analysis/go.mod": "33be003e50f3e56e9d4cb0f6f746d5cf35ba3f91",
+      "tools/testgrid-analysis/go.sum": "1da0014d94909fd1719cd506defce66241f4a1a8"
+    },
+    "licenseBlobSha": "7a3ae1d408fa4825b3a0836d923e2a474eaf24ff",
+    "taggerDate": "2026-11-18T23:39:41Z"
+  },
+  "target": {
+    "platform": "linux/amd64",
+    "cpuTarget": "generic",
+    "goos": "linux",
+    "goarch": "amd64",
+    "cgoEnabled": false,
+    "goFlags": "-trimpath -installsuffix=cgo"
+  },
+  "toolchain": {
+    "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "goVersion": "1.26.11",
+    "goArchive": "go1.26.11.linux-amd64.tar.gz",
+    "goArchiveUrl": "https://go.dev/dl/go1.26.11.linux-amd64.tar.gz",
+    "goArchiveSha256": "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
+  },
+  "build": {
+    "products": [
+      "etcd",
+      "etcdctl",
+      "etcdutl"
+    ],
+    "buildCommand": "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GO_BUILD_FLAGS='-v -mod=readonly' ./scripts/build.sh",
+    "testCommand": "timeout --signal=INT --kill-after=30s 25m env RACE=false PASSES=unit TIMEOUT=3m ./scripts/test.sh",
+    "tests": [
+      "verify signed v3.7.4 tag object and immutable source commit",
+      "verify all root and workspace go.mod/go.sum/go.work blobs",
+      "parse the shipped mutual-TLS etcd YAML example and assert the v3 gRPC gateway is enabled",
+      "bounded upstream unit tests across all upstream workspace modules with race detector disabled for CGO-free reference",
+      "build etcd, etcdctl and etcdutl from upstream build script",
+      "version and static ELF inspection",
+      "mutual-TLS client and peer transport configuration validation",
+      "etcdctl endpoint health and KV put/get",
+      "HTTPS gRPC-gateway v3 KV put/range API",
+      "etcd snapshot save and etcdutl snapshot status",
+      "persistent KV data across graceful process restart",
+      "actual hardened container validation as UID/GID 65532 with read-only root filesystem"
+    ],
+    "buildPackages": [
+      "bash",
+      "ca-certificates",
+      "curl",
+      "file",
+      "git",
+      "jq",
+      "make",
+      "openssl",
+      "python3",
+      "python3-yaml",
+      "xz-utils",
+      "binutils"
+    ]
+  },
+  "runtime": {
+    "baseImage": "scratch",
+    "processUser": "65532:65532",
+    "defaultCapabilities": "none",
+    "readOnlyRootFilesystem": true,
+    "writableRuntimePaths": [
+      "/var/lib/etcd"
+    ],
+    "ports": {
+      "client": "2379/tcp",
+      "peer": "2380/tcp"
+    },
+    "entrypoint": [
+      "/usr/local/bin/etcd"
+    ],
+    "cmd": [
+      "--config-file=/etc/etcd/etcd.yaml"
+    ],
+    "stopSignal": "SIGTERM",
+    "persistence": "Mount a persistent writable volume at /var/lib/etcd.",
+    "configuration": "Mount a deployment-owned YAML config at /etc/etcd/etcd.yaml and TLS key/certificate/CA files read-only.",
+    "secretHandling": "TLS private keys and client credentials are supplied at deployment time; no keys, certificates, or passwords are embedded in the image."
+  },
+  "integration": {
+    "optionalConsumers": [
+      "Apache APISIX traditional mode",
+      "Apache APISIX decoupled mode"
+    ],
+    "notRequiredFor": [
+      "Apache APISIX standalone file-driven mode",
+      "Apache APISIX standalone API-driven mode"
+    ],
+    "contract": "Independent distributed key-value store. APISIX traditional/decoupled deployments may use the v3 HTTP/gRPC gateway; etcd is not an unconditional APISIX dependency."
+  },
+  "artifactInterfaces": {
+    "runtimeRootfs": "/opt/forge/artifacts/runtime",
+    "binaries": [
+      "/usr/local/bin/etcd",
+      "/usr/local/bin/etcdctl",
+      "/usr/local/bin/etcdutl"
+    ],
+    "metadata": "/opt/forge/metadata.json",
+    "sourceLock": "/opt/forge/source.lock",
+    "license": "/usr/share/licenses/etcd/LICENSE"
+  }
+}

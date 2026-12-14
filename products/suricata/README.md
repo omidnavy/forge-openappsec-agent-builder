@@ -38,7 +38,7 @@ GitHub does not report the Suricata annotated tag signature as verified (`bad_em
 
 ## Dependency decisions
 
-Forge builds Vectorscan as a separate shared provider. Suricata's `libhs`/Hyperscan-compatible detection is tested at configure time and again by `suricata --build-info` and an actual signature scan.
+Forge builds Vectorscan as a separate shared provider. Suricata's `libhs`/Hyperscan-compatible detection is tested at configure time and again by `suricata --build-info` and an actual signature scan. The provider's upstream CMake `unit` target is executed directly under a hard timeout.
 
 Suricata consumes the existing Forge PCRE2 10.49 shared provider (8-bit, Unicode, JIT) and zlib 1.4 shared provider. Their development and runtime interfaces are copied explicitly; Debian PCRE2/zlib development packages are not substituted.
 

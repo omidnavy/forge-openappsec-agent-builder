@@ -16,7 +16,7 @@ Source-built shared Vectorscan provider for consumers of the Hyperscan 5.4-compa
 
 Vectorscan is configured as a shared-only library with `FAT_RUNTIME=ON`. Its x86 dispatcher selects available implementations at runtime while retaining a generic x86-64 baseline. The build does not use host-native CPU tuning.
 
-The provider runs upstream CTest unit tests with a hard timeout and compiles/runs a small C API smoke test that uses `hs_compile`, `hs_alloc_scratch`, and `hs_scan`.
+The provider runs Vectorscan's actual upstream CMake `unit` target (including `unit-hyperscan`) with a hard timeout; this is the target registered by the project, rather than relying on an empty CTest test registry. It also compiles/runs a small C API smoke test that uses `hs_compile`, `hs_alloc_scratch`, and `hs_scan`.
 
 ## Artifact interface
 

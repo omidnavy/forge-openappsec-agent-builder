@@ -127,7 +127,7 @@ jobs:
           {
             echo "## Surita / Suricata 8.0.8 passed"
             echo "- Built existing Forge PCRE2 10.49 and zlib 1.4 shared providers."
-            echo "- Built Vectorscan 5.4.14 with x86-64 FAT_RUNTIME and ran CTest plus libhs API smoke."
+            echo "- Built Vectorscan 5.4.14 with x86-64 FAT_RUNTIME and executed the upstream unit target plus libhs API smoke."
             echo "- Built Suricata 8.0.8 from the pinned commit and Rust lock template."
             echo "- Upstream \`make check\`, configuration validation and HTTP PCAP replay passed."
             echo "- EVE JSON contained the expected Suricata alert (SID 9000001) and HTTP event."

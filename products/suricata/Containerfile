@@ -113,6 +113,8 @@ RUN set -eux; \
     mkdir -p /opt/forge/rootfs; \
     make DESTDIR=/opt/forge/rootfs install > /tmp/suricata-stage-install.log 2>&1 || { tail -n 120 /tmp/suricata-stage-install.log >&2; exit 1; }; \
     make DESTDIR=/opt/forge/rootfs install-conf >> /tmp/suricata-stage-install.log 2>&1 || { tail -n 120 /tmp/suricata-stage-install.log >&2; exit 1; }; \
+    if [ -d /opt/forge/rootfs/var/run ] && [ ! -L /opt/forge/rootfs/var/run ]; then mkdir -p /opt/forge/rootfs/run; cp -a /opt/forge/rootfs/var/run/. /opt/forge/rootfs/run/; rm -rf /opt/forge/rootfs/var/run; fi; \
+    test ! -e /opt/forge/rootfs/var/run; \
     mkdir -p /opt/forge/rootfs/etc/ld.so.conf.d /opt/forge/rootfs/var/lib/suricata/rules /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/run/suricata /opt/forge/licenses/suricata; \
     : > /opt/forge/rootfs/var/lib/suricata/rules/suricata.rules; \
     chown -R 65532:65532 /opt/forge/rootfs/var/lib/suricata /opt/forge/rootfs/var/log/suricata /opt/forge/rootfs/run/suricata; \

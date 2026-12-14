@@ -7,9 +7,15 @@
     "tag": "v1.4",
     "commit": "99623ef7097352da7993ba614161fd6a311e046e",
     "archiveUrl": "https://www.zlib.net/zlib-1.4.tar.gz",
-    "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
+    "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+    "archiveFallbackUrls": [
+      "https://fossies.org/linux/misc/zlib-1.4.tar.gz"
+    ]
   },
   "linkage": "shared",
   "soname": "libz.so.1",
-  "build": {"target": "linux/amd64", "cpuTarget": "generic"}
+  "build": {
+    "target": "linux/amd64",
+    "cpuTarget": "generic"
+  }
 }

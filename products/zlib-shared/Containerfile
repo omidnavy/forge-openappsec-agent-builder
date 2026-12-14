@@ -17,11 +17,19 @@ RUN set -eux; \
     case "${CPU_TARGET}" in generic) cpu_flags="-march=x86-64 -mtune=generic" ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
     case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
     test "${BUILD_JOBS}" -gt 0; \
-    source_url="$(jq -er '.source.archiveUrl' /usr/share/forge/source.lock)"; \
     source_sha="$(jq -er '.source.archiveSha256' /usr/share/forge/source.lock)"; \
     version="$(jq -er '.version' /usr/share/forge/source.lock)"; \
-    curl --fail --location --retry 3 "$source_url" -o "/tmp/zlib-$version.tar.gz"; \
-    printf '%s  %s\n' "$source_sha" "/tmp/zlib-$version.tar.gz" | sha256sum --check --status; \
+    verified=0; \
+    for source_url in $(jq -er '[.source.archiveUrl] + (.source.archiveFallbackUrls // []) | .[]' /usr/share/forge/source.lock); do \
+      rm -f "/tmp/zlib-$version.tar.gz"; \
+      if curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 "$source_url" -o "/tmp/zlib-$version.tar.gz" && printf '%s  %s\n' "$source_sha" "/tmp/zlib-$version.tar.gz" | sha256sum --check --status; then \
+        echo "Verified zlib $version source archive from $source_url"; \
+        verified=1; \
+        break; \
+      fi; \
+      echo "WARNING: $source_url did not return the pinned zlib archive; trying the next locked URL" >&2; \
+    done; \
+    test "$verified" -eq 1; \
     mkdir -p /usr/src/zlib; \
     tar -xzf "/tmp/zlib-$version.tar.gz" -C /usr/src/zlib --strip-components=1; \
     cd /usr/src/zlib; \

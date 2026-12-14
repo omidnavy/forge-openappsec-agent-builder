@@ -11,13 +11,17 @@ sub vcl_recv {
     if (req.method != "GET" && req.method != "HEAD") {
         return (pass);
     }
-    if (req.http.Authorization != "" || req.http.Cookie != "") {
+    # VCL header values are truthy when set and false when unset. Do not
+    # compare a possibly absent header to an empty string.
+    if (req.http.Authorization || req.http.Cookie) {
         return (pass);
     }
 }
 
 sub vcl_backend_response {
-    if (beresp.http.Set-Cookie != "") {
+    # Never cache a response that sets a cookie. The built-in VCL applies
+    # its normal Cache-Control / TTL rules after this policy check.
+    if (beresp.http.Set-Cookie) {
         set beresp.uncacheable = true;
         set beresp.ttl = 0s;
     }

@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class CounterHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     counter = 0
     lock = threading.Lock()
 

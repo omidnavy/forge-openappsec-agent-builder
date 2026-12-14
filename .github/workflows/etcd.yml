@@ -1,0 +1,99 @@
+name: Build and verify etcd distributed key-value store
+
+on:
+  pull_request:
+    paths:
+      - "products/etcd/**"
+      - ".github/workflows/etcd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-etcd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-runtime-test:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Build pinned etcd and verify mTLS gateway, snapshot and persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the mirrored Forge product
+        uses: actions/checkout@v4
+
+      - name: Validate etcd source lock and test harness
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 -m py_compile products/etcd/tests/etcd_smoke.py
+          python3 - <<'PY'
+          import json
+          import pathlib
+
+          lock = json.loads(pathlib.Path("products/etcd/source.lock").read_text())
+          assert lock["product"] == "etcd"
+          assert lock["source"]["tag"] == "v3.7.4"
+          assert lock["source"]["revision"] == "2e8a5c99e4982c8d4c521be15364ea4c5c68a489"
+          assert lock["toolchain"]["goVersion"] == "1.26.11"
+          assert len(lock["source"]["goWorkspaceFiles"]) >= 20
+          assert "timeout" in lock["build"]["testCommand"]
+          assert lock["runtime"]["processUser"] == "65532:65532"
+          assert lock["runtime"]["readOnlyRootFilesystem"] is True
+          assert lock["integration"]["notRequiredFor"]
+          print("etcd immutable source, Go workspace pins, bounded tests and runtime contract are valid.")
+          PY
+
+      - name: Set up BuildKit
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build pinned generic x86-64 etcd runtime image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            --tag localhost/forge/etcd:3.7.4-git-2e8a5c9 \
+            --file products/etcd/Containerfile \
+            products/etcd
+          docker image inspect localhost/forge/etcd:3.7.4-git-2e8a5c9 \
+            --format '{{ index .Config.Labels "io.system-atlas-factory.product" }}' | grep -Fx etcd
+          docker image inspect localhost/forge/etcd:3.7.4-git-2e8a5c9 \
+            --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' | grep -Fx 3.7.4
+          docker image inspect localhost/forge/etcd:3.7.4-git-2e8a5c9 \
+            --format '{{ .Config.User }}' | grep -Fx 65532:65532
+
+      - name: Test actual container with mTLS, gateway, snapshot and persistence
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 products/etcd/tests/etcd_smoke.py \
+            --docker-image localhost/forge/etcd:3.7.4-git-2e8a5c9
+
+      - name: Upload etcd diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-etcd-runtime-diagnostics
+          path: ${{ runner.temp }}/forge-etcd-diagnostics.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Record proof boundary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## etcd 3.7.4 generic x86-64 reference passed"
+            echo "- Signed upstream tag, immutable commit, Go toolchain archive and workspace module files verified."
+            echo "- Bounded upstream unit test pass completed across the Go workspace."
+            echo "- Static etcd, etcdctl and etcdutl binaries built from the pinned source."
+            echo "- Mutual-TLS client endpoint and v3 HTTPS gRPC gateway KV put/range passed."
+            echo "- etcdctl health and KV put/get passed; snapshot saved and inspected by etcdutl."
+            echo "- Persisted KV data remained available after graceful single-member restart."
+            echo "- Actual container ran as UID/GID 65532 with a read-only root filesystem, all capabilities dropped and no-new-privileges enabled."
+            echo "- Single-member linux/amd64 smoke test only; no multi-member quorum or production failover claim."
+          } >> "$GITHUB_STEP_SUMMARY"

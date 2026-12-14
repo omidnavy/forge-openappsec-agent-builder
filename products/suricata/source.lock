@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "product": "suricata",
   "atlasName": "Surita",
-  "capability": "Passive Observation Station",
+  "capability": "Network Inspection and Inline IPS",
   "version": "8.0.8",
   "source": {
     "repository": "https://github.com/OISF/suricata",
@@ -31,7 +31,10 @@
     "platform": "linux/amd64",
     "architecture": "x86_64",
     "cpuTarget": "generic",
-    "flags": ["-march=x86-64", "-mtune=generic"]
+    "flags": [
+      "-march=x86-64",
+      "-mtune=generic"
+    ]
   },
   "dependencies": {
     "sourceBuiltProviders": [
@@ -41,15 +44,26 @@
         "image": "localhost/forge/vectorscan:5.4.14-generic",
         "api": "Hyperscan-compatible libhs",
         "sourceCommit": "57b313cfe740395ccfeb902951d3805592be115f",
-        "licenseNotices": ["/opt/forge/licenses/vectorscan/LICENSE", "/opt/forge/licenses/simde/COPYING", "/opt/forge/licenses/boost/copyright"]
+        "licenseNotices": [
+          "/opt/forge/licenses/vectorscan/LICENSE",
+          "/opt/forge/licenses/simde/COPYING",
+          "/opt/forge/licenses/boost/copyright"
+        ]
       },
       {
         "product": "pcre2-shared",
         "version": "10.49",
         "image": "localhost/forge/pcre2-shared:10.49-generic",
         "sourceSha256": "53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384",
-        "features": ["8-bit", "Unicode", "JIT", "shared"],
-        "licenseNotices": ["/opt/forge/licenses/pcre2/LICENCE.md"]
+        "features": [
+          "8-bit",
+          "Unicode",
+          "JIT",
+          "shared"
+        ],
+        "licenseNotices": [
+          "/opt/forge/licenses/pcre2/LICENCE.md"
+        ]
       },
       {
         "product": "zlib-shared",
@@ -57,19 +71,52 @@
         "image": "localhost/forge/zlib-shared:1.4-generic",
         "sourceCommit": "99623ef7097352da7993ba614161fd6a311e046e",
         "sourceSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
-        "features": ["shared", "SONAME libz.so.1"],
-        "licenseNotices": ["/opt/forge/licenses/zlib/LICENSE"]
+        "features": [
+          "shared",
+          "SONAME libz.so.1"
+        ],
+        "licenseNotices": [
+          "/opt/forge/licenses/zlib/LICENSE"
+        ]
       }
     ],
     "debianBuildPackages": [
-      "autoconf", "automake", "build-essential", "ca-certificates", "file",
-      "git", "jq", "libcap-ng-dev", "libjansson-dev", "libmagic-dev", "libmagic-mgc",
-      "libpcap-dev", "libtool", "libyaml-dev", "make", "pkg-config",
-      "python3", "python3-yaml", "rustc", "cargo", "cbindgen"
+      "autoconf",
+      "automake",
+      "build-essential",
+      "ca-certificates",
+      "file",
+      "git",
+      "jq",
+      "libcap-ng-dev",
+      "libjansson-dev",
+      "libmagic-dev",
+      "libmagic-mgc",
+      "libpcap-dev",
+      "libtool",
+      "libyaml-dev",
+      "make",
+      "pkg-config",
+      "python3",
+      "python3-yaml",
+      "rustc",
+      "cargo",
+      "cbindgen",
+      "libnetfilter-queue-dev",
+      "libnfnetlink-dev"
     ],
     "debianRuntimePackages": [
-      "libcap-ng0", "libdbus-1-3", "libgcc-s1", "libjansson4",
-      "libmagic1t64", "libmagic-mgc", "libpcap0.8t64", "libstdc++6", "libyaml-0-2"
+      "libcap-ng0",
+      "libdbus-1-3",
+      "libgcc-s1",
+      "libjansson4",
+      "libmagic1t64",
+      "libmagic-mgc",
+      "libpcap0.8t64",
+      "libstdc++6",
+      "libyaml-0-2",
+      "libnetfilter-queue1",
+      "libnfnetlink0"
     ],
     "debianSnapshot": "20261209T000000Z",
     "rustPackageVersion": "1.85.1+dfsg1-1+deb13u1",
@@ -78,10 +125,20 @@
   },
   "build": {
     "configureOptions": [
-      "--prefix=/usr", "--sysconfdir=/etc", "--localstatedir=/var", "--datadir=/usr/share",
-      "--disable-gccmarch-native", "--enable-gccprotect", "--enable-af-packet",
-      "--disable-af-xdp", "--disable-nfqueue", "--disable-nflog", "--disable-dpdk",
-      "--disable-pfring", "--disable-netmap", "--enable-libmagic",
+      "--prefix=/usr",
+      "--sysconfdir=/etc",
+      "--localstatedir=/var",
+      "--datadir=/usr/share",
+      "--disable-gccmarch-native",
+      "--enable-gccprotect",
+      "--enable-af-packet",
+      "--disable-af-xdp",
+      "--enable-nfqueue",
+      "--disable-nflog",
+      "--disable-dpdk",
+      "--disable-pfring",
+      "--disable-netmap",
+      "--enable-libmagic",
       "--with-libpcre2-includes=/usr/local/openresty/pcre2/include",
       "--with-libpcre2-libraries=/usr/local/openresty/pcre2/lib",
       "--with-zlib-includes=/usr/local/openresty/zlib/include",
@@ -97,8 +154,12 @@
     "cargoLockEnforcement": "CARGO wrapper injects --locked for build, test, check, fetch and metadata; rust/Cargo.lock.in blob is rechecked after build"
   },
   "features": {
-    "passiveOnly": true,
+    "passiveObservationDefault": true,
     "afPacket": true,
+    "afPacketIds": true,
+    "afPacketL2Ips": true,
+    "nfqueue": true,
+    "nfqueueL3Ips": true,
     "pcapFileInput": true,
     "eveJson": true,
     "hyperscanCompatibleVectorscan": true,
@@ -106,14 +167,13 @@
     "zlib": true,
     "libmagic": true,
     "libcapNg": true,
-    "nfqueue": false,
     "nflog": false,
     "afXdp": false,
     "ebpf": false,
     "dpdk": false,
     "pfRing": false,
     "netmap": false,
-    "inlineIps": false,
+    "inlineIps": true,
     "firewallManagement": false,
     "rulesetIncluded": false
   },
@@ -121,11 +181,22 @@
     "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
     "user": "65532:65532",
     "readOnlyRootSupported": true,
-    "writablePaths": ["/var/log/suricata", "/var/lib/suricata", "/run"],
+    "writablePaths": [
+      "/var/log/suricata",
+      "/var/lib/suricata",
+      "/run"
+    ],
     "configuration": "/etc/suricata/suricata.yaml",
     "defaultRules": "none; Atlas owns ruleset lifecycle",
     "eveOutput": "/var/log/suricata/eve.json",
-    "stopSignal": "SIGINT"
+    "stopSignal": "SIGINT",
+    "defaultProfile": "observe",
+    "supportedProfiles": [
+      "af-packet-ids",
+      "af-packet-l2-ips",
+      "nfqueue-l3-ips"
+    ],
+    "firewallPolicyOwner": "Atlas Guardians"
   },
   "integration": {
     "observer": "Surita",

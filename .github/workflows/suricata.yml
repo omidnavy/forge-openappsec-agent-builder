@@ -1,4 +1,4 @@
-name: Build and verify Surita passive observation
+name: Build and verify Surita inspection and IPS
 
 on:
   pull_request:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build-and-runtime-test:
     if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
-    name: Build providers and Suricata 8.0.8 passive runtime
+    name: Build providers and Suricata 8.0.8 inspection/IPS runtime
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:
@@ -40,11 +40,17 @@ jobs:
           import json
           from pathlib import Path
           lock = json.loads(Path("products/suricata/source.lock").read_text())
-          assert lock["features"]["passiveOnly"] is True
-          assert lock["features"]["afPacket"] is True
-          for name in ("nfqueue", "nflog", "afXdp", "ebpf", "dpdk", "pfRing", "netmap", "inlineIps"):
+          assert lock["features"]["passiveObservationDefault"] is True
+          assert lock["runtime"]["defaultProfile"] == "observe"
+          assert lock["features"]["afPacketIds"] is True
+          assert lock["features"]["afPacketL2Ips"] is True
+          assert lock["features"]["nfqueue"] is True
+          assert lock["features"]["nfqueueL3Ips"] is True
+          assert lock["features"]["inlineIps"] is True
+          assert lock["runtime"]["supportedProfiles"] == ["af-packet-ids", "af-packet-l2-ips", "nfqueue-l3-ips"]
+          for name in ("nflog", "afXdp", "ebpf", "dpdk", "pfRing", "netmap", "firewallManagement", "rulesetIncluded"):
               assert lock["features"][name] is False, name
-          print("PASS: source lock feature boundary")
+          print("PASS: source lock capability boundary")
           PY
           grep -Fx '  - /var/log/suricata/eve.json' products/suricata/runtime/crowdsec-acquisition.yaml.example
           grep -Fx '  type: suricata-evelogs' products/suricata/runtime/crowdsec-acquisition.yaml.example
@@ -89,14 +95,14 @@ jobs:
             --file products/suricata/Containerfile products/suricata
           docker image inspect localhost/forge/suricata:8.0.8-generic \
             --format '{{.Config.User}} {{ index .Config.Labels "io.system-atlas-factory.atlas-name" }} {{ index .Config.Labels "io.system-atlas-factory.inline-ips" }}' \
-            | grep -F '65532:65532 Surita false'
+            | grep -F '65532:65532 Surita true'
           docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
             | tee "$RUNNER_TEMP/suricata-build-info.log" \
             | grep -E 'AF_PACKET support: +yes'
           docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
             | grep -E 'AF_XDP support: +no'
           docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
-            | grep -E 'NFQueue support: +no'
+            | grep -E 'NFQueue support: +yes'
           docker run --rm --entrypoint /usr/bin/suricata localhost/forge/suricata:8.0.8-generic --build-info \
             | grep -E 'Hyperscan support: +yes'
 
@@ -129,7 +135,9 @@ jobs:
             echo "- Upstream \`make check\`, configuration validation and HTTP PCAP replay passed."
             echo "- EVE JSON contained the expected Suricata alert (SID 9000001) and HTTP event."
             echo "- Actual image test passed as UID/GID 65532 with a read-only root, all capabilities dropped, and no-new-privileges."
-            echo "- AF_PACKET is compiled; NFQUEUE, NFLOG, AF_XDP, DPDK, PF_RING and Netmap are disabled."
+            echo "- AF_PACKET IDS/L2 IPS and NFQUEUE L3 IPS support are compiled and linked."
+            echo "- NFLOG, AF_XDP, eBPF/XDP, DPDK, PF_RING and Netmap remain disabled."
+            echo "- Host firewall policy/queue steering remains Atlas-owned; no ruleset is bundled."
             echo "- Ricata's CrowdSec Suricata collection is an optional Hub selection; Mission Control remains optional."
-            echo "- Generic linux/amd64 only; a physical mirror-port capture, throughput and production ruleset efficacy are not claimed."
+            echo "- Generic linux/amd64 only; physical-NIC capture, end-to-end NFQUEUE and paired-NIC IPS forwarding, throughput and production ruleset efficacy are not claimed."
           } >> "$GITHUB_STEP_SUMMARY"

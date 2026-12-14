@@ -29,7 +29,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends \
       autoconf automake build-essential ca-certificates file git jq \
       libcap-ng-dev libjansson-dev libmagic-dev libmagic-mgc libpcap-dev libtool \
-      libyaml-dev cbindgen make pkg-config python3 python3-yaml rustc cargo; \
+      libnetfilter-queue-dev libnfnetlink-dev libyaml-dev cbindgen make pkg-config python3 python3-yaml rustc cargo; \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=pcre2 /opt/forge/artifacts/development/ /
@@ -67,6 +67,9 @@ RUN set -eux; \
     test "$(git rev-parse HEAD:LICENSE)" = d159169d1050894d3ea3b98e1c965c4058208fe1; \
     test "$(git rev-parse HEAD:suricata.yaml.in)" = 53485cc45d8a3c40e48662272079893c72343e6d; \
     ./autogen.sh > /tmp/suricata-autogen.log 2>&1 || { tail -n 160 /tmp/suricata-autogen.log >&2; exit 1; }; \
+    pkg-config --exists libnetfilter_queue; \
+    pkg-config --modversion libnetfilter_queue; \
+    pkg-config --cflags --libs libnetfilter_queue; \
     pcre_prefix=/usr/local/openresty/pcre2; zlib_prefix=/usr/local/openresty/zlib; vectorscan_prefix=/usr/local/forge/vectorscan; \
     export PKG_CONFIG_PATH="${pcre_prefix}/lib/pkgconfig:${zlib_prefix}/lib/pkgconfig:${vectorscan_prefix}/lib/pkgconfig"; \
     export LD_LIBRARY_PATH="${pcre_prefix}/lib:${zlib_prefix}/lib:${vectorscan_prefix}/lib"; \
@@ -76,7 +79,7 @@ RUN set -eux; \
     ./configure \
       --prefix=/usr --sysconfdir=/etc --localstatedir=/var --datadir=/usr/share \
       --disable-gccmarch-native --enable-gccprotect --enable-af-packet \
-      --disable-af-xdp --disable-nfqueue --disable-nflog --disable-dpdk \
+      --disable-af-xdp --enable-nfqueue --disable-nflog --disable-dpdk \
       --disable-pfring --disable-netmap --enable-libmagic \
       --with-libpcre2-includes="${pcre_prefix}/include" \
       --with-libpcre2-libraries="${pcre_prefix}/lib" \
@@ -87,7 +90,7 @@ RUN set -eux; \
       > /tmp/suricata-configure.log 2>&1 || { tail -n 220 /tmp/suricata-configure.log >&2; exit 1; }; \
     grep -E 'AF_PACKET support: +yes' /tmp/suricata-configure.log; \
     grep -E 'AF_XDP support: +no' /tmp/suricata-configure.log; \
-    grep -E 'NFQueue support: +no' /tmp/suricata-configure.log; \
+    grep -E 'NFQueue support: +yes' /tmp/suricata-configure.log; \
     grep -E 'NFLOG support: +no' /tmp/suricata-configure.log; \
     grep -E 'Hyperscan support: +yes' /tmp/suricata-configure.log; \
     (cd rust && cargo fetch --locked) > /tmp/suricata-cargo-fetch.log 2>&1 || { tail -n 160 /tmp/suricata-cargo-fetch.log >&2; exit 1; }; \
@@ -105,7 +108,7 @@ RUN set -eux; \
     /usr/bin/suricata --build-info > /tmp/suricata-build-info.txt; \
     grep -E 'AF_PACKET support: +yes' /tmp/suricata-build-info.txt; \
     grep -E 'AF_XDP support: +no' /tmp/suricata-build-info.txt; \
-    grep -E 'NFQueue support: +no' /tmp/suricata-build-info.txt; \
+    grep -E 'NFQueue support: +yes' /tmp/suricata-build-info.txt; \
     grep -E 'NFLOG support: +no' /tmp/suricata-build-info.txt; \
     grep -E 'Hyperscan support: +yes' /tmp/suricata-build-info.txt; \
     /usr/bin/suricata -T -c /etc/suricata/suricata.yaml > /tmp/suricata-config-test.log 2>&1 || { tail -n 180 /tmp/suricata-config-test.log >&2; exit 1; }; \
@@ -136,7 +139,7 @@ RUN set -eux; \
     printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
     printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
     apt-get -o Acquire::Check-Valid-Until=false update; \
-    apt-get install -y --no-install-recommends libcap-ng0 libdbus-1-3 libgcc-s1 libjansson4 libmagic1t64 libmagic-mgc libpcap0.8t64 libstdc++6 libyaml-0-2; \
+    apt-get install -y --no-install-recommends libcap-ng0 libdbus-1-3 libgcc-s1 libjansson4 libmagic1t64 libmagic-mgc libnetfilter-queue1 libnfnetlink0 libpcap0.8t64 libstdc++6 libyaml-0-2; \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=pcre2 /opt/forge/artifacts/runtime/ /
@@ -159,8 +162,10 @@ RUN set -eux; \
     /usr/bin/suricata -V | grep -F '8.0.8'; \
     /usr/bin/suricata --build-info | grep -E 'AF_PACKET support: +yes'; \
     /usr/bin/suricata --build-info | grep -E 'AF_XDP support: +no'; \
-    /usr/bin/suricata --build-info | grep -E 'NFQueue support: +no'; \
-    ldd -r /usr/bin/suricata; \
+    /usr/bin/suricata --build-info | grep -E 'NFQueue support: +yes'; \
+    ldd -r /usr/bin/suricata > /tmp/suricata-ldd.log; \
+    grep -E 'libnetfilter_queue\.so' /tmp/suricata-ldd.log; \
+    grep -E 'libnfnetlink\.so' /tmp/suricata-ldd.log; \
     test -s /opt/forge/licenses/pcre2/LICENCE.md; \
     test -s /opt/forge/licenses/zlib/LICENSE; \
     test -s /opt/forge/licenses/vectorscan/LICENSE; \
@@ -171,14 +176,14 @@ RUN set -eux; \
 
 ARG SURICATA_VERSION=8.0.8
 ARG CPU_TARGET=generic
-LABEL org.opencontainers.image.title="System Atlas Factory Forge - Suricata passive observer" \
-      org.opencontainers.image.description="Passive-only Suricata 8.0.8 with AF_PACKET, EVE JSON and Vectorscan" \
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - Suricata inspection and IPS" \
+      org.opencontainers.image.description="Suricata 8.0.8 with AF_PACKET IDS/L2 IPS, NFQUEUE L3 IPS, EVE JSON and Vectorscan" \
       org.opencontainers.image.version="${SURICATA_VERSION}" \
       io.system-atlas-factory.product="suricata" \
       io.system-atlas-factory.atlas-name="Surita" \
-      io.system-atlas-factory.capability="Passive Observation Station" \
+      io.system-atlas-factory.capability="Network Inspection and Inline IPS" \
       io.system-atlas-factory.cpu-target="${CPU_TARGET}" \
-      io.system-atlas-factory.inline-ips="false"
+      io.system-atlas-factory.inline-ips="true"
 
 USER 65532:65532
 WORKDIR /var/lib/suricata

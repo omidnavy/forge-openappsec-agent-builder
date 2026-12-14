@@ -1,6 +1,12 @@
 name: Build and verify etcd distributed key-value store
 
 on:
+  push:
+    branches:
+      - "feat/etcd-3.7.4"
+    paths:
+      - "products/etcd/**"
+      - ".github/workflows/etcd.yml"
   pull_request:
     paths:
       - "products/etcd/**"

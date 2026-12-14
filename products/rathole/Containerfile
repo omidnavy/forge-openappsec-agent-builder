@@ -28,7 +28,11 @@ RUN set -eux; \
       build-essential ca-certificates cargo git jq pkg-config python3 rustc; \
     rm -rf /var/lib/apt/lists/*; \
     test "$(rustc --version | awk '{print $2}')" = "${RUST_VERSION}"; \
-    test "$(cargo --version | awk '{print $2}')" = "${RUST_VERSION}"
+    test "$(cargo --version | awk '{print $2}')" = "${RUST_VERSION}"; \
+    rust_package_version="$(jq -er '.toolchain.rustcPackage' /usr/share/forge/source.lock)"; \
+    cargo_package_version="$(jq -er '.toolchain.cargoPackage' /usr/share/forge/source.lock)"; \
+    test "$(dpkg-query -W -f='${Version}' rustc)" = "${rust_package_version}"; \
+    test "$(dpkg-query -W -f='${Version}' cargo)" = "${cargo_package_version}"
 
 WORKDIR /usr/src
 COPY source.lock /usr/share/forge/source.lock

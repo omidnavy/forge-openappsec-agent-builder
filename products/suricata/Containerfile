@@ -35,6 +35,7 @@ RUN set -eux; \
 COPY --from=pcre2 /opt/forge/artifacts/development/ /
 COPY --from=zlib /opt/forge/artifacts/development/ /
 COPY --from=vectorscan /opt/forge/artifacts/development/ /
+COPY --from=zlib /opt/forge/artifacts/runtime/ /
 COPY source.lock /usr/share/forge/source.lock
 COPY tests/suricata_smoke.py /tmp/forge-tests/suricata_smoke.py
 

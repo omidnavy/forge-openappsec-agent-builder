@@ -1,0 +1,121 @@
+# syntax=docker/dockerfile:1.7
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG ETCD_VERSION=3.7.4
+ARG ETCD_TAG=v3.7.4
+ARG ETCD_REVISION=2e8a5c99e4982c8d4c521be15364ea4c5c68a489
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG GO_VERSION=1.26.11
+ARG GO_ARCHIVE_SHA256=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec
+
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG ETCD_VERSION
+ARG ETCD_TAG
+ARG ETCD_REVISION
+ARG DEBIAN_SNAPSHOT
+ARG GO_VERSION
+ARG GO_ARCHIVE_SHA256
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV GOTOOLCHAIN=local
+ENV GOPROXY=https://proxy.golang.org,direct
+ENV GOSUMDB=sum.golang.org
+ENV PATH=/usr/local/go/bin:${PATH}
+ENV GOFLAGS=-mod=readonly
+
+COPY source.lock /usr/share/forge/source.lock
+COPY runtime/etcd.yaml.example /tmp/forge-runtime/etcd.yaml.example
+COPY tests/etcd_smoke.py /tmp/forge-tests/etcd_smoke.py
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends bash ca-certificates curl file git jq make openssl python3 python3-yaml xz-utils binutils; \
+    rm -rf /var/lib/apt/lists/*; \
+    curl -fsSLo /tmp/go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"; \
+    echo "${GO_ARCHIVE_SHA256}  /tmp/go.tar.gz" | sha256sum -c -; \
+    tar -C /usr/local -xzf /tmp/go.tar.gz; \
+    rm -f /tmp/go.tar.gz; \
+    test "$(go version)" = "go version go${GO_VERSION} linux/amd64"; \
+    test "$(jq -er '.toolchain.goVersion' /usr/share/forge/source.lock)" = "${GO_VERSION}"; \
+    test "$(jq -er '.toolchain.goArchiveSha256' /usr/share/forge/source.lock)" = "${GO_ARCHIVE_SHA256}"; \
+    python3 -m py_compile /tmp/forge-tests/etcd_smoke.py; \
+    python3 -c 'import pathlib,yaml; d=yaml.safe_load(pathlib.Path("/tmp/forge-runtime/etcd.yaml.example").read_text()); assert d["enable-grpc-gateway"] is True; assert d["client-transport-security"]["client-cert-auth"] is True; assert d["peer-transport-security"]["client-cert-auth"] is True; print("etcd deployment YAML and mutual-TLS settings are valid.")'
+
+WORKDIR /usr/src/etcd
+
+RUN set -eux; \
+    repository="$(jq -er '.source.repository' /usr/share/forge/source.lock)"; \
+    tag="$(jq -er '.source.tag' /usr/share/forge/source.lock)"; \
+    revision="$(jq -er '.source.revision' /usr/share/forge/source.lock)"; \
+    tag_object="$(jq -er '.source.tagObject' /usr/share/forge/source.lock)"; \
+    git clone --depth 1 --branch "${tag}" "${repository}" .; \
+    test "$(git rev-parse HEAD)" = "${revision}"; \
+    test "$(git rev-parse "refs/tags/${tag}")" = "${tag_object}"; \
+    test "${revision}" = "${ETCD_REVISION}"; \
+    test "${tag}" = "${ETCD_TAG}"; \
+    test "$(git status --porcelain)" = ""; \
+    python3 -c 'import json,subprocess; l=json.load(open("/usr/share/forge/source.lock")); b=[p for p,s in l["source"]["goWorkspaceFiles"].items() if subprocess.check_output(["git","rev-parse","HEAD:"+p],text=True).strip()!=s]; license_blob=subprocess.check_output(["git","rev-parse","HEAD:LICENSE"],text=True).strip(); assert not b,b; assert license_blob==l["source"]["licenseBlobSha"],license_blob; print("Verified",len(l["source"]["goWorkspaceFiles"]),"Go workspace blobs and upstream LICENSE.")'; \
+    test "$(go env GOTOOLCHAIN)" = "local"; \
+    timeout --signal=INT --kill-after=30s 25m env CGO_ENABLED=0 RACE=false PASSES=unit TIMEOUT=3m ./scripts/test.sh; \
+    GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GO_BUILD_FLAGS="-v -mod=readonly" ./scripts/build.sh; \
+    install -d -m 0755 /opt/forge/rootfs/usr/local/bin; \
+    for binary in etcd etcdctl etcdutl; do \
+      test -x "bin/${binary}"; \
+      install -m 0755 "bin/${binary}" "/opt/forge/rootfs/usr/local/bin/${binary}"; \
+      file "bin/${binary}"; \
+      if readelf -l "bin/${binary}" | grep -q INTERP; then echo "${binary} unexpectedly has an ELF interpreter" >&2; exit 1; fi; \
+      if readelf -d "bin/${binary}" 2>/dev/null | grep -q NEEDED; then echo "${binary} unexpectedly has dynamic dependencies" >&2; exit 1; fi; \
+    done; \
+    bin/etcd --version | tee /tmp/etcd-version.txt; \
+    grep -F "etcd Version: ${ETCD_VERSION}" /tmp/etcd-version.txt; \
+    bin/etcdctl version | tee /tmp/etcdctl-version.txt; \
+    grep -F "etcdctl version: ${ETCD_VERSION}" /tmp/etcdctl-version.txt; \
+    bin/etcdutl version | tee /tmp/etcdutl-version.txt; \
+    grep -F "etcdutl version: ${ETCD_VERSION}" /tmp/etcdutl-version.txt; \
+    python3 /tmp/forge-tests/etcd_smoke.py --binary-dir bin; \
+    rootfs=/opt/forge/rootfs; \
+    install -d -m 0755 "$rootfs/etc/etcd" "$rootfs/etc/ssl/certs" "$rootfs/usr/share/doc/etcd" "$rootfs/usr/share/forge" "$rootfs/usr/share/licenses/etcd" "$rootfs/var/lib/etcd"; \
+    install -m 0644 /etc/ssl/certs/ca-certificates.crt "$rootfs/etc/ssl/certs/ca-certificates.crt"; \
+    install -m 0644 LICENSE "$rootfs/usr/share/licenses/etcd/LICENSE"; \
+    install -m 0644 /usr/share/forge/source.lock "$rootfs/usr/share/forge/source.lock"; \
+    install -m 0644 /tmp/forge-runtime/etcd.yaml.example "$rootfs/usr/share/doc/etcd/etcd.yaml.example"; \
+    printf 'etcd:x:65532:65532:etcd runtime:/var/lib/etcd:/sbin/nologin\n' > "$rootfs/etc/passwd"; \
+    printf 'etcd:x:65532:\n' > "$rootfs/etc/group"; \
+    chown 65532:65532 "$rootfs/var/lib/etcd"; \
+    chmod 0750 "$rootfs/var/lib/etcd"; \
+    chmod 0644 "$rootfs/etc/passwd" "$rootfs/etc/group"; \
+    python3 -c 'import json,pathlib,subprocess; l=json.load(open("/usr/share/forge/source.lock")); m={"schemaVersion":1,"product":"etcd","version":l["version"],"source":l["source"],"target":l["target"],"toolchain":{**l["toolchain"],"reportedGoVersion":subprocess.check_output(["go","version"],text=True).strip()},"build":l["build"],"runtime":l["runtime"],"binaries":["/usr/local/bin/etcd","/usr/local/bin/etcdctl","/usr/local/bin/etcdutl"]}; pathlib.Path("/opt/forge/rootfs/usr/share/forge/metadata.json").write_text(json.dumps(m,indent=2)+"\n")'; \
+    mkdir -p /opt/forge/artifacts/runtime; \
+    cp -a "$rootfs/." /opt/forge/artifacts/runtime/
+
+FROM scratch AS artifact
+ARG ETCD_VERSION=3.7.4
+LABEL org.opencontainers.image.title="Forge etcd build artifact" \
+      org.opencontainers.image.description="etcd v3.7.4 binaries and runtime filesystem" \
+      org.opencontainers.image.version="${ETCD_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory" \
+      io.system-atlas-factory.product="etcd"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/rootfs/usr/share/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/rootfs/usr/share/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/rootfs/usr/share/licenses/ /opt/forge/licenses/
+
+FROM scratch AS runtime
+ARG ETCD_VERSION=3.7.4
+LABEL org.opencontainers.image.title="etcd distributed key-value store" \
+      org.opencontainers.image.description="Source-built etcd server, etcdctl and etcdutl" \
+      org.opencontainers.image.version="${ETCD_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory" \
+      org.opencontainers.image.base.name="scratch" \
+      io.system-atlas-factory.product="etcd"
+COPY --from=builder /opt/forge/rootfs/ /
+USER 65532:65532
+WORKDIR /var/lib/etcd
+EXPOSE 2379/tcp 2380/tcp
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/etcd"]
+CMD ["--config-file=/etc/etcd/etcd.yaml"]

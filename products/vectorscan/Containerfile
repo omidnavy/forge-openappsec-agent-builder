@@ -35,7 +35,8 @@ RUN set -eux; \
     test "$(git rev-parse HEAD:simde)" = 416091ebdb9e901b29d026633e73167d6353a0b0; \
     git submodule update --init --depth 1; \
     test "$(git -C simde rev-parse HEAD)" = 416091ebdb9e901b29d026633e73167d6353a0b0; \
-    test -s simde/simde/x86/sse4.2.h; \
+    test "$(git -C simde rev-parse HEAD:simde/x86/sse4.2.h)" = ae9e7569e6232f8e47bb795c52a60b434027a752; \
+    test "$(git -C simde rev-parse HEAD:COPYING)" = c7f6b6d752a96f0a337351de7841cc5fe1ff780d; \
     cmake -S . -B build \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_INSTALL_PREFIX=/usr/local/forge/vectorscan \

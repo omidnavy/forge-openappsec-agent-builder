@@ -40,14 +40,16 @@
         "version": "5.4.14",
         "image": "localhost/forge/vectorscan:5.4.14-generic",
         "api": "Hyperscan-compatible libhs",
-        "sourceCommit": "57b313cfe740395ccfeb902951d3805592be115f"
+        "sourceCommit": "57b313cfe740395ccfeb902951d3805592be115f",
+        "licenseNotices": ["/opt/forge/licenses/vectorscan/LICENSE", "/opt/forge/licenses/simde/COPYING", "/opt/forge/licenses/boost/copyright"]
       },
       {
         "product": "pcre2-shared",
         "version": "10.49",
         "image": "localhost/forge/pcre2-shared:10.49-generic",
         "sourceSha256": "53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384",
-        "features": ["8-bit", "Unicode", "JIT", "shared"]
+        "features": ["8-bit", "Unicode", "JIT", "shared"],
+        "licenseNotices": ["/opt/forge/licenses/pcre2/LICENCE.md"]
       },
       {
         "product": "zlib-shared",
@@ -55,7 +57,8 @@
         "image": "localhost/forge/zlib-shared:1.4-generic",
         "sourceCommit": "99623ef7097352da7993ba614161fd6a311e046e",
         "sourceSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
-        "features": ["shared", "SONAME libz.so.1"]
+        "features": ["shared", "SONAME libz.so.1"],
+        "licenseNotices": ["/opt/forge/licenses/zlib/LICENSE"]
       }
     ],
     "debianBuildPackages": [

@@ -44,7 +44,7 @@ Suricata consumes the existing Forge PCRE2 10.49 shared provider (8-bit, Unicode
 
 The following dependencies remain pinned Debian packages: libpcap, libyaml, Jansson, libmagic plus its magic database, libcap-ng, cbindgen 0.27.0, and the Rust/C build toolchain. This Suricata tag does not bundle generated Rust C headers, so cbindgen is required to generate them. The Rust lock template is source-pinned and Cargo's `--locked` mode is enforced during fetch/build/test.
 
-A separate libhtp product is not built: the Suricata 8.0.8 source tree includes its Rust HTTP implementation.
+A separate libhtp product is not built: the Suricata 8.0.8 source tree includes its Rust HTTP implementation. The runtime image preserves the BSD, MIT and Boost license notices from all source-built providers alongside Suricata's GPL notice.
 
 ## Runtime contract
 

@@ -36,6 +36,9 @@ COPY --from=pcre2 /opt/forge/artifacts/development/ /
 COPY --from=zlib /opt/forge/artifacts/development/ /
 COPY --from=vectorscan /opt/forge/artifacts/development/ /
 COPY --from=zlib /opt/forge/artifacts/runtime/ /
+COPY --from=pcre2 /opt/forge/licenses/ /opt/forge/licenses/
+COPY --from=zlib /opt/forge/licenses/ /opt/forge/licenses/
+COPY --from=vectorscan /opt/forge/licenses/ /opt/forge/licenses/
 COPY source.lock /usr/share/forge/source.lock
 COPY tests/suricata_smoke.py /tmp/forge-tests/suricata_smoke.py
 
@@ -154,6 +157,12 @@ RUN set -eux; \
     /usr/bin/suricata --build-info | grep -E 'AF_XDP support: +no'; \
     /usr/bin/suricata --build-info | grep -E 'NFQueue support: +no'; \
     ldd -r /usr/bin/suricata; \
+    test -s /opt/forge/licenses/pcre2/LICENCE.md; \
+    test -s /opt/forge/licenses/zlib/LICENSE; \
+    test -s /opt/forge/licenses/vectorscan/LICENSE; \
+    test -s /opt/forge/licenses/simde/COPYING; \
+    test -s /opt/forge/licenses/boost/copyright; \
+    test -s /opt/forge/licenses/suricata/LICENSE; \
     chown -R 65532:65532 /var/lib/suricata /var/log/suricata /var/run/suricata
 
 ARG SURICATA_VERSION=8.0.8

@@ -26,11 +26,24 @@ jobs:
       - name: Check out the mirrored Forge product
         uses: actions/checkout@v4
 
-      - name: Validate Python test harness
+      - name: Validate source lock, TOML examples, and Python test harness
         shell: bash
         run: |
           set -Eeuo pipefail
+          jq -e '.product == "rathole" and .source.revision == "a292f7ed5402f840415fc6a53827da2f34337856"' products/rathole/source.lock >/dev/null
           python3 -m py_compile products/rathole/tests/tunnel_smoke.py
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import tomllib
+
+          lock = json.loads(pathlib.Path("products/rathole/source.lock").read_text())
+          assert lock["toolchain"]["rustcPackage"] == lock["toolchain"]["cargoPackage"]
+          for name in ("server.example.toml", "client.example.toml"):
+              path = pathlib.Path("products/rathole/runtime") / name
+              tomllib.loads(path.read_text())
+          print("Rathole source lock, server/client TOML examples, and test harness are valid.")
+          PY
 
       - name: Set up BuildKit
         uses: docker/setup-buildx-action@v3

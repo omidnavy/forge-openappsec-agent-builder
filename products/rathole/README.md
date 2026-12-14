@@ -26,10 +26,12 @@ The upstream `Cargo.lock` blob is pinned as `95fb8ac46d121aeb16cb87d25badd657500
 - Disabled native TLS features: `native-tls` and `websocket-native-tls`; this reference does not introduce OpenSSL as a Rathole build dependency.
 - Rust CPU baseline: `-C target-cpu=x86-64`, with RELRO and immediate binding linker flags.
 
+The pinned upstream repository contains checked-in TLS test fixtures that expired in July 2026. Before running the complete upstream test suite, the disposable builder regenerates the CA/server/PKCS#12 fixtures using the upstream helper, verifies their validity and chain, and restores the original tracked files before the release build. This prevents Rathole's retry loop from waiting indefinitely on an expired test certificate. The OpenSSL command-line utility is a build-time test-fixture tool only; the Rustls-enabled Rathole binary is not linked against OpenSSL. The test command is bounded by a 10-minute timeout.
+
 The test and build commands follow the upstream Rustls feature combination used by the upstream CI:
 
 ```sh
-cargo test --locked --no-default-features \
+timeout --signal=INT --kill-after=15s 10m cargo test --locked --no-default-features \
   --features server,client,rustls,noise,websocket-rustls,hot-reload
 
 cargo build --release --locked --no-default-features \

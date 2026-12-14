@@ -47,6 +47,9 @@ def create_tls(work: pathlib.Path) -> None:
     openssl(
         work, "req", "-x509", "-new", "-key", str(work / "ca.key"),
         "-sha256", "-days", "2", "-subj", "/CN=Forge-etcd-test-CA",
+        "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+        "-addext", "subjectKeyIdentifier=hash",
         "-out", str(work / "ca.crt"),
     )
     server_ext = work / "server.ext"
@@ -342,7 +345,7 @@ def main() -> int:
 
     work = pathlib.Path(tempfile.mkdtemp(prefix="etcd-smoke-"))
     data = work / "data"
-    data.mkdir(mode=0o750)
+    data.mkdir(mode=0o700)
     client_port = free_port()
     peer_port = free_port()
     while peer_port == client_port:

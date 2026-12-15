@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, listCpuProfiles } from './cpu-profiles.js';
+import { createBuildPlan } from './build-planner.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -19,21 +20,20 @@ Usage:
   forge doctor
   forge catalogue [--json]
   forge profiles [--json]
+  forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
   doctor      Inspect the local Forge development environment
   catalogue   Inspect product manifests and legacy product directories
   profiles    List centrally defined CPU optimization profiles
+  plan        Produce a non-executable, compatibility-checked build plan
 
-The product catalogue, dependency resolver, Containerfile generator,
-build engine, artifact exporter, and API are being implemented in stages.
+Build execution and artifact export are not implemented.
 `;
 
 function commandVersion(command) {
   const result = spawnSync(command[0], command.slice(1), {
-    encoding: 'utf8',
-    timeout: 3000,
-    windowsHide: true,
+    encoding: 'utf8', timeout: 3000, windowsHide: true,
   });
   if (result.error || result.status !== 0) return null;
   return (result.stdout || result.stderr).trim().split('\n')[0] || 'available';
@@ -42,36 +42,20 @@ function commandVersion(command) {
 async function doctor() {
   const checks = [];
   const nodeMajor = Number(process.versions.node.split('.')[0]);
-  checks.push({
-    name: 'Node.js >= 22',
-    status: nodeMajor >= 22 ? 'ok' : 'fail',
-    detail: process.version,
-  });
-
+  checks.push({ name: 'Node.js >= 22', status: nodeMajor >= 22 ? 'ok' : 'fail', detail: process.version });
   try {
     await access(resolve(REPOSITORY_ROOT, 'products', 'README.md'), constants.R_OK);
     checks.push({ name: 'Forge reference catalogue', status: 'ok', detail: 'products/README.md found' });
   } catch {
     checks.push({ name: 'Forge reference catalogue', status: 'fail', detail: 'Run Forge from its source checkout' });
   }
-
-  const builders = [
-    ['podman', ['--version']],
-    ['buildah', ['--version']],
-    ['docker', ['buildx', 'version']],
-    ['buildctl', ['--version']],
-  ];
+  const builders = [['podman', ['--version']], ['buildah', ['--version']], ['docker', ['buildx', 'version']], ['buildctl', ['--version']]];
   let availableBuilders = 0;
   for (const [binary, args] of builders) {
     const detail = commandVersion([binary, ...args]);
     if (detail) availableBuilders += 1;
-    checks.push({
-      name: `${binary}${args.length ? ` ${args.join(' ')}` : ''}`,
-      status: detail ? 'available' : 'not found',
-      detail: detail || 'optional at this foundation stage',
-    });
+    checks.push({ name: `${binary} ${args.join(' ')}`.trim(), status: detail ? 'available' : 'not found', detail: detail || 'optional at this foundation stage' });
   }
-
   for (const check of checks) {
     const marker = check.status === 'ok' ? 'PASS' : check.status === 'fail' ? 'FAIL' : 'INFO';
     process.stdout.write(`${marker.padEnd(5)} ${check.name}: ${check.detail}\n`);
@@ -92,9 +76,7 @@ async function profilesCommand(argv) {
     return 0;
   }
   process.stdout.write(`Forge CPU profiles (${profiles.length})\n`);
-  for (const profile of profiles) {
-    process.stdout.write(`${profile.id.padEnd(12)} ${profile.label}\n`);
-  }
+  for (const profile of profiles) process.stdout.write(`${profile.id.padEnd(12)} ${profile.label}\n`);
   process.stdout.write('Compiler target probe APIs are available for GCC, Clang and Rust; builders must run them before use. No native-host target is permitted.\n');
   return 0;
 }
@@ -122,6 +104,46 @@ async function catalogueCommand(argv) {
   return catalogue.invalidCount ? 1 : 0;
 }
 
+function parseOptions(argv) {
+  const options = {};
+  const flags = new Set(['--include-optional']);
+  for (let index = 0; index < argv.length; index += 1) {
+    const key = argv[index];
+    if (flags.has(key)) { options[key] = true; continue; }
+    if (!key.startsWith('--') || index + 1 >= argv.length || argv[index + 1].startsWith('--')) {
+      throw new Error(`Invalid or missing value for option: ${key}`);
+    }
+    if (Object.hasOwn(options, key)) throw new Error(`Duplicate option: ${key}`);
+    options[key] = argv[++index];
+  }
+  return options;
+}
+
+async function planCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--product', '--version', '--platform', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--include-optional']);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error(`Unknown plan option: ${key}`);
+  for (const required of ['--product', '--platform', '--toolchain', '--compiler-version', '--compiler-report']) {
+    if (!options[required]) throw new Error(`Missing required option: ${required}`);
+  }
+  const reportPath = resolve(options['--compiler-report']);
+  const compilerReport = JSON.parse(await readFile(reportPath, 'utf8'));
+  const catalogue = await loadProductCatalogue();
+  const plan = createBuildPlan({
+    catalogue,
+    product: options['--product'],
+    version: options['--version'],
+    platform: options['--platform'],
+    cpuProfile: options['--cpu-profile'],
+    toolchain: options['--toolchain'],
+    compilerVersion: options['--compiler-version'],
+    compilerReport,
+    includeOptional: options['--include-optional'] === true,
+  });
+  process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
+  return plan.status === 'ready' ? 0 : 3;
+}
+
 export async function runCli(argv = process.argv.slice(2)) {
   if (argv.length === 0 || argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(HELP);
@@ -134,16 +156,20 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (argv.length === 1 && argv[0] === 'doctor') return doctor();
   if (argv[0] === 'catalogue') return catalogueCommand(argv.slice(1));
   if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));
-
+  if (argv[0] === 'plan') {
+    try { return await planCommand(argv.slice(1)); }
+    catch (error) {
+      process.stderr.write(`Forge plan error: ${error.message}\n`);
+      return 1;
+    }
+  }
   process.stderr.write(`Unknown command or arguments: ${argv.join(' ')}\n\n`);
   process.stderr.write(HELP);
   return 2;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runCli().then((code) => {
-    process.exitCode = code;
-  }).catch((error) => {
+  runCli().then((code) => { process.exitCode = code; }).catch((error) => {
     process.stderr.write(`Forge error: ${error.message}\n`);
     process.exitCode = 1;
   });

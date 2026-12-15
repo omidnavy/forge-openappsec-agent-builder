@@ -13,6 +13,6 @@
   "scripts": {
     "start": "node src/cli.js",
     "test": "node --test",
-    "check": "node --check src/cli.js && node --check src/catalogue.js && node --check src/cpu-profiles.js && node --check src/compiler-capabilities.js && node --check src/dependency-resolver.js && node --test"
+    "check": "node --check src/cli.js && node --check src/catalogue.js && node --check src/cpu-profiles.js && node --check src/compiler-capabilities.js && node --check src/dependency-resolver.js && node --check src/build-planner.js && node --test"
   }
 }

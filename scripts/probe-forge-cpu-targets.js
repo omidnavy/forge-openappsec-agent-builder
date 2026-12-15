@@ -21,6 +21,8 @@ for (const profile of listCpuProfiles()) {
       vendor: profile.vendor || null,
       toolchain,
       compiler_version: compiler.version,
+      target: probe.target,
+      args: probe.args,
       supported: probe.supported,
       checks: probe.checks,
     });
@@ -37,7 +39,7 @@ const summary = Object.fromEntries(Object.keys(compilers).map((toolchain) => {
   }];
 }));
 const report = {
-  source_snapshot: '2796d84836f218a3ae80312058109ef88f6ebd06',
+  source_snapshot: process.env.GITHUB_SHA || 'local',
   generated_at: new Date().toISOString(),
   profile_count: listCpuProfiles().length,
   summary,

@@ -130,3 +130,197 @@ export function inspectOciArchiveBytes(archive) {
   }
   return { format: 'oci-image-layout', layout_version: '1.0.0', manifest_count: seen.size, file_count: files.size, archive_size: archive.length, archive_sha256: createHash('sha256').update(archive).digest('hex') };
 }
+
+
+// File-backed verifier: TAR payloads are indexed by offset and hashed in bounded
+// chunks; only small OCI JSON documents are materialized in memory.
+import { open as openFile } from 'node:fs/promises';
+
+const STREAM_BLOCK = 512;
+const STREAM_JSON_LIMIT = 16 * 1024 * 1024;
+const STREAM_CHUNK = 1024 * 1024;
+
+async function readAt(handle, position, length, fileSize) {
+  if (!Number.isSafeInteger(position) || !Number.isSafeInteger(length) || position < 0 || length < 0 || position + length > fileSize) fail('truncated tar entry');
+  const buffer = Buffer.alloc(length);
+  let done = 0;
+  while (done < length) {
+    const { bytesRead } = await handle.read(buffer, done, length - done, position + done);
+    if (!bytesRead) fail('unexpected end of OCI archive');
+    done += bytesRead;
+  }
+  return buffer;
+}
+
+async function hashRange(handle, position, length, fileSize) {
+  if (!Number.isSafeInteger(position) || !Number.isSafeInteger(length) || position < 0 || length < 0 || position + length > fileSize) fail('blob range exceeds archive');
+  const hash = createHash('sha256');
+  let offset = 0;
+  while (offset < length) {
+    const size = Math.min(STREAM_CHUNK, length - offset);
+    const chunk = await readAt(handle, position + offset, size, fileSize);
+    hash.update(chunk);
+    offset += size;
+  }
+  return hash.digest('hex');
+}
+
+async function hashWholeFile(handle, fileSize) {
+  return hashRange(handle, 0, fileSize, fileSize);
+}
+
+async function readSmallRange(handle, position, length, fileSize, label) {
+  if (length > STREAM_JSON_LIMIT) fail(label + ' exceeds the JSON size limit');
+  return readAt(handle, position, length, fileSize);
+}
+
+async function indexTarFile(handle, fileSize) {
+  const entries = new Map();
+  let offset = 0, zeroBlocks = 0, pax = {}, globalPax = {}, longName = null;
+  while (offset + STREAM_BLOCK <= fileSize) {
+    const header = await readAt(handle, offset, STREAM_BLOCK, fileSize);
+    offset += STREAM_BLOCK;
+    if (header.equals(ZERO)) {
+      if (++zeroBlocks === 2) break;
+      continue;
+    }
+    if (zeroBlocks) fail('data after tar end marker');
+    const expected = octal(header.subarray(148, 156), 'checksum');
+    let sum = 0;
+    for (let i = 0; i < STREAM_BLOCK; i++) sum += i >= 148 && i < 156 ? 32 : header[i];
+    if (sum !== expected) fail('tar header checksum mismatch');
+    const name = field(header.subarray(0, 100)), prefix = field(header.subarray(345, 500));
+    const headerName = prefix ? prefix + '/' + name : name;
+    const size = octal(header.subarray(124, 136), 'entry size');
+    const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
+    const dataOffset = offset, padded = Math.ceil(size / STREAM_BLOCK) * STREAM_BLOCK;
+    if (!Number.isSafeInteger(padded) || offset + padded > fileSize) fail('truncated tar entry');
+    if (type === 'x' || type === 'g' || type === 'L') {
+      if (size > 1024 * 1024) fail('tar metadata entry exceeds size limit');
+      const data = await readAt(handle, dataOffset, size, fileSize);
+      if (type === 'x') pax = paxRecords(data);
+      else if (type === 'g') globalPax = { ...globalPax, ...paxRecords(data) };
+      else longName = data.toString('utf8').replace(/\\0.*$/s, '').replace(/\\n$/, '');
+      offset += padded;
+      continue;
+    }
+    const meta = { ...globalPax, ...pax };
+    pax = {};
+    const path = safePath(meta.path || longName || headerName);
+    longName = null;
+    if (meta.size !== undefined && (!/^(0|[1-9][0-9]*)$/.test(meta.size) || Number(meta.size) !== size)) fail('PAX size mismatch');
+    if (type === '5') {
+      if (size) fail('directory entry has data');
+      offset += padded;
+      continue;
+    }
+    if (type !== '0' && type !== '7') fail('links and special tar entries are forbidden');
+    if (entries.has(path)) fail('duplicate tar path: ' + path);
+    if (entries.size >= 1000000) fail('tar contains too many entries');
+    entries.set(path, { offset: dataOffset, size });
+    offset += padded;
+  }
+  if (zeroBlocks < 2) fail('tar end marker missing');
+  // Tar padding after the two end blocks must be zero; inspect it without
+  // allocating a buffer proportional to the archive.
+  while (offset < fileSize) {
+    const size = Math.min(STREAM_CHUNK, fileSize - offset);
+    const tail = await readAt(handle, offset, size, fileSize);
+    if (tail.some((byte) => byte !== 0)) fail('non-zero bytes after tar end marker');
+    offset += size;
+  }
+  return entries;
+}
+
+function streamDescriptor(descriptor, label) {
+  return checkDescriptor(descriptor, label);
+}
+
+async function streamBlob(handle, entries, descriptor, label, fileSize) {
+  streamDescriptor(descriptor, label);
+  const path = 'blobs/sha256/' + descriptor.digest.slice(7);
+  const entry = entries.get(path);
+  if (!entry) fail('missing referenced blob: ' + path);
+  if (entry.size !== descriptor.size) fail('size mismatch for ' + path);
+  const digest = await hashRange(handle, entry.offset, entry.size, fileSize);
+  if (digest !== descriptor.digest.slice(7)) fail('digest mismatch for ' + path);
+  return entry;
+}
+
+async function streamJsonBlob(handle, entries, descriptor, label, fileSize) {
+  const entry = await streamBlob(handle, entries, descriptor, label, fileSize);
+  try {
+    return JSON.parse((await readSmallRange(handle, entry.offset, entry.size, fileSize, label)).toString('utf8'));
+  } catch (error) {
+    if (String(error.message).startsWith('Invalid OCI archive:')) throw error;
+    fail(label + ' is not valid JSON');
+  }
+}
+
+async function streamImageManifest(handle, entries, descriptor, seen, fileSize) {
+  if (seen.has(descriptor.digest)) return;
+  seen.add(descriptor.digest);
+  const manifest = await streamJsonBlob(handle, entries, descriptor, 'image manifest', fileSize);
+  if (manifest.schemaVersion !== 2 || (manifest.mediaType && manifest.mediaType !== MANIFEST) || !manifest.config || !Array.isArray(manifest.layers)) fail('invalid OCI image manifest');
+  if (manifest.config.mediaType !== 'application/vnd.oci.image.config.v1+json') fail('invalid OCI config mediaType');
+  const config = await streamJsonBlob(handle, entries, manifest.config, 'image config', fileSize);
+  if (!config || typeof config !== 'object' || Array.isArray(config)) fail('image config must be a JSON object');
+  for (const layer of manifest.layers) {
+    if (!layer || typeof layer.mediaType !== 'string' || !layer.mediaType.startsWith('application/vnd.oci.image.layer.')) fail('invalid OCI layer mediaType');
+    await streamBlob(handle, entries, layer, 'image layer', fileSize);
+  }
+  if (manifest.subject) await streamBlob(handle, entries, manifest.subject, 'image subject', fileSize);
+}
+
+async function streamNestedIndex(handle, entries, descriptor, seen, fileSize) {
+  if (seen.has(descriptor.digest)) return;
+  seen.add(descriptor.digest);
+  const index = await streamJsonBlob(handle, entries, descriptor, 'nested image index', fileSize);
+  if (index.schemaVersion !== 2 || !Array.isArray(index.manifests)) fail('invalid nested OCI index');
+  for (const item of index.manifests) {
+    streamDescriptor(item, 'nested index');
+    if (item.mediaType === INDEX) await streamNestedIndex(handle, entries, item, seen, fileSize);
+    else if (item.mediaType === MANIFEST) await streamImageManifest(handle, entries, item, seen, fileSize);
+    else fail('unsupported OCI index mediaType: ' + item.mediaType);
+  }
+}
+
+/** Verify an OCI archive from disk without loading layer payloads into memory. */
+export async function inspectOciArchiveFile(filePath) {
+  const handle = await openFile(filePath, 'r');
+  try {
+    const stat = await handle.stat();
+    const fileSize = stat.size;
+    if (!stat.isFile() || fileSize < STREAM_BLOCK * 3) fail('archive is empty or too small');
+    const entries = await indexTarFile(handle, fileSize);
+    const layoutEntry = entries.get('oci-layout'), indexEntry = entries.get('index.json');
+    if (!layoutEntry || !indexEntry) fail('oci-layout or index.json missing');
+    let layout, index;
+    try {
+      layout = JSON.parse((await readSmallRange(handle, layoutEntry.offset, layoutEntry.size, fileSize, 'oci-layout')).toString('utf8'));
+      index = JSON.parse((await readSmallRange(handle, indexEntry.offset, indexEntry.size, fileSize, 'index.json')).toString('utf8'));
+    } catch (error) {
+      if (String(error.message).startsWith('Invalid OCI archive:')) throw error;
+      fail('layout or index JSON is malformed');
+    }
+    if (!layout || layout.imageLayoutVersion !== '1.0.0') fail('unsupported OCI layout version');
+    if (!index || index.schemaVersion !== 2 || !Array.isArray(index.manifests) || index.manifests.length === 0) fail('index.json must contain manifests');
+    const seen = new Set();
+    for (const item of index.manifests) {
+      streamDescriptor(item, 'top-level index');
+      if (item.mediaType === INDEX) await streamNestedIndex(handle, entries, item, seen, fileSize);
+      else if (item.mediaType === MANIFEST) await streamImageManifest(handle, entries, item, seen, fileSize);
+      else fail('unsupported top-level OCI mediaType: ' + item.mediaType);
+    }
+    return {
+      format: 'oci-image-layout',
+      layout_version: '1.0.0',
+      manifest_count: seen.size,
+      file_count: entries.size,
+      archive_size: fileSize,
+      archive_sha256: await hashWholeFile(handle, fileSize)
+    };
+  } finally {
+    await handle.close();
+  }
+}

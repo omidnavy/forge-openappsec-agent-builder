@@ -59,7 +59,7 @@ try {
     throw new Error('Forge consumer build completed without its structured build result');
   }
   const result = JSON.parse(child.stdout.slice(marker));
-  const expectedOrder = ['zlib-shared', 'jemalloc', 'forge-provider-consumer-smoke'];
+  const expectedOrder = ['jemalloc', 'zlib-shared', 'forge-provider-consumer-smoke'];
   const actualOrder = result.build_order.map((item) => item.product);
   if (JSON.stringify(actualOrder) !== JSON.stringify(expectedOrder)) {
     throw new Error('Unexpected provider consumer build order: ' + JSON.stringify(actualOrder));

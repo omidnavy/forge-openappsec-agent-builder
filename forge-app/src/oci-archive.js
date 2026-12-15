@@ -94,8 +94,15 @@ function imageManifest(files, d, seen) {
   if (m.config.mediaType !== 'application/vnd.oci.image.config.v1+json') fail('invalid OCI config mediaType');
   const config = jsonBlob(files, m.config, 'image config');
   if (!config || typeof config !== 'object' || Array.isArray(config)) fail('image config must be a JSON object');
+  if (typeof config.os !== 'string' || !config.os || typeof config.architecture !== 'string' || !config.architecture) fail('image config must declare OS and architecture');
+  if (!config.rootfs || config.rootfs.type !== 'layers' || !Array.isArray(config.rootfs.diff_ids) || config.rootfs.diff_ids.length !== m.layers.length || config.rootfs.diff_ids.some((id) => typeof id !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(id))) fail('image config rootfs diff_ids do not match its layers');
+  if (d.platform !== undefined) {
+    const platform = d.platform;
+    if (!platform || typeof platform !== 'object' || typeof platform.os !== 'string' || typeof platform.architecture !== 'string') fail('invalid image platform descriptor');
+    if (platform.os !== config.os || platform.architecture !== config.architecture || (platform.variant !== undefined && platform.variant !== config.variant)) fail('image config platform does not match index descriptor');
+  }
   for (const layer of m.layers) {
-    if (!layer || typeof layer.mediaType !== 'string' || !layer.mediaType.startsWith('application/vnd.oci.image.layer.')) fail('invalid OCI layer mediaType');
+    if (!layer || !['application/vnd.oci.image.layer.v1.tar', 'application/vnd.oci.image.layer.v1.tar+gzip', 'application/vnd.oci.image.layer.v1.tar+zstd', 'application/vnd.oci.image.layer.nondistributable.v1.tar', 'application/vnd.oci.image.layer.nondistributable.v1.tar+gzip', 'application/vnd.oci.image.layer.nondistributable.v1.tar+zstd'].includes(layer.mediaType)) fail('invalid OCI layer mediaType');
     blob(files, layer, 'image layer');
   }
   if (m.subject) blob(files, m.subject, 'image subject');
@@ -265,8 +272,15 @@ async function streamImageManifest(handle, entries, descriptor, seen, fileSize) 
   if (manifest.config.mediaType !== 'application/vnd.oci.image.config.v1+json') fail('invalid OCI config mediaType');
   const config = await streamJsonBlob(handle, entries, manifest.config, 'image config', fileSize);
   if (!config || typeof config !== 'object' || Array.isArray(config)) fail('image config must be a JSON object');
+  if (typeof config.os !== 'string' || !config.os || typeof config.architecture !== 'string' || !config.architecture) fail('image config must declare OS and architecture');
+  if (!config.rootfs || config.rootfs.type !== 'layers' || !Array.isArray(config.rootfs.diff_ids) || config.rootfs.diff_ids.length !== manifest.layers.length || config.rootfs.diff_ids.some((id) => typeof id !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(id))) fail('image config rootfs diff_ids do not match its layers');
+  if (descriptor.platform !== undefined) {
+    const platform = descriptor.platform;
+    if (!platform || typeof platform !== 'object' || typeof platform.os !== 'string' || typeof platform.architecture !== 'string') fail('invalid image platform descriptor');
+    if (platform.os !== config.os || platform.architecture !== config.architecture || (platform.variant !== undefined && platform.variant !== config.variant)) fail('image config platform does not match index descriptor');
+  }
   for (const layer of manifest.layers) {
-    if (!layer || typeof layer.mediaType !== 'string' || !layer.mediaType.startsWith('application/vnd.oci.image.layer.')) fail('invalid OCI layer mediaType');
+    if (!layer || !['application/vnd.oci.image.layer.v1.tar', 'application/vnd.oci.image.layer.v1.tar+gzip', 'application/vnd.oci.image.layer.v1.tar+zstd', 'application/vnd.oci.image.layer.nondistributable.v1.tar', 'application/vnd.oci.image.layer.nondistributable.v1.tar+gzip', 'application/vnd.oci.image.layer.nondistributable.v1.tar+zstd'].includes(layer.mediaType)) fail('invalid OCI layer mediaType');
     await streamBlob(handle, entries, layer, 'image layer', fileSize);
   }
   if (manifest.subject) await streamBlob(handle, entries, manifest.subject, 'image subject', fileSize);

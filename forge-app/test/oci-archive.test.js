@@ -18,11 +18,12 @@ function tar(files) {
   }
   out.push(Buffer.alloc(1024)); return Buffer.concat(out);
 }
-function archive({ tamper = false, omitLayer = false } = {}) {
-  const config = Buffer.from(JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers', diff_ids: [] }, config: {} }));
+function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false } = {}) {
   const layer = Buffer.from('small layer');
+  const diffId = 'sha256:' + sha(layer);
+  const config = Buffer.from(JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers', diff_ids: badDiffIds ? [] : [diffId] }, config: {} }));
   const manifest = Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json', config: desc(config, 'application/vnd.oci.image.config.v1+json'), layers: [desc(layer, 'application/vnd.oci.image.layer.v1.tar')] }));
-  const index = Buffer.from(JSON.stringify({ schemaVersion: 2, manifests: [desc(manifest, 'application/vnd.oci.image.manifest.v1+json')] }));
+  const index = Buffer.from(JSON.stringify({ schemaVersion: 2, manifests: [{ ...desc(manifest, 'application/vnd.oci.image.manifest.v1+json'), platform: { os: 'linux', architecture: platformMismatch ? 'arm64' : 'amd64' } }] }));
   const files = [['oci-layout', Buffer.from('{"imageLayoutVersion":"1.0.0"}')], ['index.json', index], ['blobs/sha256/' + sha(manifest), manifest], ['blobs/sha256/' + sha(config), config]];
   if (!omitLayer) files.push(['blobs/sha256/' + sha(layer), tamper ? Buffer.from('tampered!!!') : layer]);
   return tar(files);
@@ -71,4 +72,9 @@ test('streaming file verifier rejects same-size blob digest corruption', async (
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('validates image config layer diff IDs and platform against the OCI index', () => {
+  assert.throws(() => inspectOciArchiveBytes(archive({ badDiffIds: true })), /rootfs diff_ids/);
+  assert.throws(() => inspectOciArchiveBytes(archive({ platformMismatch: true })), /platform does not match/);
 });

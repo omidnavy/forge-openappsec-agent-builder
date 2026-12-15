@@ -3,12 +3,14 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
 import { createBuildPlan } from './build-planner.js';
 import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from './buildkit-adapter.js';
+import { createArtifactManifest } from './artifact-manifest.js';
 import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
@@ -295,6 +297,22 @@ async function buildCommand(argv) {
       return 0;
     }
     const result = await executeBuildKitInvocation(invocation);
+    const dependencyRecords = (node.dependencies || []).map((dependency) => {
+      const artifact = builtArtifacts.get(JSON.stringify([dependency.product, dependency.version]));
+      if (!artifact) throw new Error('Dependency artifact is not available for manifest: ' + dependency.product + '@' + dependency.version);
+      return artifact;
+    });
+    const artifactManifest = createArtifactManifest({
+      node, recipe, result, driver, builder: options['--builder'] || null,
+      dependencies: dependencyRecords,
+    });
+    const manifestPath = outputFile.replace(/\\.oci\\.tar$/, '.artifact.json');
+    const manifestBytes = Buffer.from(JSON.stringify(artifactManifest, null, 2) + String.fromCharCode(10));
+    const manifestSha256 = createHash('sha256').update(manifestBytes).digest('hex');
+    await writeFile(manifestPath, manifestBytes, { flag: 'wx' });
+    const checksumPath = manifestPath + '.sha256';
+    await writeFile(checksumPath, manifestSha256 + '  ' + basename(manifestPath) + String.fromCharCode(10), { flag: 'wx' });
+    result.artifact_manifest = { path: manifestPath, sha256: manifestSha256, checksum_file: checksumPath };
     const record = {
       product: node.product,
       upstream_version: node.upstream_version,
@@ -303,6 +321,7 @@ async function buildCommand(argv) {
       artifact_kind: node.artifact_kind,
       manifest_digest: result.layout.manifest_digest,
       layout_digest: result.layout.layout_digest,
+      archive_sha256: result.layout.archive_sha256,
       layout_directory: result.layout.layout_directory,
     };
     builtArtifacts.set(JSON.stringify([node.product, node.upstream_version]), record);

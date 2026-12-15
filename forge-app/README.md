@@ -58,6 +58,10 @@ The planner compares the consumer requirement with the provider declaration. Mis
 
 The initial manifest-backed examples now declare shared C-library interfaces for `zlib-shared` 1.4 and `jemalloc` 5.4.0.
 
+## Artifact handoff manifests
+
+After each successful BuildKit export, Forge writes a deterministic `<product>-<build-identity>.artifact.json` sidecar and a `.sha256` checksum for that manifest. The record captures the pinned source declaration, upstream version and recipe revision, platform, CPU profile, exact compiler target/arguments, planned and resolved build identities, dependency artifact digests, OCI archive checksum and size, OCI manifest/layout digests, and validation evidence. Dependency records use the actual provider outputs handed to BuildKit, not only planned identities. No timestamp or signature is added; signing, provenance attestation, builder-version/settings identity, and publication remain future work.
+
 ## Current implementation boundary
 
 Implemented: product/recipe schemas, catalogue validation, CPU profile catalogue, compiler capability assessment, exact-version dependency graph resolution, and non-executing compatibility-aware planning.

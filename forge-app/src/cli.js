@@ -177,6 +177,8 @@ async function renderCommand(argv) {
   const version = options['--version'] || owner.manifest.default_version;
   const recipeEntry = owner.versions.find((item) => item.version === version);
   if (!recipeEntry || recipeEntry.status !== 'valid' || !recipeEntry.data) throw new Error(`Recipe is missing or invalid: ${owner.id}@${version}`);
+  const allowedProfiles = recipeEntry.data.cpu_profiles || owner.manifest.cpu_profiles || ['generic'];
+  if (!allowedProfiles.includes(profile.id)) throw new Error(`Product ${owner.id}@${version} does not declare CPU profile ${profile.id}`);
   const productRoot = resolve(catalogue.root, owner.directory);
   const evidence = await inspectBuildContext({ productRoot, recipe: recipeEntry.data, productId: owner.id });
   const rendered = renderBuildArguments({ recipe: recipeEntry.data, profileId: profile.id, toolchain: options['--toolchain'], compilerArgs: capability.args, compilerTarget: capability.target, contextEvidence: evidence });

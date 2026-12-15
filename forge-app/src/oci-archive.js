@@ -200,7 +200,7 @@ async function indexTarFile(handle, fileSize) {
       const data = await readAt(handle, dataOffset, size, fileSize);
       if (type === 'x') pax = paxRecords(data);
       else if (type === 'g') globalPax = { ...globalPax, ...paxRecords(data) };
-      else longName = data.toString('utf8').replace(/\\0.*$/s, '').replace(/\\n$/, '');
+      else longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
       offset += padded;
       continue;
     }

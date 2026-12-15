@@ -41,6 +41,8 @@ jobs:
       - name: Run syntax checks and complete test suite
         working-directory: forge-app
         run: npm run check
+      - name: Build and verify a real OCI archive with BuildKit
+        run: node forge-app/scripts/verify-buildkit-oci.js
       - name: Probe all declared CPU targets with GCC, Clang and Rust
         run: node scripts/probe-forge-cpu-targets.js
       - name: Upload compiler capability matrix

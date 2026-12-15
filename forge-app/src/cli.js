@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
 import { createBuildPlan } from './build-planner.js';
-import { createBuildKitInvocation, executeBuildKitInvocation } from './buildkit-adapter.js';
+import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from './buildkit-adapter.js';
 import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
@@ -39,7 +39,7 @@ Commands:
   build       Prepare a BuildKit OCI build; execute only with --execute
   plan        Produce a non-executable, compatibility-checked build plan
 
-BuildKit OCI export is supported for standalone products; use --execute to run it.
+BuildKit OCI export supports provider dependency graphs with digest-pinned named contexts; use --execute to run builds.
 `;
 
 function commandVersion(command) {
@@ -84,7 +84,7 @@ async function doctor() {
     const marker = check.status === 'ok' ? 'PASS' : check.status === 'fail' ? 'FAIL' : 'INFO';
     process.stdout.write(`${marker.padEnd(5)} ${check.name}: ${check.detail}\n`);
   }
-  process.stdout.write(`\nForge ${VERSION}: application foundation with an initial BuildKit adapter; dependency artifact handoff and other builders remain outstanding.\n`);
+  process.stdout.write(`\nForge ${VERSION}: application foundation with BuildKit OCI dependency handoff; other builders remain outstanding.\n`);
   process.stdout.write(`Detected build engines: ${availableBuilders}\n`);
   return checks.some((check) => check.status === 'fail') ? 1 : 0;
 }
@@ -193,10 +193,10 @@ async function renderCommand(argv) {
 async function buildCommand(argv) {
   const options = parseOptions(argv);
   const allowed = new Set(['--product', '--version', '--platform', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--include-optional', '--driver', '--builder', '--output', '--execute']);
-  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error(`Unknown build option: ${key}`);
-  for (const key of ['--product', '--platform', '--toolchain', '--compiler-version', '--compiler-report', '--output']) if (!options[key]) throw new Error(`Missing required option: ${key}`);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown build option: ' + key);
+  for (const key of ['--product', '--platform', '--toolchain', '--compiler-version', '--compiler-report', '--output']) if (!options[key]) throw new Error('Missing required option: ' + key);
   const driver = options['--driver'] || 'buildctl';
-  if (!['buildctl', 'buildx'].includes(driver)) throw new Error(`Unsupported BuildKit driver: ${driver}`);
+  if (!['buildctl', 'buildx'].includes(driver)) throw new Error('Unsupported BuildKit driver: ' + driver);
   if (options['--builder'] && driver !== 'buildx') throw new Error('--builder is supported only with --driver buildx');
   const compilerReport = JSON.parse(await readFile(resolve(options['--compiler-report']), 'utf8'));
   const catalogue = await loadProductCatalogue();
@@ -211,27 +211,109 @@ async function buildCommand(argv) {
   }
   const plan = createBuildPlan({ catalogue, product: options['--product'], version: options['--version'], platform: options['--platform'], cpuProfile: options['--cpu-profile'], toolchain: options['--toolchain'], compilerVersion: options['--compiler-version'], compilerReport, buildContextDigests, includeOptional });
   if (plan.status !== 'ready') throw new Error('Build plan is provisional; refusing to prepare a builder invocation');
-  if (plan.build_order.length !== 1) throw new Error('The initial BuildKit adapter supports standalone products only; dependency artifact handoff is not implemented yet');
-  const node = plan.build_order[0];
-  if (!node.build_context || !node.build_arguments) throw new Error(`Product ${node.product}@${node.upstream_version} does not yet declare a renderable build context`);
-  if (!['oci-image', 'provider'].includes(node.artifact_kind)) throw new Error(`BuildKit OCI export does not yet support artifact kind: ${node.artifact_kind}`);
-  const owner = productById.get(node.product);
-  const recipe = owner.versions.find((entry) => entry.version === node.upstream_version)?.data;
+  for (const node of plan.build_order) {
+    if (!node.build_context || !node.build_arguments) throw new Error('Product ' + node.product + '@' + node.upstream_version + ' does not yet declare a renderable build context');
+    if (!['oci-image', 'provider'].includes(node.artifact_kind)) throw new Error('BuildKit OCI export does not yet support artifact kind: ' + node.artifact_kind);
+    const aliases = new Set();
+    for (const dependency of node.dependencies || []) {
+      if (typeof dependency.build_context !== 'string' || !/^[a-z][a-z0-9_-]{0,62}$/.test(dependency.build_context)) {
+        throw new Error('Dependency ' + dependency.product + '@' + dependency.version + ' must declare a build_context alias for OCI artifact handoff');
+      }
+      if (aliases.has(dependency.build_context)) throw new Error('Duplicate dependency build_context alias on ' + node.product + ': ' + dependency.build_context);
+      aliases.add(dependency.build_context);
+    }
+  }
+
   const outputRoot = resolve(options['--output']);
   const contextParent = join(outputRoot, 'contexts');
   const artifactDirectory = join(outputRoot, 'artifacts');
   await mkdir(contextParent, { recursive: true });
   await mkdir(artifactDirectory, { recursive: true });
-  const snapshot = await createBuildContextSnapshot({ productRoot: resolve(catalogue.root, owner.directory), recipe, productId: owner.id, outputDirectory: join(contextParent, `${node.product}-${node.build_identity}`) });
-  await writeFile(join(snapshot.output_directory, 'forge-build-args.json'), JSON.stringify(node.build_arguments, null, 2) + String.fromCharCode(10), { flag: 'wx' });
-  const outputFile = join(artifactDirectory, `${node.product}-${node.build_identity}.oci.tar`);
-  const invocation = await createBuildKitInvocation({ plan, node, contextDirectory: snapshot.output_directory, outputFile, driver, builder: options['--builder'] });
-  if (options['--execute'] === true) {
-    const result = await executeBuildKitInvocation(invocation);
-    process.stdout.write(JSON.stringify({ status: 'built', build_identity: node.build_identity, artifact: result }, null, 2) + String.fromCharCode(10));
-  } else {
-    process.stdout.write(JSON.stringify({ status: 'prepared', build_identity: node.build_identity, driver, command: invocation.command, args: invocation.args, context_directory: invocation.contextDirectory, output_file: invocation.outputFile, execute_hint: 'Add --execute to run this BuildKit invocation.' }, null, 2) + String.fromCharCode(10));
+
+  if (options['--execute'] !== true && plan.build_order.length > 1) {
+    process.stdout.write(JSON.stringify({
+      status: 'prepared-sequence',
+      root: plan.root,
+      root_version: plan.root_version,
+      driver,
+      build_order: plan.build_order.map((node) => ({
+        product: node.product,
+        upstream_version: node.upstream_version,
+        planned_build_identity: node.build_identity,
+        artifact_kind: node.artifact_kind,
+        dependencies: (node.dependencies || []).map((dependency) => ({
+          product: dependency.product,
+          version: dependency.version,
+          build_context: dependency.build_context,
+          planned_build_identity: dependency.build_identity,
+        })),
+      })),
+      execute_hint: 'Add --execute to build dependencies in order, verify each OCI artifact, and hand it to its consumer by digest-pinned named context.',
+    }, null, 2) + String.fromCharCode(10));
+    return 0;
   }
+
+  const builtArtifacts = new Map();
+  const results = [];
+  for (const node of plan.build_order) {
+    const owner = productById.get(node.product);
+    const recipe = owner.versions.find((entry) => entry.version === node.upstream_version)?.data;
+    const dependencyArtifacts = {};
+    for (const dependency of node.dependencies || []) {
+      const key = JSON.stringify([dependency.product, dependency.version]);
+      const artifact = builtArtifacts.get(key);
+      if (!artifact) throw new Error('Dependency artifact is not available yet: ' + dependency.product + '@' + dependency.version);
+      dependencyArtifacts[dependency.build_context] = artifact;
+    }
+    const resolvedIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts);
+    const snapshot = await createBuildContextSnapshot({
+      productRoot: resolve(catalogue.root, owner.directory),
+      recipe,
+      productId: owner.id,
+      outputDirectory: join(contextParent, node.product + '-' + resolvedIdentity),
+    });
+    await writeFile(join(snapshot.output_directory, 'forge-build-args.json'), JSON.stringify(node.build_arguments, null, 2) + String.fromCharCode(10), { flag: 'wx' });
+    const outputFile = join(artifactDirectory, node.product + '-' + resolvedIdentity + '.oci.tar');
+    const layoutDirectory = join(artifactDirectory, node.product + '-' + resolvedIdentity + '.oci-layout');
+    const invocation = await createBuildKitInvocation({
+      plan, node, contextDirectory: snapshot.output_directory, outputFile,
+      layoutDirectory, dependencyArtifacts, driver, builder: options['--builder'],
+    });
+    if (options['--execute'] !== true) {
+      process.stdout.write(JSON.stringify({
+        status: 'prepared',
+        build_identity: invocation.buildIdentity,
+        planned_build_identity: node.build_identity,
+        driver,
+        command: invocation.command,
+        args: invocation.args,
+        context_directory: invocation.contextDirectory,
+        output_file: invocation.outputFile,
+        layout_directory: invocation.layoutDirectory,
+        execute_hint: 'Add --execute to run this BuildKit invocation.',
+      }, null, 2) + String.fromCharCode(10));
+      return 0;
+    }
+    const result = await executeBuildKitInvocation(invocation);
+    const record = {
+      product: node.product,
+      upstream_version: node.upstream_version,
+      planned_build_identity: node.build_identity,
+      build_identity: result.build_identity,
+      artifact_kind: node.artifact_kind,
+      manifest_digest: result.layout.manifest_digest,
+      layout_digest: result.layout.layout_digest,
+      layout_directory: result.layout.layout_directory,
+    };
+    builtArtifacts.set(JSON.stringify([node.product, node.upstream_version]), record);
+    results.push({ product: node.product, upstream_version: node.upstream_version, artifact: result });
+  }
+  process.stdout.write(JSON.stringify({
+    status: 'built',
+    root: plan.root,
+    root_version: plan.root_version,
+    build_order: results,
+  }, null, 2) + String.fromCharCode(10));
   return 0;
 }
 async function planCommand(argv) {

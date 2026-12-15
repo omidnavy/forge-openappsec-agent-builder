@@ -6,6 +6,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspectOciLayerDiffIdsFile, inspectOciRootfsFile } from '../src/oci-layer-verifier.js';
+import { materializeOciLayoutArchive, verifyOciLayoutDirectory } from '../src/oci-archive.js';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const descriptor = (bytes, mediaType) => ({ mediaType, digest: 'sha256:' + sha(bytes), size: bytes.length });
@@ -107,4 +108,47 @@ test('reports missing provider interface requirements without claiming success',
     assert.equal(result.images[0].requirements.headers[0].present, false);
     assert.equal(result.images[0].requirements.sonames[0].present, false);
   });
+});
+
+
+test('materializes a verified OCI archive as a digest-addressable layout for dependency handoff', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-layout-'));
+  const archive = join(directory, 'provider.oci.tar');
+  const layoutDirectory = join(directory, 'provider-layout');
+  try {
+    await writeFile(archive, makeArchive());
+    const materialized = await materializeOciLayoutArchive(archive, layoutDirectory);
+    assert.match(materialized.manifest_digest, /^sha256:[a-f0-9]{64}$/);
+    assert.match(materialized.layout_digest, /^[a-f0-9]{64}$/);
+    const verified = await verifyOciLayoutDirectory(layoutDirectory, {
+      manifestDigest: materialized.manifest_digest,
+      layoutDigest: materialized.layout_digest,
+    });
+    assert.equal(verified.manifest_digest, materialized.manifest_digest);
+    assert.equal(verified.layout_digest, materialized.layout_digest);
+    const blobPath = join(layoutDirectory, 'blobs', 'sha256', materialized.manifest_digest.slice(7));
+    await writeFile(blobPath, 'tampered manifest');
+    await assert.rejects(verifyOciLayoutDirectory(layoutDirectory, {
+      manifestDigest: materialized.manifest_digest,
+      layoutDigest: materialized.layout_digest,
+    }), /layout digest mismatch/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('does not remove an existing directory when OCI layout materialization is refused', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-layout-existing-'));
+  const archive = join(directory, 'provider.oci.tar');
+  const layoutDirectory = join(directory, 'existing-layout');
+  try {
+    await writeFile(archive, makeArchive());
+    await import('node:fs/promises').then(({ mkdir }) => mkdir(layoutDirectory));
+    await writeFile(join(layoutDirectory, 'keep.txt'), 'preserve');
+    await assert.rejects(materializeOciLayoutArchive(archive, layoutDirectory));
+    assert.equal(await (await import('node:fs/promises')).readFile(join(layoutDirectory, 'keep.txt'), 'utf8'), 'preserve');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

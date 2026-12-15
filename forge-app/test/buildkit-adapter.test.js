@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBuildKitInvocation, executeBuildKitInvocation } from '../src/buildkit-adapter.js';
+import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from '../src/buildkit-adapter.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'forge-buildkit-'));
@@ -20,7 +20,7 @@ async function fixture() {
   await writeFile(join(context, 'forge-build-context.json'), JSON.stringify(metadata));
   const buildArguments = { schema_version: 1, product: 'solo', upstream_version: '1.0', recipe_revision: 1, cpu_profile: 'generic', toolchain: 'gcc', compiler_target: 'x86-64', compiler_args: ['-march=x86-64'], build_args: { CPU_TARGET: 'generic' }, containerfile: 'Containerfile', containerfile_sha256: containerfileSha, context_digest: contextDigest };
   await writeFile(join(context, 'forge-build-args.json'), JSON.stringify(buildArguments));
-  const node = { product: 'solo', upstream_version: '1.0', recipe_revision: 1, artifact_kind: 'provider', platform: 'linux/amd64', build_identity: 'a'.repeat(64), build_context: { context_digest: contextDigest, containerfile_sha256: containerfileSha }, build_arguments: buildArguments, artifact_interfaces: null };
+  const node = { product: 'solo', upstream_version: '1.0', recipe_revision: 1, artifact_kind: 'provider', platform: 'linux/amd64', build_identity: 'a'.repeat(64), build_context: { context_digest: contextDigest, containerfile_sha256: containerfileSha }, build_arguments: buildArguments, artifact_interfaces: null, dependencies: [] };
   const plan = { status: 'ready', build_order: [node] };
   return { root, context, node, plan, output: join(root, 'out.oci.tar') };
 }
@@ -49,11 +49,12 @@ test('prepares Docker Buildx OCI export and optional builder selection', async (
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
 
-test('rejects provisional plans, dependency graphs and unsupported artifact kinds', async () => {
+test('rejects provisional plans, mismatched build nodes and unsupported artifact kinds', async () => {
   const data = await fixture();
   try {
     await assert.rejects(createBuildKitInvocation({ plan: { ...data.plan, status: 'provisional' }, node: data.node, contextDirectory: data.context, outputFile: data.output }), /ready build plan/);
-    await assert.rejects(createBuildKitInvocation({ plan: { ...data.plan, build_order: [data.node, data.node] }, node: data.node, contextDirectory: data.context, outputFile: data.output }), /standalone products/);
+    const changedNode = { ...data.node, product: 'different' };
+    await assert.rejects(createBuildKitInvocation({ plan: { ...data.plan, build_order: [changedNode] }, node: data.node, contextDirectory: data.context, outputFile: data.output }), /does not exactly match/);
     const unsupportedNode = { ...data.node, artifact_kind: 'host-bundle' };
     await assert.rejects(createBuildKitInvocation({ plan: { ...data.plan, build_order: [unsupportedNode] }, node: unsupportedNode, contextDirectory: data.context, outputFile: data.output }), /does not support artifact kind/);
   } finally { await rm(data.root, { recursive: true, force: true }); }
@@ -138,5 +139,118 @@ test('returns rootfs evidence when declared provider files are present', async (
     });
     assert.equal(result.rootfs.images[0].requirements.valid, true);
     assert.equal(result.oci.image_count, 1);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+
+async function setNamedContext(data, alias) {
+  const containerfile = 'FROM ' + alias + String.fromCharCode(10);
+  await writeFile(join(data.context, 'Containerfile'), containerfile);
+  const metadataPath = join(data.context, 'forge-build-context.json');
+  const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+  metadata.files[0] = {
+    path: 'Containerfile',
+    size: Buffer.byteLength(containerfile),
+    mode: '644',
+    sha256: createHash('sha256').update(containerfile).digest('hex'),
+  };
+  metadata.containerfile_sha256 = metadata.files[0].sha256;
+  metadata.context_digest = createHash('sha256').update(JSON.stringify(metadata.files)).digest('hex');
+  await writeFile(metadataPath, JSON.stringify(metadata));
+  const args = { ...data.node.build_arguments, containerfile_sha256: metadata.containerfile_sha256, context_digest: metadata.context_digest };
+  await writeFile(join(data.context, 'forge-build-args.json'), JSON.stringify(args));
+  data.node.build_context = { context_digest: metadata.context_digest, containerfile_sha256: metadata.containerfile_sha256 };
+  data.node.build_arguments = args;
+}
+async function dependencyLayout(root) {
+  const layoutDirectory = join(root, 'dependency-layout');
+  await mkdir(join(layoutDirectory, 'blobs', 'sha256'), { recursive: true });
+  const manifest = Buffer.from(JSON.stringify({ schemaVersion: 2 }));
+  const manifestDigest = createHash('sha256').update(manifest).digest('hex');
+  const index = Buffer.from(JSON.stringify({
+    schemaVersion: 2,
+    manifests: [{
+      mediaType: 'application/vnd.oci.image.manifest.v1+json',
+      digest: 'sha256:' + manifestDigest,
+      size: manifest.length,
+    }],
+  }));
+  const layout = Buffer.from(JSON.stringify({ imageLayoutVersion: '1.0.0' }));
+  await writeFile(join(layoutDirectory, 'oci-layout'), layout);
+  await writeFile(join(layoutDirectory, 'index.json'), index);
+  await writeFile(join(layoutDirectory, 'blobs', 'sha256', manifestDigest), manifest);
+  const inventory = [
+    { path: 'blobs/sha256/' + manifestDigest, size: manifest.length, sha256: manifestDigest },
+    { path: 'index.json', size: index.length, sha256: createHash('sha256').update(index).digest('hex') },
+    { path: 'oci-layout', size: layout.length, sha256: createHash('sha256').update(layout).digest('hex') },
+  ].sort((a, b) => a.path.localeCompare(b.path));
+  return {
+    layout_directory: layoutDirectory,
+    manifest_digest: 'sha256:' + manifestDigest,
+    layout_digest: createHash('sha256').update(JSON.stringify(inventory)).digest('hex'),
+    product: 'dep',
+    upstream_version: '1.0',
+    planned_build_identity: 'b'.repeat(64),
+    build_identity: 'c'.repeat(64),
+    artifact_kind: 'provider',
+  };
+}
+
+test('passes digest-pinned OCI named contexts to Buildx for exact dependency artifacts', async () => {
+  const data = await fixture();
+  try {
+    await setNamedContext(data, 'depctx');
+    const artifact = await dependencyLayout(data.root);
+    const dependency = { product: 'dep', version: '1.0', build_identity: artifact.planned_build_identity, build_context: 'depctx' };
+    const node = { ...data.node, dependencies: [dependency] };
+    const plan = { status: 'ready', build_order: [node] };
+    const result = await createBuildKitInvocation({
+      plan, node, contextDirectory: data.context, outputFile: data.output,
+      driver: 'buildx', dependencyArtifacts: { depctx: artifact },
+    });
+    const contextArg = result.args[result.args.indexOf('--build-context') + 1];
+    assert.equal(contextArg, 'depctx=oci-layout://' + artifact.layout_directory + '@' + artifact.manifest_digest);
+    assert.notEqual(result.buildIdentity, node.build_identity);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('passes digest-pinned OCI named contexts to buildctl', async () => {
+  const data = await fixture();
+  try {
+    await setNamedContext(data, 'depctx');
+    const artifact = await dependencyLayout(data.root);
+    const dependency = { product: 'dep', version: '1.0', build_identity: artifact.planned_build_identity, build_context: 'depctx' };
+    const node = { ...data.node, dependencies: [dependency] };
+    const plan = { status: 'ready', build_order: [node] };
+    const result = await createBuildKitInvocation({
+      plan, node, contextDirectory: data.context, outputFile: data.output,
+      driver: 'buildctl', dependencyArtifacts: { depctx: artifact },
+    });
+    assert.ok(result.args.includes('depctx=' + artifact.layout_directory));
+    assert.ok(result.args.includes('context:depctx=oci-layout://depctx@' + artifact.manifest_digest));
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('rejects missing built dependency artifacts and changes resolved identity when provider digest changes', async () => {
+  const data = await fixture();
+  try {
+    await setNamedContext(data, 'depctx');
+    const dependency = { product: 'dep', version: '1.0', build_identity: 'b'.repeat(64), build_context: 'depctx' };
+    const node = { ...data.node, dependencies: [dependency] };
+    const plan = { status: 'ready', build_order: [node] };
+    await assert.rejects(createBuildKitInvocation({
+      plan, node, contextDirectory: data.context, outputFile: data.output,
+    }), /Missing or mismatched/);
+    const first = {
+      depctx: {
+        product: 'dep', upstream_version: '1.0', planned_build_identity: 'b'.repeat(64),
+        build_identity: 'c'.repeat(64), manifest_digest: 'sha256:' + '1'.repeat(64),
+        layout_digest: '2'.repeat(64), layout_directory: '/tmp/first', artifact_kind: 'provider',
+      },
+    };
+    const second = {
+      depctx: { ...first.depctx, manifest_digest: 'sha256:' + '3'.repeat(64), layout_digest: '4'.repeat(64) },
+    };
+    assert.notEqual(resolveArtifactBuildIdentity(node, first), resolveArtifactBuildIdentity(node, second));
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });

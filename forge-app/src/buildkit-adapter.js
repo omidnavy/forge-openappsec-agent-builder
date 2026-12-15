@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { inspectOciArchiveFile } from './oci-archive.js';
+import { inspectOciArchiveFile, materializeOciLayoutArchive, verifyOciLayoutDirectory } from './oci-archive.js';
 import { inspectOciRootfsFile } from './oci-layer-verifier.js';
 
 function canonicalJson(value) {
@@ -56,6 +56,7 @@ async function verifySnapshot(contextDirectory, node) {
   if (!containerfileEntry || containerfileEntry.sha256 !== metadata.containerfile_sha256) throw new Error('Containerfile hash is missing or inconsistent in build-context metadata');
   if (metadata.product !== node.product || metadata.upstream_version !== node.upstream_version || metadata.recipe_revision !== node.recipe_revision) throw new Error('Build context snapshot does not match the selected product recipe');
   if (node.build_context?.context_digest !== metadata.context_digest || node.build_context?.containerfile_sha256 !== metadata.containerfile_sha256) throw new Error('Build context snapshot does not match the planned build identity');
+  const containerfileFile = await readRegularFile(root, containerfile);
   const argsFile = await readRegularFile(root, 'forge-build-args.json');
   const args = JSON.parse(argsFile.bytes.toString('utf8'));
   if (canonicalJson(args) !== canonicalJson(node.build_arguments)) throw new Error('Rendered build arguments do not match the selected build plan');
@@ -65,15 +66,57 @@ async function verifySnapshot(contextDirectory, node) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || typeof value !== 'string' || value.includes(String.fromCharCode(0)) || value.includes(String.fromCharCode(10)) || value.includes(String.fromCharCode(13))) throw new Error(`Unsafe rendered build argument: ${name}`);
     if (!metadata.declared_build_args.includes(name)) throw new Error(`Rendered build argument is not declared by the Containerfile: ${name}`);
   }
-  return { root, metadata, args };
+  return { root, metadata, args, containerfileText: containerfileFile.bytes.toString('utf8') };
 }
 
-/** Create a shell-free BuildKit invocation for one fully-ready standalone plan. */
-export async function createBuildKitInvocation({ plan, node, contextDirectory, outputFile, driver = 'buildctl', builder }) {
+/**
+ * Resolve the final artifact identity after actual dependency OCI manifests
+ * are known. A plan identity captures declared inputs; this identity also
+ * captures the exact provider outputs handed to BuildKit.
+ */
+export function resolveArtifactBuildIdentity(node, dependencyArtifacts = {}) {
+  const dependencies = node.dependencies || [];
+  const resolved = dependencies.map((dependency) => {
+    const alias = dependency.build_context;
+    if (typeof alias !== 'string' || !/^[a-z][a-z0-9_-]{0,62}$/.test(alias)) {
+      throw new Error(`Dependency ${dependency.product}@${dependency.version} must declare a valid build_context alias before BuildKit handoff`);
+    }
+    const artifact = dependencyArtifacts[alias];
+    if (!artifact || artifact.product !== dependency.product || artifact.upstream_version !== dependency.version || artifact.planned_build_identity !== dependency.build_identity) {
+      throw new Error(`Missing or mismatched built dependency artifact for named context "${alias}"`);
+    }
+    if (!/^sha256:[a-f0-9]{64}$/.test(artifact.manifest_digest || '') || !/^[a-f0-9]{64}$/.test(artifact.layout_digest || '') || !/^[a-f0-9]{64}$/.test(artifact.build_identity || '')) {
+      throw new Error(`Dependency artifact "${alias}" has invalid digest or identity evidence`);
+    }
+    return {
+      alias,
+      product: artifact.product,
+      upstream_version: artifact.upstream_version,
+      planned_build_identity: artifact.planned_build_identity,
+      build_identity: artifact.build_identity,
+      manifest_digest: artifact.manifest_digest,
+      layout_digest: artifact.layout_digest,
+    };
+  }).sort((a, b) => a.alias.localeCompare(b.alias));
+  const supplied = Object.keys(dependencyArtifacts).sort();
+  const expected = resolved.map((item) => item.alias).sort();
+  if (canonicalJson(supplied) !== canonicalJson(expected)) throw new Error('Unexpected or duplicate dependency artifact contexts were supplied');
+  if (resolved.length === 0) return node.build_identity;
+  return createHash('sha256').update(canonicalJson({
+    planned_build_identity: node.build_identity,
+    dependency_artifacts: resolved,
+  })).digest('hex');
+}
+
+/** Create a shell-free BuildKit invocation with digest-pinned OCI named contexts. */
+export async function createBuildKitInvocation({
+  plan, node, contextDirectory, outputFile, driver = 'buildctl', builder,
+  dependencyArtifacts = {}, layoutDirectory,
+}) {
   if (!plan || plan.status !== 'ready') throw new Error('BuildKit requires a ready build plan');
-  if (!Array.isArray(plan.build_order) || plan.build_order.length !== 1) throw new Error('BuildKit adapter currently supports standalone products only');
-  const planned = plan.build_order[0];
-  if (!node || canonicalJson(node) !== canonicalJson(planned)) throw new Error('Selected build node does not exactly match the supplied build plan');
+  if (!Array.isArray(plan.build_order) || plan.build_order.length === 0) throw new Error('BuildKit requires a non-empty build plan');
+  const planned = plan.build_order.find((candidate) => candidate.build_identity === node?.build_identity);
+  if (!node || !planned || canonicalJson(node) !== canonicalJson(planned)) throw new Error('Selected build node does not exactly match the supplied build plan');
   if (!['oci-image', 'provider'].includes(node.artifact_kind)) throw new Error(`BuildKit OCI exporter does not support artifact kind: ${node.artifact_kind}`);
   if (!['buildctl', 'buildx'].includes(driver)) throw new Error(`Unsupported BuildKit driver: ${driver}`);
   if (builder !== undefined && (driver !== 'buildx' || typeof builder !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(builder))) throw new Error('A valid --builder name is supported only with the buildx driver');
@@ -85,22 +128,66 @@ export async function createBuildKitInvocation({ plan, node, contextDirectory, o
   if (isWithin(context.root, output)) throw new Error('OCI output must be outside the build context');
   try { await lstat(output); throw new Error(`Refusing to overwrite existing OCI output: ${output}`); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
+
+  const dependencyRecords = [];
+  const aliases = new Set();
+  for (const dependency of node.dependencies || []) {
+    const alias = dependency.build_context;
+    if (typeof alias !== 'string' || !/^[a-z][a-z0-9_-]{0,62}$/.test(alias)) {
+      throw new Error(`Dependency ${dependency.product}@${dependency.version} must declare a valid build_context alias before BuildKit handoff`);
+    }
+    if (aliases.has(alias)) throw new Error(`Duplicate BuildKit dependency context alias: ${alias}`);
+    aliases.add(alias);
+    const aliasReference = new RegExp('^\\\\s*FROM\\\\s+(?:--platform=\\\\S+\\\\s+)?' + alias + '(?:\\\\s|$)|--from(?:=|\\\\s+)' + alias + '(?:\\\\s|$)|(?:^|[,\\\\s])from=' + alias + '(?:[,\\\\s]|$)', 'im');
+    if (!aliasReference.test(context.containerfileText)) throw new Error('Containerfile does not reference declared dependency context: ' + alias);
+    const artifact = dependencyArtifacts[alias];
+    if (!artifact || artifact.product !== dependency.product || artifact.upstream_version !== dependency.version || artifact.planned_build_identity !== dependency.build_identity) {
+      throw new Error(`Missing or mismatched built dependency artifact for named context "${alias}"`);
+    }
+    if (!['oci-image', 'provider'].includes(artifact.artifact_kind)) throw new Error(`Dependency "${alias}" is not an OCI-compatible provider artifact`);
+    const verifiedLayout = await verifyOciLayoutDirectory(artifact.layout_directory, {
+      manifestDigest: artifact.manifest_digest,
+      layoutDigest: artifact.layout_digest,
+    });
+    dependencyRecords.push({ alias, ...artifact, ...verifiedLayout });
+  }
+  const resolvedBuildIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts);
+  if (layoutDirectory !== undefined) {
+    const layout = resolve(layoutDirectory);
+    if (layout.includes(',')) throw new Error('OCI layout output path must not contain a comma');
+    if (isWithin(context.root, layout) || isWithin(layout, output) || isWithin(output, layout)) throw new Error('OCI layout output must be separate from the build context and archive output');
+    try { await lstat(layout); throw new Error(`Refusing to overwrite existing OCI layout output: ${layout}`); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+
   const args = [];
   if (driver === 'buildctl') {
     args.push('build', '--frontend', 'dockerfile.v0', '--local', `context=${context.root}`, '--local', `dockerfile=${context.root}`, '--opt', `filename=${context.metadata.containerfile}`, '--opt', `platform=${node.platform}`);
     for (const [name, value] of Object.entries(context.args.build_args).sort(([a], [b]) => a.localeCompare(b))) args.push('--opt', `build-arg:${name}=${value}`);
+    for (const artifact of dependencyRecords) {
+      args.push('--oci-layout', `${artifact.alias}=${artifact.layout_directory}`);
+      args.push('--opt', `context:${artifact.alias}=oci-layout://${artifact.alias}@${artifact.manifest_digest}`);
+    }
     args.push('--output', `type=oci,dest=${output}`);
   } else {
     args.push('buildx', 'build', '--platform', node.platform, '--file', join(context.root, context.metadata.containerfile), '--output', `type=oci,dest=${output}`, '--progress=plain');
     if (builder) args.push('--builder', builder);
     for (const [name, value] of Object.entries(context.args.build_args).sort(([a], [b]) => a.localeCompare(b))) args.push('--build-arg', `${name}=${value}`);
+    for (const artifact of dependencyRecords) args.push('--build-context', `${artifact.alias}=oci-layout://${encodeURI(artifact.layout_directory)}@${artifact.manifest_digest}`);
     args.push(context.root);
   }
-  return { driver, command: driver === 'buildctl' ? 'buildctl' : 'docker', args, contextDirectory: context.root, outputFile: output, buildIdentity: node.build_identity, artifactKind: node.artifact_kind, artifactInterfaces: node.artifact_interfaces || null };
+  return {
+    driver, command: driver === 'buildctl' ? 'buildctl' : 'docker', args,
+    contextDirectory: context.root, outputFile: output,
+    layoutDirectory: layoutDirectory ? resolve(layoutDirectory) : null,
+    buildIdentity: resolvedBuildIdentity, plannedBuildIdentity: node.build_identity,
+    artifactKind: node.artifact_kind, artifactInterfaces: node.artifact_interfaces || null,
+    dependencyArtifacts: dependencyRecords,
+  };
 }
 
 /** Execute only an invocation explicitly requested by the caller. */
-export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn, inspectArchiveImpl = inspectOciArchiveFile, inspectRootfsImpl = inspectOciRootfsFile } = {}) {
+export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn, inspectArchiveImpl = inspectOciArchiveFile, inspectRootfsImpl = inspectOciRootfsFile, materializeLayoutImpl = materializeOciLayoutArchive } = {}) {
   if (!invocation || !['buildctl', 'docker'].includes(invocation.command) || !Array.isArray(invocation.args)) throw new Error('Invalid BuildKit invocation');
   await new Promise((resolvePromise, rejectPromise) => {
     const child = spawnImpl(invocation.command, invocation.args, { cwd: invocation.contextDirectory, stdio: 'inherit', shell: false, windowsHide: true });
@@ -128,5 +215,6 @@ export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn,
   } else {
     inspection = await inspectArchiveImpl(invocation.outputFile);
   }
-  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection, ...(rootfs ? { rootfs } : {}) };
+  const layout = invocation.layoutDirectory ? await materializeLayoutImpl(invocation.outputFile, invocation.layoutDirectory) : null;
+  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, planned_build_identity: invocation.plannedBuildIdentity || invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection, ...(rootfs ? { rootfs } : {}), ...(layout ? { layout } : {}) };
 }

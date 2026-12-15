@@ -1,0 +1,75 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG PCRE2_VERSION=10.49
+ARG PCRE2_SHA256=53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384
+ARG PCRE2_SOURCE_URL=https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2
+ARG CPU_TARGET=generic
+ARG BUILD_JOBS=4
+ARG RUN_TESTS=1
+ARG BASE_CFLAGS="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/pcre2=."
+ARG BASE_LDFLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed"
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends build-essential ca-certificates curl bzip2 perl pkg-config; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /usr/src
+RUN set -eux; \
+    case "${CPU_TARGET}" in generic) cpu_flags="-march=x86-64 -mtune=generic" ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
+    case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
+    curl --fail --location --retry 3 --output "pcre2-${PCRE2_VERSION}.tar.gz" "${PCRE2_SOURCE_URL}"; \
+    printf '%s  %s\n' "${PCRE2_SHA256}" "pcre2-${PCRE2_VERSION}.tar.gz" | sha256sum --check --status; \
+    mkdir -p /usr/src/pcre2; \
+    tar --extract --bzip2 --file "pcre2-${PCRE2_VERSION}.tar.gz" --directory /usr/src/pcre2 --strip-components=1; \
+    cd /usr/src/pcre2; \
+    export CFLAGS="${BASE_CFLAGS} ${cpu_flags}"; \
+    export LDFLAGS="${BASE_LDFLAGS}"; \
+    ./configure --prefix=/usr/local/openresty/pcre2 --libdir=/usr/local/openresty/pcre2/lib \
+      --enable-jit --enable-shared --disable-static --enable-unicode --enable-pcre2-8 --disable-pcre2-16 --disable-pcre2-32; \
+    if ! make -j"${BUILD_JOBS}" > /tmp/pcre2-build.log 2>&1; then tail -n 160 /tmp/pcre2-build.log >&2; exit 1; fi; \
+    if [ "${RUN_TESTS}" = "1" ]; then if ! make check > /tmp/pcre2-test.log 2>&1; then tail -n 200 /tmp/pcre2-test.log >&2; exit 1; fi; fi; \
+    stage=/opt/forge/stage; development=/opt/forge/artifacts/development; runtime=/opt/forge/artifacts/runtime; \
+    make install DESTDIR="${stage}"; \
+    mkdir -p "${development}/usr/local/openresty/pcre2" "${runtime}/usr/local/openresty/pcre2/lib" /opt/forge/licenses/pcre2; \
+    cp -a "${stage}/usr/local/openresty/pcre2/include" "${development}/usr/local/openresty/pcre2/"; \
+    cp -a "${stage}/usr/local/openresty/pcre2/lib" "${development}/usr/local/openresty/pcre2/"; \
+    cp -a "${stage}/usr/local/openresty/pcre2/bin" "${development}/usr/local/openresty/pcre2/"; \
+    cp -a "${stage}/usr/local/openresty/pcre2/lib"/libpcre2-*.so* "${runtime}/usr/local/openresty/pcre2/lib/"; \
+    pcre_so="${runtime}/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"; \
+    test -s "${pcre_so}"; \
+    readelf -d "${pcre_so}" | grep -q 'SONAME.*libpcre2-8.so.0'; \
+    LD_LIBRARY_PATH="${runtime}/usr/local/openresty/pcre2/lib" ldd -r "${pcre_so}"; \
+    "${development}/usr/local/openresty/pcre2/bin/pcre2-config" --version | grep -Fx "${PCRE2_VERSION}"; \
+    jit_status=0; LD_LIBRARY_PATH="${stage}/usr/local/openresty/pcre2/lib" "${development}/usr/local/openresty/pcre2/bin/pcre2test" -C jit > /tmp/pcre2-jit-status.txt || jit_status=$?; \
+    test "${jit_status}" -eq 1; grep -Fx 1 /tmp/pcre2-jit-status.txt; \
+    jitusable_status=0; LD_LIBRARY_PATH="${stage}/usr/local/openresty/pcre2/lib" "${development}/usr/local/openresty/pcre2/bin/pcre2test" -C jitusable > /tmp/pcre2-jitusable-status.txt || jitusable_status=$?; \
+    test "${jitusable_status}" -eq 0; grep -Fx 0 /tmp/pcre2-jitusable-status.txt; \
+    install -m 0644 /usr/src/pcre2/LICENCE.md /opt/forge/licenses/pcre2/LICENCE.md; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    printf '{\n  "schemaVersion": 1,\n  "product": "pcre2-shared",\n  "version": "%s",\n  "source": {"url": "%s", "sha256": "%s"},\n  "target": {"architecture": "%s", "cpuTarget": "%s"},\n  "features": {"8bit": true, "16bit": false, "32bit": false, "shared": true, "static": false, "unicode": true, "jit": true},\n  "artifactInterfaces": {"development": "/opt/forge/artifacts/development", "runtime": "/opt/forge/artifacts/runtime"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "cflags": "%s", "ldflags": "%s", "testsRun": %s}\n}\n' \
+      "${PCRE2_VERSION}" "${PCRE2_SOURCE_URL}" "${PCRE2_SHA256}" "$(dpkg --print-architecture)" "${CPU_TARGET}" \
+      "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler}" "${BASE_CFLAGS} ${cpu_flags}" "${BASE_LDFLAGS}" "${RUN_TESTS}" \
+      > /opt/forge/metadata.json
+
+FROM scratch AS artifact
+ARG PCRE2_VERSION=10.49
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - shared PCRE2 provider" \
+      org.opencontainers.image.description="OpenResty-compatible PCRE2 10.49 shared library with JIT" \
+      org.opencontainers.image.version="${PCRE2_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="pcre2-shared" io.system-atlas-factory.cpu-target="${CPU_TARGET}" io.system-atlas-factory.pcre2-jit="true"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

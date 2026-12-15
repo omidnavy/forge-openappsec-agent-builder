@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "product": "suricata",
+  "atlasName": "Surita",
+  "capability": "Network Inspection and Inline IPS",
+  "version": "8.0.8",
+  "source": {
+    "repository": "https://github.com/OISF/suricata",
+    "tag": "suricata-8.0.8",
+    "commit": "89d2ac5e371873c32c8acbd7a02170a99c39bb0c",
+    "tagObject": "cb4edf46f2150e0fc2cc73cbea8fb189ab48459b",
+    "publishedAt": "2026-10-29T20:19:51Z",
+    "signatureStatus": {
+      "verified": false,
+      "reason": "bad_email",
+      "note": "The annotated tag contains a signature, but GitHub does not report it as verified. The immutable commit and critical source Git blob IDs are pinned; no cryptographic signature-verification claim is made."
+    },
+    "gitBlobPins": {
+      "configure.ac": "9b2c9b28359f34410559db06293a9b031ffd37e5",
+      "autogen.sh": "a40d3f90e8c092ffa9b961db5ec0c5e5fa50f500",
+      "Makefile.am": "e99cea855b299aa6dd14df3988f237fabd70bf87",
+      "rust/Makefile.am": "7bb37c6050590833d7627056d40aaa50e52e36ec",
+      "rust/Cargo.lock.in": "6cd2b598580f57e0bfcebe5d67425d1d65fd3744",
+      "LICENSE": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+      "suricata.yaml.in": "53485cc45d8a3c40e48662272079893c72343e6d"
+    },
+    "rustLockTemplate": "rust/Cargo.lock.in",
+    "license": "GPL-2.0-only"
+  },
+  "target": {
+    "platform": "linux/amd64",
+    "architecture": "x86_64",
+    "cpuTarget": "generic",
+    "flags": [
+      "-march=x86-64",
+      "-mtune=generic"
+    ]
+  },
+  "dependencies": {
+    "sourceBuiltProviders": [
+      {
+        "product": "vectorscan",
+        "version": "5.4.14",
+        "image": "localhost/forge/vectorscan:5.4.14-generic",
+        "api": "Hyperscan-compatible libhs",
+        "sourceCommit": "57b313cfe740395ccfeb902951d3805592be115f",
+        "licenseNotices": [
+          "/opt/forge/licenses/vectorscan/LICENSE",
+          "/opt/forge/licenses/simde/COPYING",
+          "/opt/forge/licenses/boost/copyright"
+        ]
+      },
+      {
+        "product": "pcre2-shared",
+        "version": "10.49",
+        "image": "localhost/forge/pcre2-shared:10.49-generic",
+        "sourceSha256": "53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384",
+        "features": [
+          "8-bit",
+          "Unicode",
+          "JIT",
+          "shared"
+        ],
+        "licenseNotices": [
+          "/opt/forge/licenses/pcre2/LICENCE.md"
+        ]
+      },
+      {
+        "product": "zlib-shared",
+        "version": "1.4",
+        "image": "localhost/forge/zlib-shared:1.4-generic",
+        "sourceCommit": "99623ef7097352da7993ba614161fd6a311e046e",
+        "sourceSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+        "features": [
+          "shared",
+          "SONAME libz.so.1"
+        ],
+        "licenseNotices": [
+          "/opt/forge/licenses/zlib/LICENSE"
+        ]
+      }
+    ],
+    "debianBuildPackages": [
+      "autoconf",
+      "automake",
+      "build-essential",
+      "ca-certificates",
+      "file",
+      "git",
+      "jq",
+      "libcap-ng-dev",
+      "libjansson-dev",
+      "libmagic-dev",
+      "libmagic-mgc",
+      "libpcap-dev",
+      "libtool",
+      "libyaml-dev",
+      "make",
+      "pkg-config",
+      "python3",
+      "python3-yaml",
+      "rustc",
+      "cargo",
+      "cbindgen",
+      "libnetfilter-queue-dev",
+      "libnfnetlink-dev"
+    ],
+    "debianRuntimePackages": [
+      "libcap-ng0",
+      "libdbus-1-3",
+      "libgcc-s1",
+      "libjansson4",
+      "libmagic1t64",
+      "libmagic-mgc",
+      "libpcap0.8t64",
+      "libstdc++6",
+      "libyaml-0-2",
+      "libnetfilter-queue1",
+      "libnfnetlink0"
+    ],
+    "debianSnapshot": "20261209T000000Z",
+    "rustPackageVersion": "1.85.1+dfsg1-1+deb13u1",
+    "cbindgenPackageVersion": "0.27.0-1+b4",
+    "minimumRustVersion": "1.75.0"
+  },
+  "build": {
+    "configureOptions": [
+      "--prefix=/usr",
+      "--sysconfdir=/etc",
+      "--localstatedir=/var",
+      "--datadir=/usr/share",
+      "--disable-gccmarch-native",
+      "--enable-gccprotect",
+      "--enable-af-packet",
+      "--disable-af-xdp",
+      "--enable-nfqueue",
+      "--disable-nflog",
+      "--disable-dpdk",
+      "--disable-pfring",
+      "--disable-netmap",
+      "--enable-libmagic",
+      "--with-libpcre2-includes=/usr/local/openresty/pcre2/include",
+      "--with-libpcre2-libraries=/usr/local/openresty/pcre2/lib",
+      "--with-zlib-includes=/usr/local/openresty/zlib/include",
+      "--with-zlib-libraries=/usr/local/openresty/zlib/lib",
+      "--with-libhs-includes=/usr/local/forge/vectorscan/include/hs",
+      "--with-libhs-libraries=/usr/local/forge/vectorscan/lib"
+    ],
+    "tests": {
+      "upstream": "timeout --signal=INT --kill-after=30s 18m make check",
+      "runtimeSmoke": "Python-generated Ethernet/IPv4/TCP/HTTP PCAP with SID 9000001; alert and HTTP EVE JSON assertions",
+      "runtimeContainer": "non-root UID/GID 65532, read-only root, no capabilities, no-new-privileges, offline PCAP processing",
+      "nfqueueSmoke": "Disposable nftables loopback queue; allowed TCP flow forwarded, blocked TCP flow emits EVE SID 9000002 with action=blocked"
+    },
+    "cargoLockEnforcement": "CARGO wrapper injects --locked for build, test, check, fetch and metadata; rust/Cargo.lock.in blob is rechecked after build"
+  },
+  "features": {
+    "passiveObservationDefault": true,
+    "afPacket": true,
+    "afPacketIds": true,
+    "afPacketL2Ips": true,
+    "nfqueue": true,
+    "nfqueueL3Ips": true,
+    "pcapFileInput": true,
+    "eveJson": true,
+    "hyperscanCompatibleVectorscan": true,
+    "pcre2": true,
+    "zlib": true,
+    "libmagic": true,
+    "libcapNg": true,
+    "nflog": false,
+    "afXdp": false,
+    "ebpf": false,
+    "dpdk": false,
+    "pfRing": false,
+    "netmap": false,
+    "inlineIps": true,
+    "firewallManagement": false,
+    "rulesetIncluded": false
+  },
+  "runtime": {
+    "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "user": "65532:65532",
+    "readOnlyRootSupported": true,
+    "writablePaths": [
+      "/var/log/suricata",
+      "/var/lib/suricata",
+      "/run"
+    ],
+    "configuration": "/etc/suricata/suricata.yaml",
+    "defaultRules": "none; Atlas owns ruleset lifecycle",
+    "eveOutput": "/var/log/suricata/eve.json",
+    "stopSignal": "SIGINT",
+    "defaultProfile": "observe",
+    "supportedProfiles": [
+      "af-packet-ids",
+      "af-packet-l2-ips",
+      "nfqueue-l3-ips"
+    ],
+    "firewallPolicyOwner": "Atlas Guardians",
+    "nfqueueTest": "Loopback-only Linux NFQUEUE verdict test with temporary nftables rules"
+  },
+  "integration": {
+    "observer": "Surita",
+    "behaviorAnalyst": "Ricata",
+    "crowdsecHubCollection": "crowdsecurity/suricata",
+    "collectionIsOptional": true,
+    "missionControlRequired": false,
+    "eveFileIsReadOnlySharedInput": true
+  }
+}

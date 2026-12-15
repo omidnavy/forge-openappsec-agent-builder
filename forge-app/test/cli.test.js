@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const cli = resolve(appRoot, 'src', 'cli.js');
+
+function run(...args) {
+  return spawnSync(process.execPath, [cli, ...args], {
+    cwd: resolve(appRoot, '..'),
+    encoding: 'utf8',
+  });
+}
+
+test('prints help without requiring a product catalogue migration', () => {
+  const result = run('--help');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Forge — System Atlas Factory build engine/);
+  assert.match(result.stdout, /doctor/);
+  assert.match(result.stdout, /profiles/);
+});
+
+test('prints the application version', () => {
+  const result = run('--version');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '0.1.0');
+});
+
+test('rejects unknown commands', () => {
+  const result = run('not-a-command');
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /Unknown command/);
+});
+
+test('doctor recognizes the existing reference corpus', () => {
+  const result = run('doctor');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /PASS  Forge reference catalogue/);
+  assert.match(result.stdout, /application foundation only/);
+});
+
+test('catalogue command lists manifest-backed and legacy products', () => {
+  const result = run('catalogue');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Forge product catalogue: 23 products/);
+  assert.match(result.stdout, /Manifest-backed: 2 \| Legacy: 21 \| Invalid: 0/);
+});
+
+test('profiles command lists the supported x86-64 optimization levels', () => {
+  const result = run('profiles');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /generic/);
+  assert.match(result.stdout, /x86-64-v2/);
+  assert.match(result.stdout, /x86-64-v3/);
+  assert.match(result.stdout, /x86-64-v4/);
+});
+
+test('profiles command emits machine-readable JSON', () => {
+  const result = run('profiles', '--json');
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.architecture, 'x86_64');
+  assert.equal(parsed.profiles.length, 34);
+  assert.equal(parsed.profiles.filter((profile) => profile.vendor === 'intel').length, 21);
+  assert.equal(parsed.profiles.filter((profile) => profile.vendor === 'amd').length, 9);
+});

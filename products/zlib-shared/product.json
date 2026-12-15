@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "zlib-shared",
+  "name": "zlib shared provider",
+  "description": "Source-built zlib shared-library provider for native consumers.",
+  "artifact_kinds": ["provider"],
+  "default_version": "1.4",
+  "supported_platforms": ["linux/amd64"],
+  "cpu_profiles": ["generic"],
+  "tags": ["compression", "shared-library", "provider"]
+}

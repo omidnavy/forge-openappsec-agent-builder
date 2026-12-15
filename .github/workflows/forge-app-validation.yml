@@ -1,0 +1,34 @@
+name: Forge application validation
+
+on:
+  push:
+    branches:
+      - forge-app-validation-2796d84
+    paths:
+      - "forge-app/**"
+      - "products/**"
+      - ".github/workflows/forge-app-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-app-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Forge Node.js 22 test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out validation snapshot
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run syntax checks and complete test suite
+        working-directory: forge-app
+        run: npm run check

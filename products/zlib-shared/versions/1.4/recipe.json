@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "upstream_version": "1.4",
+  "recipe_revision": 1,
+  "source": {
+    "kind": "archive",
+    "url": "https://www.zlib.net/zlib-1.4.tar.gz",
+    "revision": "99623ef7097352da7993ba614161fd6a311e046e",
+    "checksum": "sha256:02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584"
+  },
+  "dependencies": [],
+  "artifact": {
+    "kind": "provider",
+    "name": "zlib-shared",
+    "platforms": ["linux/amd64"]
+  },
+  "cpu_profiles": ["generic"],
+  "validation": [
+    "upstream make test",
+    "verify shared-library SONAME libz.so.1",
+    "link and execute a zlibVersion() consumer smoke test"
+  ]
+}

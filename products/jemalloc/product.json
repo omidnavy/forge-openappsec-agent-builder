@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "jemalloc",
+  "name": "jemalloc shared allocator provider",
+  "description": "Source-built jemalloc provider with development and runtime library interfaces.",
+  "artifact_kinds": ["provider"],
+  "default_version": "5.4.0",
+  "supported_platforms": ["linux/amd64"],
+  "cpu_profiles": ["generic"],
+  "tags": ["allocator", "shared-library", "provider"]
+}

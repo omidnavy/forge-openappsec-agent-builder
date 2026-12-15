@@ -97,7 +97,7 @@ async function readJson(handle, entries, digest) {
   if (entry.size) await handle.read(bytes, 0, entry.size, entry.offset);
   try { return JSON.parse(bytes.toString('utf8')); } catch { fail('malformed OCI JSON blob'); }
 }
-async function verifyLayer(filePath, handle, entries, layer, expectedDiffId, rootfs = null) {
+async function verifyLayer(filePath, handle, entries, layer, expectedDiffId, rootfs = null, rootfsOptions = {}) {
   const path = 'blobs/sha256/' + layer.digest.slice(7);
   const entry = entries.get(path);
   if (!entry || entry.size !== layer.size) fail('layer blob missing or size mismatch: ' + path);
@@ -116,7 +116,7 @@ async function verifyLayer(filePath, handle, entries, layer, expectedDiffId, roo
         callback(null, chunk);
       }
     });
-    await applyOciLayerTarStream(stream.pipe(hashing), rootfs);
+    await applyOciLayerTarStream(stream.pipe(hashing), rootfs, rootfsOptions);
     actual = 'sha256:' + hash.digest('hex');
   } else {
     for await (const chunk of stream) {
@@ -179,7 +179,7 @@ export async function inspectOciLayerDiffIdsFile(filePath) {
   }
 }
 
-async function inspectManifestRootfs(filePath, handle, entries, descriptor, seen, results) {
+async function inspectManifestRootfs(filePath, handle, entries, descriptor, seen, results, rootfsOptions = {}) {
   if (seen.has(descriptor.digest)) return;
   seen.add(descriptor.digest);
   const manifest = await readJson(handle, entries, descriptor.digest);
@@ -188,20 +188,20 @@ async function inspectManifestRootfs(filePath, handle, entries, descriptor, seen
   if (!config.rootfs || config.rootfs.type !== 'layers' || !Array.isArray(config.rootfs.diff_ids) || config.rootfs.diff_ids.length !== manifest.layers.length) fail('config DiffID count does not match image layers');
   const rootfs = new Map(), layers = [];
   for (let i = 0; i < manifest.layers.length; i++) {
-    layers.push(await verifyLayer(filePath, handle, entries, manifest.layers[i], config.rootfs.diff_ids[i], rootfs));
+    layers.push(await verifyLayer(filePath, handle, entries, manifest.layers[i], config.rootfs.diff_ids[i], rootfs, rootfsOptions));
   }
   results.push({ os: config.os, architecture: config.architecture, layers, rootfs });
 }
-async function inspectIndexRootfs(filePath, handle, entries, descriptor, seen, results) {
+async function inspectIndexRootfs(filePath, handle, entries, descriptor, seen, results, rootfsOptions = {}) {
   if (descriptor.mediaType === 'application/vnd.oci.image.manifest.v1+json') {
-    await inspectManifestRootfs(filePath, handle, entries, descriptor, seen, results);
+    await inspectManifestRootfs(filePath, handle, entries, descriptor, seen, results, rootfsOptions);
     return;
   }
   if (descriptor.mediaType !== 'application/vnd.oci.image.index.v1+json') fail('unsupported index descriptor mediaType');
   if (seen.has(descriptor.digest)) return;
   seen.add(descriptor.digest);
   const index = await readJson(handle, entries, descriptor.digest);
-  for (const child of index.manifests || []) await inspectIndexRootfs(filePath, handle, entries, child, seen, results);
+  for (const child of index.manifests || []) await inspectIndexRootfs(filePath, handle, entries, child, seen, results, rootfsOptions);
 }
 function inspectRequirements(rootfs, { requiredPaths = [], requiredHeaders = [], requiredSonames = [] }) {
   const resolveFile = (path) => {

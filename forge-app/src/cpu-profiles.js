@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { validateManifest } from './catalogue.js';
 
 const APP_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -68,7 +70,7 @@ export function probeCompilerTarget(profileId, toolchain, binary) {
   const languages = toolchain === 'rust' ? ['rust'] : ['c', 'c++'];
   const checks = languages.map((language) => {
     const args = language === 'rust'
-      ? [...target.args, '--target', 'x86_64-unknown-linux-gnu', '--emit=metadata', '-o', '/dev/null', '-']
+      ? [...target.args, '--target', 'x86_64-unknown-linux-gnu', '--emit=metadata', '-o', join(tmpdir(), `forge-rust-probe-${process.pid}-${profileId}.rmeta`), '-']
       : [...target.args, '-x', language, '-fsyntax-only', '-'];
     const source = language === 'rust'
       ? 'fn main() {}\n'

@@ -253,7 +253,7 @@ test('allows an explicitly generic-baseline dependency under an optimized root',
   assert.deepEqual(plan.build_order.map((node) => [node.product, node.cpu_profile]), [
     ['lib', 'generic'], ['app', 'haswell'],
   ]);
-  assert.match(plan.limitations.join(' '), /ABI\/interface compatibility/);
+  assert.match(plan.limitations.join(' '), /no declared artifact interface contract/);
 });
 
 test('does not silently treat an undeclared optimized dependency as generic-baseline', () => {

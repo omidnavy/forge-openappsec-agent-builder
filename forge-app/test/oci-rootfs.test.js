@@ -55,7 +55,7 @@ test('applies opaque whiteouts to hide lower directory contents but keeps same-l
 test('resolves safe symlink and hardlink chains to regular files', async () => {
   const rootfs = await apply(tar([
     { name: 'usr/lib/libz.so.1.4', data: Buffer.from('library') },
-    { name: 'usr/lib/libz.so.1', type: '2', link: 'libz.so.1.4' },
+    { name: 'usr/lib/libz.so.1', type: '2', link: '/usr/lib/libz.so.1.4' },
     { name: 'usr/lib/libz-current', type: '1', link: 'usr/lib/libz.so.1.4' }
   ]));
   assert.equal(resolveOciRootfsPath(rootfs, 'usr/lib/libz.so.1').path, 'usr/lib/libz.so.1.4');

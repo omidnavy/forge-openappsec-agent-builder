@@ -18,7 +18,7 @@ function number(bytes, label) {
 }
 function normalizeArchivePath(value) {
   if (typeof value !== 'string' || !value || value.startsWith('/') || value.includes('\\')) fail('unsafe path');
-  const parts = value.replace(/\\/+$/, '').split('/');
+  const parts = value.replace(/\/+$/, '').split('/');
   if (parts.some((part) => !part || part === '.' || part === '..')) fail('unsafe path: ' + value);
   return parts.join('/');
 }
@@ -69,8 +69,8 @@ class StreamReader {
   async end() { await this.fill(1); return this.done && this.buffer.length === 0; }
 }
 function resolveSymlink(path, target) {
-  if (typeof target !== 'string' || !target || target.startsWith('/') || target.includes('\\')) fail('unsafe symlink target for ' + path);
-  const stack = path.split('/').slice(0, -1);
+  if (typeof target !== 'string' || !target || target.includes('\\')) fail('unsafe symlink target for ' + path);
+  const stack = target.startsWith('/') ? [] : path.split('/').slice(0, -1);
   for (const part of target.split('/')) {
     if (!part || part === '.') continue;
     if (part === '..') {
@@ -116,6 +116,7 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
     const name = field(header.subarray(0, 100));
     const prefix = field(header.subarray(345, 500));
     const headerPath = prefix ? prefix + '/' + name : name;
+    if (++entryCount > 1000000) fail('layer contains too many TAR entries');
     const size = number(header.subarray(124, 136), 'entry size');
     const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
     const linkHeader = field(header.subarray(157, 257));
@@ -125,8 +126,8 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
       await reader.skip((BLOCK - size % BLOCK) % BLOCK);
       if (type === 'x') pax = parsePax(data);
       else if (type === 'g') globalPax = { ...globalPax, ...parsePax(data) };
-      else if (type === 'L') longName = data.toString('utf8').replace(/\\0.*$/s, '').replace(/\\n$/, '');
-      else longLink = data.toString('utf8').replace(/\\0.*$/s, '').replace(/\\n$/, '');
+      else if (type === 'L') longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
+      else longLink = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
       continue;
     }
     const meta = { ...globalPax, ...pax };
@@ -173,7 +174,6 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
     } else {
       fail('unsupported TAR entry type: ' + type);
     }
-    if (++entryCount > 1000000) fail('layer contains too many entries');
   }
   if (zeroBlocks !== 2) fail('TAR end marker missing');
   // Consume and validate remaining TAR padding without retaining it.

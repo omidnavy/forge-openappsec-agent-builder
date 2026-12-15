@@ -42,6 +42,7 @@ test('creates a deterministic Factory handoff manifest with actual dependency an
   assert.equal(first.source.sha256, digest('c'));
   assert.equal(first.target.cpu_profile, 'generic');
   assert.equal(first.build.identity, digest('7'));
+  assert.equal(first.build.producer_toolchain, null);
   assert.equal(first.build.source_date_epoch, 1700000000);
   assert.equal(first.dependencies[0].manifest_digest, 'sha256:' + digest('4'));
   assert.equal(first.artifact.sha256, digest('b'));

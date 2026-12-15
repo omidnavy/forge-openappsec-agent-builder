@@ -29,11 +29,21 @@ function tar(entries) {
   blocks.push(Buffer.alloc(1024));
   return Buffer.concat(blocks);
 }
-const apply = (bytes, rootfs = new Map()) => applyOciLayerTarStream(Readable.from([bytes]), rootfs);
+const apply = (bytes, rootfs = new Map(), options = {}) => applyOciLayerTarStream(Readable.from([bytes]), rootfs, options);
 
 test('indexes regular files without retaining their payload bytes', async () => {
   const rootfs = await apply(tar([{ name: 'usr/include/zlib.h', data: Buffer.from('header') }]));
   assert.deepEqual(rootfs.get('usr/include/zlib.h'), { type: 'file', size: 6 });
+});
+
+test('captures only allowlisted files within their byte limit', async () => {
+  const rootfs = await apply(tar([
+    { name: 'opt/forge/metadata.json', data: Buffer.from('{"ok":true}') },
+    { name: 'var/large.bin', data: Buffer.alloc(4096, 1) },
+  ]), new Map(), { captureFiles: { '/opt/forge/metadata.json': 64 } });
+  assert.equal(rootfs.get('opt/forge/metadata.json').content.toString(), '{"ok":true}');
+  assert.equal(Object.hasOwn(rootfs.get('var/large.bin'), 'content'), false);
+  await assert.rejects(apply(tar([{ name: 'opt/forge/metadata.json', data: Buffer.alloc(65) }]), new Map(), { captureFiles: { '/opt/forge/metadata.json': 64 } }), /exceeds configured limit/);
 });
 
 test('applies whiteouts to remove lower-layer paths and descendants', async () => {

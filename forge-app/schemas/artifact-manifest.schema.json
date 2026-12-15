@@ -43,6 +43,18 @@
         "builder": { "type": ["string", "null"] },
         "build_context": { "type": ["object", "null"] },
         "containerfile_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "producer_toolchain": {
+          "type": ["object", "null"],
+          "required": ["toolchain", "compiler_version", "target_triple", "cpu_profile", "cpu_compiler_args"],
+          "properties": {
+            "toolchain": { "type": "string", "minLength": 1 },
+            "compiler_version": { "type": "string", "minLength": 1 },
+            "target_triple": { "type": "string", "minLength": 1 },
+            "cpu_profile": { "type": "string", "minLength": 1 },
+            "cpu_compiler_args": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": false
+        },
         "source_date_epoch": { "type": ["integer", "null"], "minimum": 0 }
       }
     },

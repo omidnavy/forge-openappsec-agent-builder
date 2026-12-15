@@ -114,9 +114,13 @@ function applyAdditions(rootfs, additions) {
  * entries to a rootfs index. File bytes are skipped, never retained.
  * Map values are { type: 'file'|'symlink'|'hardlink', size, link? }.
  */
-export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
+export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captureFiles = {} } = {}) {
   const reader = new StreamReader(stream);
   const additions = new Map(), whiteouts = [], opaqueDirs = [];
+  const captureLimits = new Map(Object.entries(captureFiles).map(([path, limit]) => [
+    normalizeArchivePath(path.startsWith('/') ? path.slice(1) : path), limit
+  ]));
+  for (const [path, limit] of captureLimits) if (!Number.isSafeInteger(limit) || limit < 0) fail('invalid capture size limit for ' + path);
   let zeroBlocks = 0, pax = {}, globalPax = {}, longName = null, longLink = null;
   let entryCount = 0;
   while (true) {
@@ -177,8 +181,16 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
         continue;
       }
       if (additions.has(path)) fail('duplicate path within layer: ' + path);
-      additions.set(path, { type: 'file', size });
-      await reader.skip(padded);
+      if (captureLimits.has(path)) {
+        const limit = captureLimits.get(path);
+        if (size > limit) fail('captured file exceeds configured limit: ' + path);
+        const content = await reader.read(size);
+        additions.set(path, { type: 'file', size, content: Buffer.from(content) });
+        await reader.skip(padded - size);
+      } else {
+        additions.set(path, { type: 'file', size });
+        await reader.skip(padded);
+      }
     } else if (type === '2') {
       if (size !== 0) fail('symlink entry contains data');
       const resolved = resolveSymlink(path, link);

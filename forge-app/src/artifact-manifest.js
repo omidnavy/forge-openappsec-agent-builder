@@ -54,6 +54,7 @@ export function createArtifactManifest({ node, recipe, result, driver, builder =
       identity: result.build_identity, planned_identity: result.planned_build_identity,
       driver, builder: builder || null, build_context: node.build_context,
       containerfile_sha256: node.build_context?.containerfile_sha256 || null,
+      producer_toolchain: result.producer_toolchain || null,
       source_date_epoch: recipe.source_date_epoch ?? null,
     },
     dependencies: dependencyRecords,

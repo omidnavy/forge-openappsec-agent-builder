@@ -94,17 +94,20 @@ RUN set -eux; \
     done; \
     install -m 0644 /usr/src/jemalloc/COPYING /opt/forge/licenses/jemalloc/COPYING; \
     json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }; \
-    compiler="$(cc --version | sed -n '1p')"; \
+    compiler="$(gcc --version | sed -n '1p')"; \
+    compiler_version="$(gcc -dumpfullversion -dumpversion)"; \
     cflags_json="$(json_escape "${CFLAGS}")"; \
     cxxflags_json="$(json_escape "${CXXFLAGS}")"; \
     ldflags_json="$(json_escape "${LDFLAGS}")"; \
     compiler_json="$(json_escape "${compiler}")"; \
     source_url_json="$(json_escape "${source_url}")"; \
-    printf '{\n  "schemaVersion": 1,\n  "product": "jemalloc",\n  "version": "%s",\n  "buildVersion": "%s",\n  "source": {"url": "%s", "sha256": "%s"},\n  "target": {"architecture": "%s", "gnuTriplet": "%s", "cpuTarget": "%s"},\n  "artifactInterfaces": {"development": "/opt/forge/artifacts/development", "runtime": "/opt/forge/artifacts/runtime"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "cflags": "%s", "cxxflags": "%s", "ldflags": "%s", "testsRun": %s}\n}\n' \
+    cpu_args_json="$(printf '%s' "${CPU_CFLAGS}" | awk '{for(i=1;i<=NF;i++) if($i ~ /^-march=/ || $i ~ /^-mtune=/) {if(n++) printf ","; printf "\\"%s\\"",$i}}')"; \
+    printf '{\n  "schemaVersion": 1,\n  "product": "jemalloc",\n  "version": "%s",\n  "buildVersion": "%s",\n  "source": {"url": "%s", "sha256": "%s"},\n  "target": {"architecture": "%s", "gnuTriplet": "%s", "cpuTarget": "%s"},\n  "artifactInterfaces": {"development": "/opt/forge/artifacts/development", "runtime": "/opt/forge/artifacts/runtime"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "compilerVersion": "%s", "cflags": "%s", "cxxflags": "%s", "ldflags": "%s", "testsRun": %s},\n  "forgeBuild": {"schemaVersion":1,"toolchain":"gcc","compilerVersion":"%s","targetTriple":"%s","cpuProfile":"%s","cpuCompilerArgs":[%s]}\n}\n' \
         "${JEMALLOC_VERSION}" "${JEMALLOC_VERSION_FULL}" "${source_url_json}" "${JEMALLOC_SHA256}" \
         "$(dpkg --print-architecture)" "${host_triple}" "${CPU_TARGET}" \
-        "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler_json}" \
+        "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler_json}" "${compiler_version}" \
         "${cflags_json}" "${cxxflags_json}" "${ldflags_json}" "${RUN_TESTS}" \
+        "${compiler_version}" "${host_triple}" "${CPU_TARGET}" "${cpu_args_json}" \
         > /opt/forge/metadata.json
 
 FROM scratch AS artifact

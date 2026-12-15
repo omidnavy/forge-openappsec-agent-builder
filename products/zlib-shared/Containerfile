@@ -55,8 +55,11 @@ RUN set -eux; \
     LD_LIBRARY_PATH="$run/usr/local/openresty/zlib/lib" /tmp/zlib-version | grep -E "^$version([.]|$)"; \
     install -m 0644 /usr/src/zlib/LICENSE /opt/forge/licenses/zlib/LICENSE; \
     compiler="$(cc --version | sed -n '1p')"; \
+    compiler_version="$(cc -dumpfullversion -dumpversion)"; \
+    target_triple="$(cc -dumpmachine)"; \
     jq --arg compiler "$compiler" --arg cpu "$CPU_TARGET" --arg flags "$cflags" \
-      '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"make-test"}}' \
+       --arg compiler_version "$compiler_version" --arg target_triple "$target_triple" \
+       '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"make-test"}, forgeBuild: {schemaVersion:1,toolchain:"gcc",compilerVersion:$compiler_version,targetTriple:$target_triple,cpuProfile:$cpu,cpuCompilerArgs:($flags|split(" ")|map(select(startswith("-march=") or startswith("-mtune="))))}}' \
       /usr/share/forge/source.lock > /opt/forge/metadata.json; \
     cp /usr/share/forge/source.lock /opt/forge/source.lock
 FROM scratch AS artifact

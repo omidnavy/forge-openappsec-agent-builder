@@ -245,14 +245,21 @@ export async function inspectOciRootfsFile(filePath, requirements = {}) {
     let index;
     try { index = JSON.parse(indexBytes.toString('utf8')); } catch { fail('malformed index.json'); }
     const results = [], seen = new Set();
-    for (const descriptor of index.manifests || []) await inspectIndexRootfs(filePath, handle, entries, descriptor, seen, results);
+    const rootfsOptions = { captureFiles: options.captureFiles || {} };
+    for (const descriptor of index.manifests || []) await inspectIndexRootfs(filePath, handle, entries, descriptor, seen, results, rootfsOptions);
     if (!results.length) fail('no image manifests found');
     return {
       image_count: results.length,
       images: results.map(({ rootfs, ...image }) => ({
         ...image,
         rootfs_entry_count: rootfs.size,
-        requirements: inspectRequirements(rootfs, requirements)
+        requirements: inspectRequirements(rootfs, requirements),
+        captured_files: Object.fromEntries(Object.keys(rootfsOptions.captureFiles).flatMap((path) => {
+          try {
+            const resolved = resolveOciRootfsPath(rootfs, path);
+            return resolved.entry.content ? [[path, resolved.entry.content.toString('utf8')]] : [];
+          } catch { return []; }
+        }))
       })),
       verified_layer_count: results.reduce((sum, image) => sum + image.layers.length, 0)
     };

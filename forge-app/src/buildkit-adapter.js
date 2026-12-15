@@ -205,6 +205,7 @@ export async function createBuildKitInvocation({
     layoutDirectory: layoutDirectory ? resolve(layoutDirectory) : null,
     buildIdentity: resolvedBuildIdentity, plannedBuildIdentity: node.build_identity,
     artifactKind: node.artifact_kind, artifactInterfaces: node.artifact_interfaces || null,
+    expectedProducer: node.artifact_interfaces ? { toolchain: node.toolchain, cpu_profile: node.cpu_profile, compiler_args: node.compiler_args } : null,
     dependencyArtifacts: dependencyRecords,
   };
 }
@@ -227,17 +228,36 @@ export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn,
   const provides = invocation.artifactInterfaces?.provides || [];
   const requiredHeaders = [...new Set(provides.flatMap((item) => item.headers || []))].sort();
   const requiredSonames = [...new Set(provides.flatMap((item) => (item.libraries || []).map((library) => library.soname).filter(Boolean)))].sort();
-  let inspection, rootfs;
-  if (requiredHeaders.length || requiredSonames.length) {
-    rootfs = await inspectRootfsImpl(invocation.outputFile, { requiredHeaders, requiredSonames });
+  let inspection, rootfs, producerToolchain = null;
+  if (requiredHeaders.length || requiredSonames.length || invocation.expectedProducer) {
+    rootfs = await inspectRootfsImpl(invocation.outputFile, { requiredHeaders, requiredSonames }, {
+      captureFiles: invocation.expectedProducer ? { '/opt/forge/metadata.json': 65536 } : {},
+    });
     const invalid = (rootfs.images || []).filter((image) => !image.requirements?.valid);
     if (!rootfs.images?.length || invalid.length) {
       throw new Error('Built OCI artifact does not satisfy its declared filesystem interfaces: ' + JSON.stringify(invalid.map((image) => image.requirements)));
+    }
+    if (invocation.expectedProducer) {
+      if (rootfs.images.length !== 1) throw new Error('Provider OCI artifact must contain exactly one image for producer metadata verification');
+      const raw = rootfs.images[0].captured_files?.['/opt/forge/metadata.json'];
+      if (!raw) throw new Error('Provider OCI artifact is missing bounded /opt/forge/metadata.json');
+      let metadata;
+      try { metadata = JSON.parse(raw); } catch { throw new Error('Provider /opt/forge/metadata.json is not valid JSON'); }
+      const evidence = metadata.forgeBuild;
+      if (!evidence || evidence.schemaVersion !== 1 || evidence.toolchain !== invocation.expectedProducer.toolchain ||
+          evidence.cpuProfile !== invocation.expectedProducer.cpu_profile || typeof evidence.compilerVersion !== 'string' ||
+          !evidence.compilerVersion || typeof evidence.targetTriple !== 'string' || !evidence.targetTriple ||
+          !Array.isArray(evidence.cpuCompilerArgs) ||
+          JSON.stringify(evidence.cpuCompilerArgs) !== JSON.stringify(invocation.expectedProducer.compiler_args)) {
+        throw new Error('Provider producer compiler/profile metadata does not match the Forge build plan: ' + JSON.stringify(evidence || null));
+      }
+      producerToolchain = { toolchain: evidence.toolchain, compiler_version: evidence.compilerVersion,
+        target_triple: evidence.targetTriple, cpu_profile: evidence.cpuProfile, cpu_compiler_args: evidence.cpuCompilerArgs };
     }
     inspection = { image_count: rootfs.image_count, verified_layer_count: rootfs.verified_layer_count };
   } else {
     inspection = await inspectArchiveImpl(invocation.outputFile);
   }
   const layout = invocation.layoutDirectory ? await materializeLayoutImpl(invocation.outputFile, invocation.layoutDirectory) : null;
-  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, planned_build_identity: invocation.plannedBuildIdentity || invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection, ...(rootfs ? { rootfs } : {}), ...(layout ? { layout } : {}) };
+  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, planned_build_identity: invocation.plannedBuildIdentity || invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection, ...(rootfs ? { rootfs } : {}), ...(producerToolchain ? { producer_toolchain: producerToolchain } : {}), ...(layout ? { layout } : {}) };
 }

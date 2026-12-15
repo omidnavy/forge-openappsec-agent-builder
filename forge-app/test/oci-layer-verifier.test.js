@@ -152,3 +152,10 @@ test('does not remove an existing directory when OCI layout materialization is r
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('captures an allowlisted file from a verified OCI rootfs', async () => {
+  await withArchive({}, async (file) => {
+    const result = await inspectOciRootfsFile(file, {}, { captureFiles: { '/atlas-proof.txt': 128 } });
+    assert.equal(result.images[0].captured_files['/atlas-proof.txt'], 'verified layer contents\\n');
+  });
+});

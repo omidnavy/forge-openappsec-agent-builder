@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { assessCompilerCapability } from './compiler-capabilities.js';
 import { getCpuProfile, resolveCpuProfile } from './cpu-profiles.js';
+import { renderBuildArguments } from './containerfile-generator.js';
 
 function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
@@ -211,6 +212,7 @@ export function createBuildPlan({
       context_digest: contextEvidence.context_digest,
       containerfile_sha256: contextEvidence.containerfile_sha256,
     } : null;
+    const renderedBuildArguments = recipe.build_context ? renderBuildArguments({ recipe, profileId: selectedProfile, toolchain, compilerArgs: capability.args, compilerTarget: capability.target, contextEvidence }) : null;
     const dependencies = graph.edges
       .filter((edge) => edge.from === node.key)
       .map((edge) => ({
@@ -236,6 +238,7 @@ export function createBuildPlan({
       toolchain,
       compiler_version: compilerVersion,
       build_context: buildContextIdentity,
+      build_arguments: renderedBuildArguments?.build_args || null,
       dependencies,
     };
     const identity = buildIdentity(identityInput);
@@ -252,6 +255,7 @@ export function createBuildPlan({
       compiler_target: capability.target,
       compiler_args: capability.args,
       build_context: buildContextIdentity,
+      build_arguments: renderedBuildArguments,
       dependencies,
       build_identity: identity,
     });

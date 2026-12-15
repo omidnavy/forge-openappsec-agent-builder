@@ -14,6 +14,15 @@ function assertRelativePath(value, label, { allowDot = false } = {}) {
   return value;
 }
 
+function declaredBuildArguments(bytes) {
+  const source = bytes.toString('utf8');
+  if (source.includes(String.fromCharCode(0))) throw new Error('Containerfile contains a NUL byte');
+  const names = new Set();
+  const pattern = /^[ \t]*ARG[ \t]+([A-Za-z_][A-Za-z0-9_]*)(?:[ \t]*=.*)?[ \t]*$/gm;
+  for (const match of source.matchAll(pattern)) names.add(match[1]);
+  return [...names].sort();
+}
+
 function isWithin(parent, candidate) {
   const rel = relative(parent, candidate);
   return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel));
@@ -98,6 +107,7 @@ export async function inspectBuildContext({ productRoot, recipe, productId }) {
   const contextManifest = files.map(({ path, size, mode, sha256 }) => ({ path, size, mode, sha256 }));
   const contextDigest = createHash('sha256').update(JSON.stringify(contextManifest)).digest('hex');
   const containerfile = files.find((file) => file.path === containerfileRelative);
+  const declaredBuildArgs = declaredBuildArguments(containerfile.bytes);
   return {
     schema_version: 1,
     product: productId || null,
@@ -105,9 +115,32 @@ export async function inspectBuildContext({ productRoot, recipe, productId }) {
     recipe_revision: recipe.recipe_revision,
     containerfile: containerfileRelative,
     containerfile_sha256: containerfile.sha256,
+    declared_build_args: declaredBuildArgs,
     context_digest: contextDigest,
     files: contextManifest,
   };
+}
+/** Render only recipe-mapped Containerfile ARG values; never rewrite source instructions. */
+export function renderBuildArguments({ recipe, profileId, toolchain, compilerArgs, compilerTarget, contextEvidence }) {
+  const mapping = recipe?.build_context?.build_arguments;
+  if (!mapping) throw new Error('Recipe does not declare build_context.build_arguments');
+  if (!Array.isArray(mapping.toolchains) || !mapping.toolchains.includes(toolchain)) throw new Error(`Recipe build context does not support toolchain: ${toolchain}`);
+  if (typeof profileId !== 'string' || !profileId) throw new Error('A resolved CPU profile is required');
+  if (!contextEvidence || !Array.isArray(contextEvidence.declared_build_args)) throw new Error('Inspected Containerfile ARG declarations are required');
+  const declared = new Set(contextEvidence.declared_build_args);
+  const buildArgs = {};
+  const profileArg = mapping.cpu_profile;
+  if (typeof profileArg !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(profileArg)) throw new Error('Invalid CPU profile ARG mapping');
+  if (!declared.has(profileArg)) throw new Error(`Mapped CPU profile ARG is not declared by the Containerfile: ${profileArg}`);
+  buildArgs[profileArg] = profileId;
+  const compilerArg = mapping.compiler_flags?.[toolchain];
+  if (compilerArg !== undefined) {
+    if (typeof compilerArg !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(compilerArg)) throw new Error(`Invalid compiler flags ARG mapping for ${toolchain}`);
+    if (!declared.has(compilerArg)) throw new Error(`Mapped compiler flags ARG is not declared by the Containerfile: ${compilerArg}`);
+    if (!Array.isArray(compilerArgs) || compilerArgs.some((arg) => typeof arg !== 'string' || /[\r\n\0]/.test(arg))) throw new Error('Compiler target arguments must be a safe string array');
+    buildArgs[compilerArg] = compilerArgs.join(' ');
+  } else if (profileId !== 'generic') throw new Error(`Recipe has no ${toolchain} compiler flags ARG mapping for optimized profile ${profileId}`);
+  return { schema_version: 1, product: contextEvidence.product, upstream_version: recipe.upstream_version, recipe_revision: recipe.recipe_revision, cpu_profile: profileId, toolchain, compiler_target: compilerTarget || null, compiler_args: [...(compilerArgs || [])], build_args: buildArgs, containerfile: contextEvidence.containerfile, containerfile_sha256: contextEvidence.containerfile_sha256, context_digest: contextEvidence.context_digest };
 }
 export async function createBuildContextSnapshot({ productRoot, recipe, productId, outputDirectory }) {
   if (!recipe || typeof recipe !== 'object' || !recipe.build_context) {
@@ -141,6 +174,7 @@ export async function createBuildContextSnapshot({ productRoot, recipe, productI
   const contextManifest = files.map(({ path, size, mode, sha256 }) => ({ path, size, mode, sha256 }));
   const contextDigest = createHash('sha256').update(JSON.stringify(contextManifest)).digest('hex');
   const containerfile = files.find((file) => file.path === containerfileRelative);
+  const declaredBuildArgs = declaredBuildArguments(containerfile.bytes);
   const metadata = {
     schema_version: 1,
     product: productId || null,
@@ -148,6 +182,7 @@ export async function createBuildContextSnapshot({ productRoot, recipe, productI
     recipe_revision: recipe.recipe_revision,
     containerfile: containerfileRelative,
     containerfile_sha256: containerfile.sha256,
+    declared_build_args: declaredBuildArgs,
     context_digest: contextDigest,
     files: contextManifest,
   };

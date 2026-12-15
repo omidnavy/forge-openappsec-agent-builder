@@ -333,6 +333,50 @@
             "minLength": 1,
             "pattern": "^[A-Za-z0-9._/-]+$"
           }
+        },
+        "build_arguments": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "toolchains",
+            "cpu_profile"
+          ],
+          "properties": {
+            "toolchains": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "gcc",
+                  "clang",
+                  "rust"
+                ]
+              }
+            },
+            "cpu_profile": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "compiler_flags": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "gcc": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "clang": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "rust": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                }
+              }
+            }
+          }
         }
       }
     }

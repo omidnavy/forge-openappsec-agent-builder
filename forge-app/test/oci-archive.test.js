@@ -38,3 +38,37 @@ test('rejects path traversal and tar links', () => {
   assert.throws(() => inspectOciArchiveBytes(tar([['../oci-layout', Buffer.from('{}')], ['index.json', Buffer.from('{}')]])), /unsafe tar path/);
   assert.throws(() => inspectOciArchiveBytes(tar([['oci-layout', Buffer.from('{}'), '2'], ['index.json', Buffer.from('{}')]])), /links and special tar entries/);
 });
+
+
+test('streaming file verifier matches the in-memory verifier without materializing layers', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { inspectOciArchiveFile } = await import('../src/oci-archive.js');
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-stream-'));
+  const file = join(directory, 'image.oci.tar');
+  try {
+    const bytes = archive();
+    await writeFile(file, bytes);
+    const streamed = await inspectOciArchiveFile(file);
+    const buffered = inspectOciArchiveBytes(bytes);
+    assert.deepEqual(streamed, buffered);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('streaming file verifier rejects same-size blob digest corruption', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { inspectOciArchiveFile } = await import('../src/oci-archive.js');
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-stream-'));
+  const file = join(directory, 'bad.oci.tar');
+  try {
+    await writeFile(file, archive({ tamper: true }));
+    await assert.rejects(() => inspectOciArchiveFile(file), /digest mismatch/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

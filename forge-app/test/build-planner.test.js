@@ -114,6 +114,28 @@ test('rejects dependency provider ABI mismatches', () => {
   }), /Artifact ABI mismatch/);
 });
 
+
+test('rejects a dependency edge whose linkage conflicts with its interface requirement', () => {
+  const data = catalogue([
+    product('app', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'],
+      dependencies: [{
+        product: 'zlib-shared', version: '1.4', role: 'runtime',
+        linkage: 'static', interface: cLibraryRequirement({ linkage: 'shared' }),
+      }],
+    }),
+    product('zlib-shared', ['generic'], {
+      upstream_version: '1.4', cpu_profiles: ['generic'], dependencies: [],
+    }),
+  ]);
+  data.products[1].versions[0].data.artifact.interfaces = { provides: [cLibraryProvider()] };
+  assert.throws(() => createBuildPlan({
+    catalogue: data, product: 'app', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  }), /conflicts with interface linkage/);
+});
+
 test('rejects provider interfaces missing required headers or library SONAMEs', () => {
   const data = catalogue([
     product('app', ['generic'], {

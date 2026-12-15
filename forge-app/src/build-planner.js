@@ -69,6 +69,9 @@ function assertArtifactInterface(edge, providerRecipe, consumer, provider) {
   if (!declaration.linkages.includes(requirement.linkage)) {
     throw new Error(`Artifact linkage mismatch for "${requirement.name}": required ${requirement.linkage}`);
   }
+  if (edge.linkage && edge.linkage !== requirement.linkage) {
+    throw new Error(`Dependency linkage "${edge.linkage}" conflicts with interface linkage "${requirement.linkage}" for "${requirement.name}"`);
+  }
   const providerHeaders = new Set(declaration.headers || []);
   for (const header of requirement.headers || []) {
     if (!providerHeaders.has(header)) throw new Error(`Artifact interface "${requirement.name}" does not provide required header "${header}"`);
@@ -173,7 +176,7 @@ export function createBuildPlan({
       consumerNode,
       providerNode,
     );
-    resolvedInterfaces.set(`${edge.from}->${edge.to}`, resolved);
+    resolvedInterfaces.set(edge, resolved);
   }
 
   const plannedNodes = [];
@@ -199,7 +202,7 @@ export function createBuildPlan({
         role: edge.role,
         linkage: edge.linkage || null,
         cpu_compatibility: edge.cpu_compatibility || 'same-profile',
-        interface: resolvedInterfaces.get(`${edge.from}->${edge.to}`),
+        interface: resolvedInterfaces.get(edge),
         optional: edge.optional === true,
         build_identity: identityByKey.get(edge.to),
       }))
@@ -255,7 +258,7 @@ export function createBuildPlan({
       linkage: edge.linkage || null,
       cpu_compatibility: edge.cpu_compatibility || 'same-profile',
       optional: edge.optional === true,
-      interface: resolvedInterfaces.get(`${edge.from}->${edge.to}`),
+      interface: resolvedInterfaces.get(edge),
     })),
     limitations: provisional
       ? ['One or more dependency edges have no declared artifact interface contract; this plan is provisional and must not be executed.']

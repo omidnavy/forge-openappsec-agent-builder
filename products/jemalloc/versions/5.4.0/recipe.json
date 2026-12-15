@@ -12,9 +12,36 @@
   "artifact": {
     "kind": "provider",
     "name": "jemalloc",
-    "platforms": ["linux/amd64"]
+    "platforms": [
+      "linux/amd64"
+    ],
+    "interfaces": {
+      "provides": [
+        {
+          "kind": "c-library",
+          "name": "jemalloc",
+          "version": "5.4.0",
+          "abi": "2",
+          "linkages": [
+            "shared"
+          ],
+          "headers": [
+            "jemalloc/jemalloc.h"
+          ],
+          "libraries": [
+            {
+              "name": "jemalloc",
+              "linkage": "shared",
+              "soname": "libjemalloc.so.2"
+            }
+          ]
+        }
+      ]
+    }
   },
-  "cpu_profiles": ["generic"],
+  "cpu_profiles": [
+    "generic"
+  ],
   "validation": [
     "upstream make check",
     "verify shared-library SONAME and exported runtime interface",

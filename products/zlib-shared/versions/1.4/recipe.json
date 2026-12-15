@@ -12,9 +12,36 @@
   "artifact": {
     "kind": "provider",
     "name": "zlib-shared",
-    "platforms": ["linux/amd64"]
+    "platforms": [
+      "linux/amd64"
+    ],
+    "interfaces": {
+      "provides": [
+        {
+          "kind": "c-library",
+          "name": "zlib",
+          "version": "1.4",
+          "abi": "1",
+          "linkages": [
+            "shared"
+          ],
+          "headers": [
+            "zlib.h"
+          ],
+          "libraries": [
+            {
+              "name": "z",
+              "linkage": "shared",
+              "soname": "libz.so.1"
+            }
+          ]
+        }
+      ]
+    }
   },
-  "cpu_profiles": ["generic"],
+  "cpu_profiles": [
+    "generic"
+  ],
   "validation": [
     "upstream make test",
     "verify shared-library SONAME libz.so.1",

@@ -199,11 +199,21 @@ test('repository catalogue recognizes the first real provider manifests', async 
   assert.equal(product.versions[0].version, '1.4');
   assert.equal(product.versions[0].status, 'valid');
   assert.deepEqual(product.versions[0].data.dependencies, []);
+  assert.deepEqual(product.versions[0].data.artifact.interfaces.provides[0], {
+    kind: 'c-library', name: 'zlib', version: '1.4', abi: '1',
+    linkages: ['shared'], headers: ['zlib.h'],
+    libraries: [{ name: 'z', linkage: 'shared', soname: 'libz.so.1' }],
+  });
   const allocator = catalogue.products.find((item) => item.id === 'jemalloc');
   assert.equal(allocator.status, 'valid');
   assert.equal(allocator.versions[0].version, '5.4.0');
   assert.equal(allocator.versions[0].status, 'valid');
   assert.deepEqual(allocator.versions[0].data.dependencies, []);
+  assert.deepEqual(allocator.versions[0].data.artifact.interfaces.provides[0], {
+    kind: 'c-library', name: 'jemalloc', version: '5.4.0', abi: '2',
+    linkages: ['shared'], headers: ['jemalloc/jemalloc.h'],
+    libraries: [{ name: 'jemalloc', linkage: 'shared', soname: 'libjemalloc.so.2' }],
+  });
 });
 
 test('catalogue rejects recipe platforms and CPU profiles not declared by the product', async () => {

@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 
-import { access, readFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
-import { cpuProfileArchitecture, listCpuProfiles } from './cpu-profiles.js';
+import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
 import { createBuildPlan } from './build-planner.js';
+import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
-import { createBuildContextSnapshot, inspectBuildContext } from './containerfile-generator.js';
+import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -24,6 +25,7 @@ Usage:
   forge catalogue [--json]
   forge profiles [--json]
   forge context --product ID [--version VERSION] --output DIRECTORY
+  forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -31,6 +33,7 @@ Commands:
   catalogue   Inspect product manifests and legacy product directories
   profiles    List centrally defined CPU optimization profiles
   context     Inspect or snapshot a declared product build context
+  render      Snapshot a context and render validated Containerfile ARG values
   plan        Produce a non-executable, compatibility-checked build plan
 
 Build execution and artifact export are not implemented.
@@ -159,6 +162,29 @@ async function contextCommand(argv) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return 0;
 }
+async function renderCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--product', '--version', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--output']);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error(`Unknown render option: ${key}`);
+  for (const key of ['--product', '--toolchain', '--compiler-version', '--compiler-report', '--output']) if (!options[key]) throw new Error(`Missing required option: ${key}`);
+  const profile = getCpuProfile(options['--cpu-profile'] || 'generic');
+  const compilerReport = JSON.parse(await readFile(resolve(options['--compiler-report']), 'utf8'));
+  const capability = assessCompilerCapability({ report: compilerReport, profileId: profile.id, toolchain: options['--toolchain'], compilerVersion: options['--compiler-version'] });
+  if (capability.status !== 'supported') throw new Error(`Compiler capability ${capability.status}: ${capability.reason || 'target is unsupported'}`);
+  const catalogue = await loadProductCatalogue();
+  const owner = catalogue.products.find((item) => item.id === options['--product']);
+  if (!owner || owner.status !== 'valid' || !owner.manifest) throw new Error(`Product is missing or invalid: ${options['--product']}`);
+  const version = options['--version'] || owner.manifest.default_version;
+  const recipeEntry = owner.versions.find((item) => item.version === version);
+  if (!recipeEntry || recipeEntry.status !== 'valid' || !recipeEntry.data) throw new Error(`Recipe is missing or invalid: ${owner.id}@${version}`);
+  const productRoot = resolve(catalogue.root, owner.directory);
+  const evidence = await inspectBuildContext({ productRoot, recipe: recipeEntry.data, productId: owner.id });
+  const rendered = renderBuildArguments({ recipe: recipeEntry.data, profileId: profile.id, toolchain: options['--toolchain'], compilerArgs: capability.args, compilerTarget: capability.target, contextEvidence: evidence });
+  const snapshot = await createBuildContextSnapshot({ productRoot, recipe: recipeEntry.data, productId: owner.id, outputDirectory: resolve(options['--output']) });
+  await writeFile(join(snapshot.output_directory, 'forge-build-args.json'), JSON.stringify(rendered, null, 2) + String.fromCharCode(10), { flag: 'wx' });
+  process.stdout.write(JSON.stringify({ ...rendered, output_directory: snapshot.output_directory }, null, 2) + String.fromCharCode(10));
+  return 0;
+}
 async function planCommand(argv) {
   const options = parseOptions(argv);
   const allowed = new Set(['--product', '--version', '--platform', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--include-optional']);
@@ -216,6 +242,10 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (argv[0] === 'context') {
     try { return await contextCommand(argv.slice(1)); }
     catch (error) { process.stderr.write(`Forge context error: ${error.message}\n`); return 1; }
+  }
+  if (argv[0] === 'render') {
+    try { return await renderCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write(`Forge render error: ${error.message}` + String.fromCharCode(10)); return 1; }
   }
   if (argv[0] === 'plan') {
     try { return await planCommand(argv.slice(1)); }

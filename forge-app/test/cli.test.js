@@ -20,6 +20,7 @@ test('prints help without requiring a product catalogue migration', () => {
   assert.match(result.stdout, /Forge — System Atlas Factory build engine/);
   assert.match(result.stdout, /doctor/);
   assert.match(result.stdout, /profiles/);
+  assert.match(result.stdout, /render/);
 });
 
 test('prints the application version', () => {

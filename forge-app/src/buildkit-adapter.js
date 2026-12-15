@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { inspectOciArchiveBytes } from './oci-archive.js';
 
 function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
@@ -105,12 +106,13 @@ export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn 
     child.once('error', rejectPromise);
     child.once('close', (code, signal) => {
       if (code === 0) resolvePromise();
-      else rejectPromise(new Error(`BuildKit command failed${signal ? ` with signal ${signal}` : ` with exit code ${code}`}`));
+      else rejectPromise(new Error('BuildKit command failed' + (signal ? ' with signal ' + signal : ' with exit code ' + code)));
     });
   });
   let info;
   try { info = await lstat(invocation.outputFile); }
-  catch (error) { if (error.code === 'ENOENT') throw new Error('BuildKit reported success but did not produce a non-empty OCI archive'); throw error; }
-  if (!info.isFile() || info.size === 0) throw new Error('BuildKit reported success but did not produce a non-empty OCI archive');
-  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, artifact_kind: invocation.artifactKind };
+  catch (error) { if (error.code === 'ENOENT') throw new Error('BuildKit reported success but did not produce an OCI archive'); throw error; }
+  if (!info.isFile() || info.isSymbolicLink() || info.size === 0) throw new Error('BuildKit reported success but did not produce a non-empty OCI archive');
+  const inspection = inspectOciArchiveBytes(await readFile(invocation.outputFile));
+  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection };
 }

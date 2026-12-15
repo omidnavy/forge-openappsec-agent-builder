@@ -1,0 +1,139 @@
+# Forge application architecture
+
+Status: accepted foundation decisions; implementation is incremental.
+
+## Mission
+
+Forge is the build/compiler and artifact-production engine for System Atlas Factory. It consumes the source-controlled product reference corpus in `products/`, resolves exact product/dependency build identities, generates deterministic CPU-profile-specific build definitions, builds and validates artifacts, and exports signed/hashed metadata suitable for the future Factory Distributions application.
+
+Forge is not the distribution service and does not deploy workloads. Factory Distributions will own publication, channels, retention and delivery. System Atlas will select compatible artifacts and deploy them, including Podman Quadlet definitions.
+
+## Non-negotiable boundaries
+
+- Preserve the existing reference corpus as authoritative build knowledge. Do not replace proven product Containerfiles with generic recipes.
+- Product build recipes and declarative metadata are separate: Containerfiles explain how to build; manifests explain what is being built and its compatibility/dependency contract.
+- The CLI and HTTP API are interfaces to the same core services. They must not contain separate resolver, generator or builder implementations.
+- Resolve dependencies from manifests, never by scraping arbitrary Containerfile text.
+- Build only the requested product and its dependency closure. Optional Atlas products and integrations stay optional.
+- Do not use `-march=native` for distributable artifacts.
+- A successful build is not a successful validation. Preserve per-artifact validation status and evidence.
+- Never silently update upstream versions or dependency pins.
+
+## Product and recipe organization
+
+Canonical target layout:
+
+```text
+products/<product-id>/
+  product.json
+  versions/
+    <upstream-version>/
+      recipe.json
+      Containerfile
+      source.lock
+      build scripts, patches, tests and other complete build context
+  README.md
+```
+
+`product.json` describes stable product identity, artifact kinds, default pinned upstream version, supported platforms and product-level policy. The version-scoped `recipe.json` describes upstream source/version, recipe revision, build context, toolchains, dependencies, CPU-profile policy, artifact interface and validation requirements. All Forge-owned declarative metadata and schemas use JSON; YAML is not used for Forge manifests. JSON Schema will define and validate the contracts.
+
+The upstream version and Forge recipe revision are distinct. A corrected recipe for the same upstream release increments `recipe_revision`; a new upstream release gets a new version directory. Git history retains previous recipe revisions. Artifact identity includes both values and the resolved dependency/build inputs.
+
+### Migration policy
+
+The existing 23 product directories are valuable, individually validated reference definitions. Do not mass-move or rewrite them as the first step.
+
+1. Inventory each product's complete build context, pinned inputs, build-time/runtime dependencies, artifact output and validation evidence.
+2. Add and validate JSON manifests (`product.json` and version-scoped `recipe.json`) against the existing files.
+3. Migrate one product at a time into its version directory, preserving every file and checking content hashes and build behavior.
+4. Keep a compatibility path for unmigrated legacy products until their migration is complete.
+5. Never infer that a product supports a CPU profile merely because another product does.
+
+This allows the versioned structure to become canonical without risking the existing reference corpus.
+
+## Artifact kinds
+
+The core model supports multiple output kinds from the beginning:
+
+- `oci-image`: OCI-compatible image archive, preserving config, layers, entrypoint, environment, labels and runtime metadata.
+- `host-bundle`: versioned host-native filesystem bundle (for example, static CrowdSec bouncers).
+- `provider`: reusable development/runtime interfaces, which may be delivered as OCI provider images, package bundles or another explicitly declared interface.
+- `attachment`: ABI-coupled plugin/module artifacts with explicit host-product compatibility.
+
+An artifact kind is not the same as a dependency role. A product can provide a reusable provider interface; a dependency edge separately declares whether it is needed at build time, runtime, or both.
+
+## CPU profiles and toolchains
+
+CPU profiles are centrally catalogued and versioned in `forge-app/data/cpu-profiles.json`, validated against `forge-app/schemas/cpu-profile.schema.json`. The supported optimization scope is x86-64 consumer and server microarchitectures introduced in 2012 or later. Intel Atom/embedded families, Chinese CPU vendors, 32-bit x86, ARM and pre-2012 microarchitectures are intentionally excluded.
+
+The catalogue separates portable ISA levels from microarchitecture tuning:
+- `generic`: conservative x86-64-v1 baseline and fallback for unlisted or unrecognized hardware.
+- `x86-64-v2`, `x86-64-v3`, and `x86-64-v4`: portable, cumulative ISA-level profiles.
+- Intel: Ivy Bridge, Haswell, Broadwell, Skylake client/server, Cascade Lake, Cannon Lake, Cooper Lake, Ice Lake client/server, Tiger Lake, Rocket Lake, Alder/Raptor/Meteor Lake, Sapphire/Emerald Rapids, Granite Rapids (including D), Arrow Lake, Lunar Lake, Panther/Wildcat Lake, Nova Lake and Diamond Rapids.
+- AMD: Piledriver, Steamroller, Excavator and Zen 1 through Zen 6.
+
+Profiles are grouped by compiler target where processor generations share a target feature contract; this is not a SKU-by-SKU catalogue. GCC, Clang and Rust use explicit target mappings. GCC and Clang mappings are checked by compiling tiny C and C++ translation units; Rust mappings are checked with a Rust compile probe. A successful probe proves only that the installed compiler accepts the target flags, not that destination hardware supports the generated instructions. Rust and Clang target availability remains toolchain-version-dependent and must be capability-probed. Capability evidence is scoped to the exact compiler version, profile target identifier and argument list used by the probe. A missing, stale, inconsistent or mapping-mismatched report is `unknown`, never implicit support; unsupported targets fail explicitly rather than silently selecting another target. The current probe report is generated by the public validation workflow and is evidence for that runner/toolchain snapshot, not a permanent property of the profile.
+
+Go uses `GOAMD64` (Go 1.18 or newer), which selects a portable ISA level rather than vendor-specific microarchitecture tuning. CGO C/C++ code must also receive the matching GCC or Clang target flags. Forge must enforce the full profile feature contract, including relevant OS-managed extended-state requirements, before deployment. This is especially important for AVX/AVX-512, AMX, and heterogeneous Intel hybrid CPUs. Compiler acceptance is never a substitute for runtime compatibility validation.
+
+Unknown hardware identifiers passed to the conservative resolver map to `generic`. Explicit profile lookup remains strict, so a misspelled user-selected build profile is an error rather than a silent fallback. No profile uses `-march=native`.
+
+Toolchain target names and feature contracts are grounded in upstream compiler documentation: [GCC x86 options](https://gcc.gnu.org/onlinedocs/gcc/x86-Options.html), [Clang Users Manual](https://clang.llvm.org/docs/UsersManual.html), [Rust `target-cpu` codegen option](https://doc.rust-lang.org/stable/rustc/codegen-options/), and [Go AMD64 minimum requirements](https://go.dev/wiki/MinimumRequirements).
+
+## Dependency resolution and build identity
+
+Each dependency edge declares at least:
+- provider product ID;
+- exact version or explicit version constraint;
+- build/runtime/both role;
+- linkage and a structured interface requirement (initially C library name/version/ABI, required headers, library names and SONAMEs);
+- CPU compatibility policy (`same-profile` by default, or explicitly declared `generic-baseline`);
+- required artifact interface.
+
+The resolver produces a deterministic dependency graph and build plan before executing anything. It detects missing products, version conflicts, cycles, unsupported profile/toolchain combinations and ABI mismatches. Shared providers are built once and reused only when their complete build identity matches. The dependency-graph resolver selects exact pinned versions, emits dependency-first order, deduplicates shared product/version nodes, skips optional edges unless explicitly enabled, and rejects missing/invalid recipes, cycles and conflicting versions. The dry-run planner checks platform support, per-node CPU-profile policy, exact compiler-version/target capability evidence, and deterministic dependency-aware build identities. For every recipe that declares `build_context`, the CLI inspects the actual declared files before planning; the planner requires the resulting context digest and Containerfile hash and includes both in the artifact identity. A changed included file therefore changes that product's identity and propagates through dependent identities. `same-profile` is the default dependency CPU policy; `generic-baseline` must be explicitly declared and requires the provider recipe to declare the generic profile. Dependency edges may declare a structured artifact interface requirement; the planner verifies the provider's declared interface version, ABI, linkage, required headers, library names and SONAMEs. The initial `zlib-shared` 1.4 and `jemalloc` 5.4.0 provider manifests now declare their shared C-library interfaces, including public headers, linker names and SONAMEs. Edges without an interface requirement remain `provisional`; dependency plans with fully matched declared interfaces can be `ready`. The planner itself always returns `executable: false`. An initial BuildKit adapter now accepts only `ready` standalone plans and can prepare a `buildctl` or Docker Buildx OCI-export invocation; `forge build` is dry-run by default and requires explicit `--execute` to run it. Runtime CPU/OS-state compatibility enforcement remains outstanding.
+
+Current build identity includes source pins, recipe revision, manifest and build-context digests, resolved dependency identities, platform, CPU profile, compiler/toolchain versions and rendered build arguments. Builder driver/version/settings are not yet incorporated; that must be completed before relying on builder-independent cache reuse or production artifact attestation.
+
+## Generation, building and packaging
+
+Each version recipe can declare a `build_context` containing the Containerfile path, context root and explicit included files/directories. The `inspectBuildContext` service calculates a deterministic digest without writing files; the `forge context` command can also create a byte-preserving standalone snapshot. Both reject symlinks and unsafe paths; snapshots preserve file modes and emit per-file SHA-256 hashes plus the same context digest. The source-controlled Containerfile remains authoritative and is never rewritten by generation. Recipes explicitly map profile/toolchain values to declared Containerfile ARGs; the renderer emits a separate deterministic `forge-build-args.json` and refuses undeclared ARGs or unsupported toolchains.
+
+Build execution is delegated to a builder adapter, not implemented as shell logic scattered through the CLI. The initial local BuildKit adapter supports `buildctl` and Docker Buildx, validates snapshot file hashes and rendered build arguments, and exports OCI archives for standalone `oci-image` and `provider` products. `forge build` only prepares the invocation unless `--execute` is explicitly supplied. It rejects multi-node dependency graphs until provider artifact handoff exists; host bundles and attachments are not supported by this adapter yet. After a successful BuildKit exit, Forge inspects the OCI archive: validates the OCI layout and top-level index, traverses nested OCI indexes and image manifests, and checks every referenced config/layer descriptor's media type, size and SHA-256 digest. Tar links and special entries are rejected. This proves structural archive integrity only; product-specific behavior, built provider interfaces, runtime CPU compatibility, signatures and provenance remain separate validations. Builder version/settings capture, bounded job concurrency, cancellation, resumable state and structured logs remain future work.
+
+OCI products are exported as OCI image archives, not rootfs-only tarballs. Export metadata must preserve the image config and digest. Host bundles and provider/attachment outputs use their declared packaging contracts.
+
+## Factory Distributions handoff
+
+Forge exports immutable artifacts plus machine-readable manifests containing product/version/recipe revision, dependency identities, platform, CPU compatibility, image or bundle digest, validation status, source provenance and checksums.
+
+Quadlet definitions describe deployment, not image construction. Forge may emit validated Quadlet templates or deployment metadata as an optional companion output, but Factory Distributions owns release channels and publication of images plus Quadlet definitions. System Atlas retrieves the selected distribution and deploys it through Podman.
+
+## Application structure
+
+The Node.js application is organized around a core library:
+
+- catalogue and manifest loading/validation;
+- product/version resolution;
+- CPU profile catalogue and compiler adapters;
+- dependency graph and build planner;
+- deterministic Containerfile renderer;
+- builder adapters and job orchestration;
+- artifact validators, exporters and provenance;
+- CLI interface;
+- HTTP API interface.
+
+The CLI and API call the same core services. The API is authenticated and must never expose arbitrary host commands or arbitrary build contexts. Only approved catalogue products and validated inputs may be built.
+
+## Delivery sequence
+
+1. Application foundation: Node.js CLI, test harness, repository/product discovery.
+2. Manifest contracts and catalogue: schemas, migration tooling, initial product metadata.
+3. CPU profile catalogue and compiler adapters, with executable compiler capability probes and version/mapping-scoped capability assessment.
+4. Dependency resolver and compatibility-aware dry-run build planner (implemented; initial C-library interface contract is checked, broader artifact/ABI contracts remain outstanding).
+5. Deterministic build-context snapshots and hashes, plus profile-aware Containerfile argument rendering (implemented with tests).
+6. Initial local BuildKit/buildx adapter (implemented for standalone OCI/provider outputs); dependency artifact handoff, Buildah adapter, job state, bounded concurrency and logs remain.
+7. Artifact validation, OCI/host-bundle export, checksums and provenance.
+8. HTTP API over the same core services.
+9. Product-by-product migration and validation of the complete catalogue.
+
+The current `forge build` command is an initial local execution path, not a production build pipeline: dependency handoff, builder-version identity, artifact inspection, validation, provenance and full artifact-kind support must land before production use.

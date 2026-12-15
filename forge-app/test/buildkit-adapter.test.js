@@ -76,18 +76,14 @@ test('rejects changed snapshot files, mismatched build arguments and output over
   } finally { await rm(second.root, { recursive: true, force: true }); }
 });
 
-test('executes only the supplied command and verifies its OCI output', async () => {
+test('rejects non-empty invalid OCI output even when BuildKit exits successfully', async () => {
   const data = await fixture();
   try {
     const invocation = { command: 'buildctl', args: ['build'], contextDirectory: data.context, outputFile: data.output, buildIdentity: data.node.build_identity, artifactKind: data.node.artifact_kind };
-    const result = await executeBuildKitInvocation(invocation, { spawnImpl: () => {
+    await assert.rejects(executeBuildKitInvocation(invocation, { spawnImpl: () => {
       const child = new EventEmitter();
-      queueMicrotask(async () => { await writeFile(data.output, 'oci-archive'); child.emit('close', 0, null); });
+      queueMicrotask(async () => { await writeFile(data.output, 'not an OCI archive'); child.emit('close', 0, null); });
       return child;
-    } });
-    assert.equal(result.size, Buffer.byteLength('oci-archive'));
-    await assert.rejects(executeBuildKitInvocation({ ...invocation, outputFile: join(data.root, 'missing.oci.tar') }, { spawnImpl: () => {
-      const child = new EventEmitter(); queueMicrotask(() => child.emit('close', 0, null)); return child;
-    } }), /did not produce/);
+    } }), /Invalid OCI archive/);
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { inspectOciArchiveBytes } from './oci-archive.js';
+import { inspectOciArchiveFile } from './oci-archive.js';
 
 function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
@@ -113,6 +113,6 @@ export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn 
   try { info = await lstat(invocation.outputFile); }
   catch (error) { if (error.code === 'ENOENT') throw new Error('BuildKit reported success but did not produce an OCI archive'); throw error; }
   if (!info.isFile() || info.isSymbolicLink() || info.size === 0) throw new Error('BuildKit reported success but did not produce a non-empty OCI archive');
-  const inspection = inspectOciArchiveBytes(await readFile(invocation.outputFile));
+  const inspection = await inspectOciArchiveFile(invocation.outputFile);
   return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection };
 }

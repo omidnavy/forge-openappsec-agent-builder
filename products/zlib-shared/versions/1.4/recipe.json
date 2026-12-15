@@ -46,5 +46,13 @@
     "upstream make test",
     "verify shared-library SONAME libz.so.1",
     "link and execute a zlibVersion() consumer smoke test"
-  ]
+  ],
+  "build_context": {
+    "containerfile": "Containerfile",
+    "context": ".",
+    "include": [
+      "Containerfile",
+      "source.lock"
+    ]
+  }
 }

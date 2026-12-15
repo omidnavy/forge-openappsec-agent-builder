@@ -32,6 +32,12 @@ node forge-app/src/cli.js plan \
 
 The example illustrates the CLI shape; use an exact compiler version copied from the report. The planner does not build, publish, or execute artifacts. Every returned plan has `executable: false`.
 
+
+
+## Deterministic build-context snapshots
+
+Version recipes may declare `build_context` with a Containerfile path, context root, and explicit included files/directories. The core `createBuildContextSnapshot` service produces a byte-preserving standalone snapshot, preserves file modes, rejects symlinks and unsafe paths, and emits `forge-build-context.json` with per-file SHA-256 values and a deterministic context digest. It does not rewrite Containerfile instructions or inject CPU-specific flags; profile-specific argument rendering is deferred until recipes explicitly map toolchain/profile settings to Containerfile ARGs.
+
 ## Provider interfaces
 
 A provider recipe declares the interfaces it exports under `artifact.interfaces.provides`. A consumer declares its required interface on the dependency edge. The current first interface contract is a C library:
@@ -50,4 +56,6 @@ The initial manifest-backed examples now declare shared C-library interfaces for
 
 Implemented: product/recipe schemas, catalogue validation, CPU profile catalogue, compiler capability assessment, exact-version dependency graph resolution, and non-executing compatibility-aware planning.
 
-Not yet implemented: deterministic Containerfile generation, builder adapters, build execution, artifact inspection/export, signing/provenance, runtime CPU/OS-state enforcement, and HTTP API.
+Implemented: deterministic, byte-preserving build-context snapshots with SHA-256 manifests.
+
+Not yet implemented: profile-specific Containerfile argument rendering, builder adapters, build execution, artifact inspection/export, signing/provenance, runtime CPU/OS-state enforcement, and HTTP API.

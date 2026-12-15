@@ -46,5 +46,13 @@
     "upstream make check",
     "verify shared-library SONAME and exported runtime interface",
     "downstream link and runtime allocation smoke test"
-  ]
+  ],
+  "build_context": {
+    "containerfile": "Containerfile",
+    "context": ".",
+    "include": [
+      "Containerfile",
+      "sources"
+    ]
+  }
 }

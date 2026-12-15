@@ -12,6 +12,7 @@ import { createBuildPlan } from './build-planner.js';
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
 const VERSION = '0.1.0';
+const MINIMUM_NODE_VERSION = [26, 15, 0];
 
 const HELP = `Forge — System Atlas Factory build engine
 
@@ -39,10 +40,23 @@ function commandVersion(command) {
   return (result.stdout || result.stderr).trim().split('\n')[0] || 'available';
 }
 
+function compareVersions(left, right) {
+  for (let index = 0; index < right.length; index += 1) {
+    if (left[index] > right[index]) return 1;
+    if (left[index] < right[index]) return -1;
+  }
+  return 0;
+}
+
 async function doctor() {
   const checks = [];
-  const nodeMajor = Number(process.versions.node.split('.')[0]);
-  checks.push({ name: 'Node.js >= 22', status: nodeMajor >= 22 ? 'ok' : 'fail', detail: process.version });
+  const nodeVersion = process.versions.node.split('.').map(Number);
+  const nodeSupported = compareVersions(nodeVersion, MINIMUM_NODE_VERSION) >= 0;
+  checks.push({
+    name: 'Node.js >= 26.15.0',
+    status: nodeSupported ? 'ok' : 'fail',
+    detail: `${process.version}${nodeSupported ? '' : ' (upgrade required)'}`,
+  });
   try {
     await access(resolve(REPOSITORY_ROOT, 'products', 'README.md'), constants.R_OK);
     checks.push({ name: 'Forge reference catalogue', status: 'ok', detail: 'products/README.md found' });

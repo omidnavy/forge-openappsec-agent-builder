@@ -2,6 +2,10 @@
 
 Forge is the System Atlas Factory build engine. This application foundation provides a Node.js CLI and manifest-backed planning services.
 
+## Runtime requirement
+
+Forge requires **Node.js 26.15.0 or newer**. The repository-level `.nvmrc` pins the validated baseline; use it with your Node version manager. CI installs the same exact version.
+
 ## Commands
 
 Run from the repository root:

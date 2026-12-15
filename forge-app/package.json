@@ -5,7 +5,7 @@
   "type": "module",
   "description": "System Atlas Factory Forge application",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=26.15.0"
   },
   "bin": {
     "forge": "src/cli.js"

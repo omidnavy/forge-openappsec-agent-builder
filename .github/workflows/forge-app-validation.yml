@@ -1,4 +1,4 @@
-name: Forge application validation
+name: Forge Node.js 26 tests and compiler probes
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
       - "forge-app/**"
       - "products/**"
       - "scripts/probe-forge-cpu-targets.js"
+      - ".nvmrc"
       - ".github/workflows/forge-app-validation.yml"
   workflow_dispatch:
 
@@ -20,16 +21,19 @@ concurrency:
 
 jobs:
   test:
-    name: Forge Node.js 22 tests and compiler probes
+    name: Forge Node.js 26 tests and compiler probes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Check out validation snapshot
-        uses: actions/checkout@v4
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/checkout@v7
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Confirm runtime
+        run: node --version
       - name: Install compiler toolchains
         run: |
           sudo apt-get update
@@ -40,7 +44,7 @@ jobs:
       - name: Probe all declared CPU targets with GCC, Clang and Rust
         run: node scripts/probe-forge-cpu-targets.js
       - name: Upload compiler capability matrix
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: forge-cpu-compiler-capabilities
           path: compiler-capabilities.json

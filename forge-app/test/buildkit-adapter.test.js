@@ -54,7 +54,8 @@ test('rejects provisional plans, dependency graphs and unsupported artifact kind
   try {
     await assert.rejects(createBuildKitInvocation({ plan: { ...data.plan, status: 'provisional' }, node: data.node, contextDirectory: data.context, outputFile: data.output }), /ready build plan/);
     await assert.rejects(createBuildKitInvocation({ plan: { ...data.plan, build_order: [data.node, data.node] }, node: data.node, contextDirectory: data.context, outputFile: data.output }), /standalone products/);
-    await assert.rejects(createBuildKitInvocation({ plan: data.plan, node: { ...data.node, artifact_kind: 'host-bundle' }, contextDirectory: data.context, outputFile: data.output }), /does not support artifact kind/);
+    const unsupportedNode = { ...data.node, artifact_kind: 'host-bundle' };
+    await assert.rejects(createBuildKitInvocation({ plan: { ...data.plan, build_order: [unsupportedNode] }, node: unsupportedNode, contextDirectory: data.context, outputFile: data.output }), /does not support artifact kind/);
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
 

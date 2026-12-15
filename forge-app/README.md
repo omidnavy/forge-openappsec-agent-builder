@@ -40,6 +40,8 @@ A provider recipe declares the interfaces it exports under `artifact.interfaces.
 
 The planner compares the consumer requirement with the provider declaration. Missing declarations leave the plan provisional; version, ABI, linkage, header, or library mismatches fail planning. A matching declaration makes the dependency plan eligible for `ready`, but does not prove that a future built artifact actually contains those files. Builder-side artifact inspection and runtime compatibility checks are still required.
 
+The initial manifest-backed examples now declare shared C-library interfaces for `zlib-shared` 1.4 and `jemalloc` 5.4.0.
+
 ## Current implementation boundary
 
 Implemented: product/recipe schemas, catalogue validation, CPU profile catalogue, compiler capability assessment, exact-version dependency graph resolution, and non-executing compatibility-aware planning.

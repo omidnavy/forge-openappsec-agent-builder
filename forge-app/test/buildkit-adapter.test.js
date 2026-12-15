@@ -46,6 +46,7 @@ test('prepares Docker Buildx OCI export and optional builder selection', async (
     assert.ok(result.args.includes('--builder'));
     assert.ok(result.args.includes('atlas-builder'));
     assert.ok(result.args.includes('--build-arg'));
+    assert.ok(result.args.includes('--provenance=false'));
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
 

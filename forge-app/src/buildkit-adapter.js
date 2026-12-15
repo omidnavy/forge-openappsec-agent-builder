@@ -186,7 +186,7 @@ export async function createBuildKitInvocation({
     }
     args.push('--output', `type=oci,dest=${output}`);
   } else {
-    args.push('buildx', 'build', '--platform', node.platform, '--file', join(context.root, context.metadata.containerfile), '--output', `type=oci,dest=${output}`, '--progress=plain');
+    args.push('buildx', 'build', '--platform', node.platform, '--file', join(context.root, context.metadata.containerfile), '--output', `type=oci,dest=${output}`, '--progress=plain', '--provenance=false');
     if (builder) args.push('--builder', builder);
     for (const [name, value] of Object.entries(context.args.build_args).sort(([a], [b]) => a.localeCompare(b))) args.push('--build-arg', `${name}=${value}`);
     for (const artifact of dependencyRecords) args.push('--build-context', `${artifact.alias}=oci-layout://${encodeURI(artifact.layout_directory)}@${artifact.manifest_digest}`);

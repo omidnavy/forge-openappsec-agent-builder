@@ -85,6 +85,8 @@ export function probeCompilerTarget(profileId, toolchain, binary) {
     supported: checks.every((check) => check.supported),
     profile: target.profile,
     toolchain,
+    target: target.target,
+    args: [...target.args],
     checks,
   };
 }

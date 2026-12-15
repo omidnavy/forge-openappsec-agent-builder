@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBuildContextSnapshot, inspectBuildContext } from '../src/containerfile-generator.js';
+import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from '../src/containerfile-generator.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'forge-context-'));
@@ -98,5 +98,30 @@ test('inspects build-context digest without writing a snapshot', async () => {
     assert.match(inspected.containerfile_sha256, /^[a-f0-9]{64}$/);
     assert.equal(inspected.product, 'demo');
     assert.equal(inspected.files.length, 3);
+    assert.deepEqual(inspected.declared_build_args, []);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('renders only declared ARG mappings and leaves the source Containerfile unchanged', async () => {
+  const data = await fixture();
+  try {
+    const original = 'ARG CPU_TARGET=generic\\nARG CPU_CFLAGS=\\nFROM scratch\\n';
+    await writeFile(join(data.productRoot, 'Containerfile'), original);
+    const recipe = { ...data.recipe, build_context: { ...data.recipe.build_context, build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } } };
+    const evidence = await inspectBuildContext({ ...data, recipe });
+    const result = renderBuildArguments({ recipe, profileId: 'generic', toolchain: 'gcc', compilerArgs: ['-march=x86-64', '-mtune=generic'], compilerTarget: 'x86-64', contextEvidence: evidence });
+    assert.deepEqual(result.build_args, { CPU_TARGET: 'generic', CPU_CFLAGS: '-march=x86-64 -mtune=generic' });
+    assert.equal(await readFile(join(data.productRoot, 'Containerfile'), 'utf8'), original);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('rejects undeclared ARG mappings and unsupported toolchains', async () => {
+  const data = await fixture();
+  try {
+    await writeFile(join(data.productRoot, 'Containerfile'), 'ARG CPU_TARGET=generic\\nFROM scratch\\n');
+    const recipe = { ...data.recipe, build_context: { ...data.recipe.build_context, build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } } };
+    const evidence = await inspectBuildContext({ ...data, recipe });
+    assert.throws(() => renderBuildArguments({ recipe, profileId: 'generic', toolchain: 'gcc', compilerArgs: [], contextEvidence: evidence }), /not declared/);
+    assert.throws(() => renderBuildArguments({ recipe, profileId: 'generic', toolchain: 'clang', compilerArgs: [], contextEvidence: evidence }), /does not support toolchain/);
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });

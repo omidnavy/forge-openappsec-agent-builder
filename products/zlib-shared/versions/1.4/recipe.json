@@ -53,6 +53,12 @@
     "include": [
       "Containerfile",
       "source.lock"
-    ]
+    ],
+    "build_arguments": {
+      "toolchains": [
+        "gcc"
+      ],
+      "cpu_profile": "CPU_TARGET"
+    }
   }
 }

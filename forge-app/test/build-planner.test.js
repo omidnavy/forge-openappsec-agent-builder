@@ -323,7 +323,7 @@ test('rejects conflicting CPU requirements for a shared dependency', () => {
 test('includes inspected build-context digests in artifact identities', () => {
   const data = catalogue([product('solo', ['generic'], {
     upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],
-    build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'] },
+    build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'], build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } },
   })]);
   const key = JSON.stringify(['solo', '1.0']);
   const input = {
@@ -331,9 +331,9 @@ test('includes inspected build-context digests in artifact identities', () => {
     cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
     compilerReport: reportFor(['generic']),
   };
-  const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
+  const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
   const unchanged = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
-  const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64) }]]) });
+  const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
   assert.equal(first.build_order[0].build_identity, unchanged.build_order[0].build_identity);
   assert.notEqual(first.build_order[0].build_identity, changed.build_order[0].build_identity);
   assert.deepEqual(first.build_order[0].build_context, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) });
@@ -342,7 +342,7 @@ test('includes inspected build-context digests in artifact identities', () => {
 test('refuses to plan a recipe with a declared build context when its files were not inspected', () => {
   const data = catalogue([product('solo', ['generic'], {
     upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],
-    build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'] },
+    build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'], build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } },
   })]);
   assert.throws(() => createBuildPlan({
     catalogue: data, product: 'solo', platform: 'linux/amd64',
@@ -359,7 +359,7 @@ test('propagates a dependency build-context change into the consumer build ident
     }),
     product('lib', ['generic'], {
       upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],
-      build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'] },
+      build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'], build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } },
     }),
   ]);
   const key = JSON.stringify(['lib', '1.0']);
@@ -373,4 +373,19 @@ test('propagates a dependency build-context change into the consumer build ident
   const firstApp = first.build_order.find((node) => node.product === 'app');
   const changedApp = changed.build_order.find((node) => node.product === 'app');
   assert.notEqual(firstApp.build_identity, changedApp.build_identity);
+});
+
+test('renders explicitly mapped build arguments into the plan', () => {
+  const data = catalogue([product('solo', ['generic'], { upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [], build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'], build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } } })]);
+  const key = JSON.stringify(['solo', '1.0']);
+  const evidence = { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] };
+  const plan = createBuildPlan({ catalogue: data, product: 'solo', platform: 'linux/amd64', cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15', compilerReport: reportFor(['generic']), buildContextDigests: new Map([[key, evidence]]) });
+  assert.deepEqual(plan.build_order[0].build_arguments.build_args, { CPU_TARGET: 'generic', CPU_CFLAGS: '-march=x86-64 -mtune=generic' });
+});
+
+test('rejects a toolchain not explicitly supported by the recipe build context', () => {
+  const data = catalogue([product('solo', ['generic'], { upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [], build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'], build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET' } } })]);
+  const key = JSON.stringify(['solo', '1.0']);
+  const evidence = { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET'] };
+  assert.throws(() => createBuildPlan({ catalogue: data, product: 'solo', platform: 'linux/amd64', cpuProfile: 'generic', toolchain: 'clang', compilerVersion: 'clang test 21', compilerReport: reportFor(['generic']), buildContextDigests: new Map([[key, evidence]]) }), /does not support toolchain: clang/);
 });

@@ -53,6 +53,15 @@
     "include": [
       "Containerfile",
       "sources"
-    ]
+    ],
+    "build_arguments": {
+      "toolchains": [
+        "gcc"
+      ],
+      "cpu_profile": "CPU_TARGET",
+      "compiler_flags": {
+        "gcc": "CPU_CFLAGS"
+      }
+    }
   }
 }

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
@@ -15,7 +15,7 @@ function isWithin(parent, candidate) {
 }
 
 function assertManifestPath(value) {
-  if (typeof value !== 'string' || !value || value.includes('\\\\') || isAbsolute(value) || value.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error(`Unsafe build-context manifest path: ${value}`);
+  if (typeof value !== 'string' || !value || value.includes('\\') || isAbsolute(value) || value.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error(`Unsafe build-context manifest path: ${value}`);
   return value;
 }
 
@@ -37,7 +37,8 @@ async function verifySnapshot(contextDirectory, node) {
   const root = resolve(contextDirectory);
   const rootInfo = await lstat(root);
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Build context snapshot must be a real directory');
-  const metadata = JSON.parse(await readFile(join(root, 'forge-build-context.json'), 'utf8'));
+  const metadataFile = await readRegularFile(root, 'forge-build-context.json');
+  const metadata = JSON.parse(metadataFile.bytes.toString('utf8'));
   if (metadata.schema_version !== 1 || !Array.isArray(metadata.files) || !/^[a-f0-9]{64}$/.test(metadata.context_digest || '')) throw new Error('Invalid Forge build-context metadata');
   const manifest = [...metadata.files].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   for (const entry of manifest) {
@@ -53,7 +54,8 @@ async function verifySnapshot(contextDirectory, node) {
   if (!containerfileEntry || containerfileEntry.sha256 !== metadata.containerfile_sha256) throw new Error('Containerfile hash is missing or inconsistent in build-context metadata');
   if (metadata.product !== node.product || metadata.upstream_version !== node.upstream_version || metadata.recipe_revision !== node.recipe_revision) throw new Error('Build context snapshot does not match the selected product recipe');
   if (node.build_context?.context_digest !== metadata.context_digest || node.build_context?.containerfile_sha256 !== metadata.containerfile_sha256) throw new Error('Build context snapshot does not match the planned build identity');
-  const args = JSON.parse(await readFile(join(root, 'forge-build-args.json'), 'utf8'));
+  const argsFile = await readRegularFile(root, 'forge-build-args.json');
+  const args = JSON.parse(argsFile.bytes.toString('utf8'));
   if (canonicalJson(args) !== canonicalJson(node.build_arguments)) throw new Error('Rendered build arguments do not match the selected build plan');
   if (args.context_digest !== metadata.context_digest || args.containerfile_sha256 !== metadata.containerfile_sha256) throw new Error('Rendered build arguments refer to a different build context');
   if (!args.build_args || typeof args.build_args !== 'object' || Array.isArray(args.build_args)) throw new Error('Rendered build arguments are invalid');
@@ -75,6 +77,9 @@ export async function createBuildKitInvocation({ plan, node, contextDirectory, o
   if (builder !== undefined && (driver !== 'buildx' || typeof builder !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(builder))) throw new Error('A valid --builder name is supported only with the buildx driver');
   const context = await verifySnapshot(contextDirectory, node);
   const output = resolve(outputFile);
+  if (output.includes(',')) throw new Error('OCI output path must not contain a comma');
+  const outputParent = await lstat(dirname(output));
+  if (!outputParent.isDirectory() || outputParent.isSymbolicLink()) throw new Error('OCI output parent must be an existing real directory');
   if (isWithin(context.root, output)) throw new Error('OCI output must be outside the build context');
   try { await lstat(output); throw new Error(`Refusing to overwrite existing OCI output: ${output}`); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }

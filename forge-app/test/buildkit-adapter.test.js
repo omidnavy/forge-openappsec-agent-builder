@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,14 +78,12 @@ test('executes only the supplied command and verifies its OCI output', async () 
   try {
     const invocation = { command: 'buildctl', args: ['build'], contextDirectory: data.context, outputFile: data.output, buildIdentity: data.node.build_identity, artifactKind: data.node.artifact_kind };
     const result = await executeBuildKitInvocation(invocation, { spawnImpl: () => {
-      const { EventEmitter } = await import('node:events');
       const child = new EventEmitter();
       queueMicrotask(async () => { await writeFile(data.output, 'oci-archive'); child.emit('close', 0, null); });
       return child;
     } });
     assert.equal(result.size, Buffer.byteLength('oci-archive'));
     await assert.rejects(executeBuildKitInvocation({ ...invocation, outputFile: join(data.root, 'missing.oci.tar') }, { spawnImpl: () => {
-      const { EventEmitter } = await import('node:events');
       const child = new EventEmitter(); queueMicrotask(() => child.emit('close', 0, null)); return child;
     } }), /did not produce/);
   } finally { await rm(data.root, { recursive: true, force: true }); }

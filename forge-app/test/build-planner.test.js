@@ -350,3 +350,27 @@ test('refuses to plan a recipe with a declared build context when its files were
     compilerReport: reportFor(['generic']),
   }), /Missing inspected build-context digest/);
 });
+
+test('propagates a dependency build-context change into the consumer build identity', () => {
+  const data = catalogue([
+    product('app', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'],
+      dependencies: [{ product: 'lib', version: '1.0', role: 'build' }],
+    }),
+    product('lib', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],
+      build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'] },
+    }),
+  ]);
+  const key = JSON.stringify(['lib', '1.0']);
+  const input = {
+    catalogue: data, product: 'app', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  };
+  const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
+  const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64) }]]) });
+  const firstApp = first.build_order.find((node) => node.product === 'app');
+  const changedApp = changed.build_order.find((node) => node.product === 'app');
+  assert.notEqual(firstApp.build_identity, changedApp.build_identity);
+});

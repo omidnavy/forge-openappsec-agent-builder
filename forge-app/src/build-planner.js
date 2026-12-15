@@ -125,7 +125,7 @@ export function createBuildPlan({
     throw new Error('An exact compiler version is required');
   }
   if (!compilerReport) throw new Error('A compiler capability report is required');
-  if (!(buildContextDigests instanceof Map)) throw new Error('buildContextDigests must be a Map keyed by exact product/version node IDs');\n  if (!(buildContextDigests instanceof Map)) throw new Error('buildContextDigests must be a Map keyed by exact product/version node IDs');
+  if (!(buildContextDigests instanceof Map)) throw new Error('buildContextDigests must be a Map keyed by exact product/version node IDs');
   const requestedProfile = resolveCpuProfile(cpuProfile || 'generic').id;
   if (cpuProfile && requestedProfile === 'generic' && cpuProfile !== 'generic') {
     throw new Error(`Unknown CPU profile: ${cpuProfile}`);

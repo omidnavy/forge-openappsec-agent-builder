@@ -156,7 +156,7 @@ async function contextCommand(argv) {
     productId: owner.id,
     outputDirectory: resolve(options['--output']),
   });
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\\n`);
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return 0;
 }
 async function planCommand(argv) {

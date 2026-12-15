@@ -24,7 +24,7 @@ function archive({ tamper = false, omitLayer = false } = {}) {
   const manifest = Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json', config: desc(config, 'application/vnd.oci.image.config.v1+json'), layers: [desc(layer, 'application/vnd.oci.image.layer.v1.tar')] }));
   const index = Buffer.from(JSON.stringify({ schemaVersion: 2, manifests: [desc(manifest, 'application/vnd.oci.image.manifest.v1+json')] }));
   const files = [['oci-layout', Buffer.from('{"imageLayoutVersion":"1.0.0"}')], ['index.json', index], ['blobs/sha256/' + sha(manifest), manifest], ['blobs/sha256/' + sha(config), config]];
-  if (!omitLayer) files.push(['blobs/sha256/' + sha(layer), tamper ? Buffer.from('tampered') : layer]);
+  if (!omitLayer) files.push(['blobs/sha256/' + sha(layer), tamper ? Buffer.from('tampered!!!') : layer]);
   return tar(files);
 }
 test('validates OCI layout, manifest, config and layer digests', () => {

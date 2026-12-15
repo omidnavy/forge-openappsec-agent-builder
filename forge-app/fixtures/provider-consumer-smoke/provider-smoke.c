@@ -4,8 +4,8 @@
 #include <jemalloc/jemalloc.h>
 
 int main(void) {
-    const char *zlib_version = zlibVersion();
-    if (strncmp(zlib_version, "1.4", 3) != 0) return 10;
+    const char *runtime_zlib_version = zlibVersion();
+    if (strncmp(runtime_zlib_version, "1.4", 3) != 0) return 10;
 
     const char *jemalloc_version = NULL;
     size_t version_size = sizeof(jemalloc_version);
@@ -27,6 +27,6 @@ int main(void) {
     if (allocation == NULL) return 15;
     dallocx(allocation, 0);
 
-    printf("zlib=%s; jemalloc=%s; compression=ok; allocation=ok\n", zlib_version, jemalloc_version);
+    printf("zlib=%s; jemalloc=%s; compression=ok; allocation=ok\n", runtime_zlib_version, jemalloc_version);
     return 0;
 }

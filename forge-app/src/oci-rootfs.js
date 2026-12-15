@@ -208,7 +208,11 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
 
 /** Resolve a rootfs path through symlink/hardlink chains, rejecting loops/dangling links. */
 export function resolveOciRootfsPath(rootfs, requestedPath) {
-  const path = normalizeArchivePath(requestedPath);
+  // Container paths are conventionally absolute; rootfs index keys are archive-relative.
+  const archivePath = typeof requestedPath === 'string' && requestedPath.startsWith('/')
+    ? requestedPath.slice(1)
+    : requestedPath;
+  const path = normalizeArchivePath(archivePath);
   const visited = new Set();
   let current = path;
   for (let depth = 0; depth < 64; depth++) {

@@ -59,6 +59,7 @@ test('resolves safe symlink and hardlink chains to regular files', async () => {
     { name: 'usr/lib/libz-current', type: '1', link: 'usr/lib/libz.so.1.4' }
   ]));
   assert.equal(resolveOciRootfsPath(rootfs, 'usr/lib/libz.so.1').path, 'usr/lib/libz.so.1.4');
+  assert.equal(resolveOciRootfsPath(rootfs, '/usr/lib/libz.so.1').path, 'usr/lib/libz.so.1.4');
   assert.equal(resolveOciRootfsPath(rootfs, 'usr/lib/libz-current').path, 'usr/lib/libz.so.1.4');
 });
 

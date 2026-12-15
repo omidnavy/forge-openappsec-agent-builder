@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { applyOciLayerTarStream, resolveOciRootfsPath } from '../src/oci-rootfs.js';
+
+function tar(entries) {
+  const blocks = [];
+  for (const entry of entries) {
+    const { name, data = Buffer.alloc(0), type = '0', link = '' } = entry;
+    const header = Buffer.alloc(512);
+    header.write(name, 0, 100, 'utf8');
+    header.write('0000644\\0', 100, 8, 'ascii');
+    header.write('0000000\\0', 108, 8, 'ascii');
+    header.write('0000000\\0', 116, 8, 'ascii');
+    header.write(data.length.toString(8).padStart(11, '0') + '\\0', 124, 12, 'ascii');
+    header.write('00000000000\\0', 136, 12, 'ascii');
+    header.fill(32, 148, 156);
+    header[156] = type.charCodeAt(0);
+    header.write(link, 157, 100, 'utf8');
+    header.write('ustar\\0', 257, 6, 'ascii');
+    header.write('00', 263, 2, 'ascii');
+    let checksum = 0;
+    for (const byte of header) checksum += byte;
+    header.write(checksum.toString(8).padStart(6, '0') + '\\0 ', 148, 8, 'ascii');
+    blocks.push(header, data);
+    const padding = (512 - data.length % 512) % 512;
+    if (padding) blocks.push(Buffer.alloc(padding));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+const apply = (bytes, rootfs = new Map()) => applyOciLayerTarStream(Readable.from([bytes]), rootfs);
+
+test('indexes regular files without retaining their payload bytes', async () => {
+  const rootfs = await apply(tar([{ name: 'usr/include/zlib.h', data: Buffer.from('header') }]));
+  assert.deepEqual(rootfs.get('usr/include/zlib.h'), { type: 'file', size: 6 });
+});
+
+test('applies whiteouts to remove lower-layer paths and descendants', async () => {
+  const rootfs = await apply(tar([{ name: 'etc/old.conf', data: Buffer.from('old') }, { name: 'etc/dir/child', data: Buffer.from('x') }]));
+  await apply(tar([{ name: 'etc/.wh.old.conf' }]), rootfs);
+  assert.equal(rootfs.has('etc/old.conf'), false);
+  await apply(tar([{ name: 'etc/.wh.dir' }]), rootfs);
+  assert.equal(rootfs.has('etc/dir/child'), false);
+});
+
+test('applies opaque whiteouts to hide lower directory contents but keeps same-layer additions', async () => {
+  const rootfs = await apply(tar([{ name: 'etc/old.conf', data: Buffer.from('old') }, { name: 'etc/sub/old.conf', data: Buffer.from('old') }]));
+  await apply(tar([{ name: 'etc/.wh..wh..opq' }, { name: 'etc/new.conf', data: Buffer.from('new') }]), rootfs);
+  assert.equal(rootfs.has('etc/old.conf'), false);
+  assert.equal(rootfs.has('etc/sub/old.conf'), false);
+  assert.equal(rootfs.has('etc/new.conf'), true);
+});
+
+test('resolves safe symlink and hardlink chains to regular files', async () => {
+  const rootfs = await apply(tar([
+    { name: 'usr/lib/libz.so.1.4', data: Buffer.from('library') },
+    { name: 'usr/lib/libz.so.1', type: '2', link: 'libz.so.1.4' },
+    { name: 'usr/lib/libz-current', type: '1', link: 'usr/lib/libz.so.1.4' }
+  ]));
+  assert.equal(resolveOciRootfsPath(rootfs, 'usr/lib/libz.so.1').path, 'usr/lib/libz.so.1.4');
+  assert.equal(resolveOciRootfsPath(rootfs, 'usr/lib/libz-current').path, 'usr/lib/libz.so.1.4');
+});
+
+test('rejects symlinks escaping root and dangling or cyclic links', async () => {
+  await assert.rejects(() => apply(tar([{ name: 'escape', type: '2', link: '../../../etc/passwd' }])), /symlink escapes rootfs/);
+  const dangling = await apply(tar([{ name: 'lib/missing', type: '2', link: 'absent' }]));
+  assert.throws(() => resolveOciRootfsPath(dangling, 'lib/missing'), /missing rootfs path/);
+  const cyclic = await apply(tar([{ name: 'lib/a', type: '2', link: 'b' }, { name: 'lib/b', type: '2', link: 'a' }]));
+  assert.throws(() => resolveOciRootfsPath(cyclic, 'lib/a'), /link cycle/);
+});
+
+test('rejects unsafe archive paths and unsupported special entries', async () => {
+  await assert.rejects(() => apply(tar([{ name: '../escape', data: Buffer.from('x') }])), /unsafe path/);
+  await assert.rejects(() => apply(tar([{ name: 'device', type: '3' }])), /unsupported TAR entry type/);
+});

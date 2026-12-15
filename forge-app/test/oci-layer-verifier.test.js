@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inspectOciLayerDiffIdsFile } from '../src/oci-layer-verifier.js';
+import { inspectOciLayerDiffIdsFile, inspectOciRootfsFile } from '../src/oci-layer-verifier.js';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const descriptor = (bytes, mediaType) => ({ mediaType, digest: 'sha256:' + sha(bytes), size: bytes.length });
@@ -77,5 +77,34 @@ test('decompresses gzip layers before verifying their DiffIDs', async () => {
 test('rejects a layer whose decompressed bytes do not match the config DiffID', async () => {
   await withArchive({ gzip: true, corruptDiffId: true }, async (file) => {
     await assert.rejects(() => inspectOciLayerDiffIdsFile(file), /uncompressed layer DiffID mismatch/);
+  });
+});
+
+test('inspects merged rootfs entries and evaluates required paths, headers and SONAMEs', async () => {
+  await withArchive({}, async (file) => {
+    const result = await inspectOciRootfsFile(file, {
+      requiredPaths: ['atlas-proof.txt'],
+      requiredHeaders: ['atlas-proof.txt'],
+      requiredSonames: ['atlas-proof.txt']
+    });
+    assert.equal(result.images[0].rootfs_entry_count, 1);
+    assert.equal(result.images[0].requirements.valid, true);
+    assert.equal(result.images[0].requirements.paths[0].present, true);
+    assert.equal(result.images[0].requirements.headers[0].present, true);
+    assert.equal(result.images[0].requirements.sonames[0].present, true);
+  });
+});
+
+test('reports missing provider interface requirements without claiming success', async () => {
+  await withArchive({}, async (file) => {
+    const result = await inspectOciRootfsFile(file, {
+      requiredPaths: ['usr/lib/libz.so.1'],
+      requiredHeaders: ['zlib.h'],
+      requiredSonames: ['libz.so.1']
+    });
+    assert.equal(result.images[0].requirements.valid, false);
+    assert.equal(result.images[0].requirements.paths[0].present, false);
+    assert.equal(result.images[0].requirements.headers[0].present, false);
+    assert.equal(result.images[0].requirements.sonames[0].present, false);
   });
 });

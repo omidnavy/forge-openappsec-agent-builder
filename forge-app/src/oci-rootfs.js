@@ -1,0 +1,204 @@
+import { Buffer } from 'node:buffer';
+
+const BLOCK = 512;
+const ZERO = Buffer.alloc(BLOCK);
+const MAX_METADATA = 1024 * 1024;
+function fail(message) { throw new Error('Invalid OCI rootfs layer: ' + message); }
+function field(bytes) {
+  const end = bytes.indexOf(0);
+  return bytes.subarray(0, end < 0 ? bytes.length : end).toString('utf8');
+}
+function number(bytes, label) {
+  const raw = field(bytes).trim();
+  if (!raw) return 0;
+  if (!/^[0-7]+$/.test(raw)) fail('invalid TAR ' + label);
+  const value = Number.parseInt(raw, 8);
+  if (!Number.isSafeInteger(value)) fail('TAR ' + label + ' exceeds safe integer range');
+  return value;
+}
+function normalizeArchivePath(value) {
+  if (typeof value !== 'string' || !value || value.startsWith('/') || value.includes('\\')) fail('unsafe path');
+  const parts = value.replace(/\\/+$/, '').split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..')) fail('unsafe path: ' + value);
+  return parts.join('/');
+}
+function parsePax(bytes) {
+  const result = {};
+  let offset = 0;
+  while (offset < bytes.length) {
+    const space = bytes.indexOf(32, offset);
+    if (space < 0) fail('malformed PAX metadata');
+    const raw = bytes.subarray(offset, space).toString('ascii');
+    if (!/^[1-9][0-9]*$/.test(raw)) fail('invalid PAX record length');
+    const length = Number(raw), end = offset + length;
+    if (!Number.isSafeInteger(length) || end > bytes.length || bytes[end - 1] !== 10) fail('truncated PAX record');
+    const record = bytes.subarray(space + 1, end - 1).toString('utf8');
+    const equal = record.indexOf('=');
+    if (equal < 1) fail('invalid PAX key/value');
+    result[record.slice(0, equal)] = record.slice(equal + 1);
+    offset = end;
+  }
+  return result;
+}
+class StreamReader {
+  constructor(stream) { this.iterator = stream[Symbol.asyncIterator](); this.buffer = Buffer.alloc(0); this.done = false; }
+  async fill(size) {
+    while (this.buffer.length < size && !this.done) {
+      const next = await this.iterator.next();
+      if (next.done) this.done = true;
+      else this.buffer = this.buffer.length ? Buffer.concat([this.buffer, next.value]) : next.value;
+    }
+  }
+  async read(size) {
+    await this.fill(size);
+    if (this.buffer.length < size) fail('truncated TAR stream');
+    const value = this.buffer.subarray(0, size);
+    this.buffer = this.buffer.subarray(size);
+    return value;
+  }
+  async skip(size) {
+    let remaining = size;
+    while (remaining > 0) {
+      if (!this.buffer.length) await this.fill(1);
+      if (!this.buffer.length) fail('truncated TAR payload');
+      const count = Math.min(remaining, this.buffer.length);
+      this.buffer = this.buffer.subarray(count);
+      remaining -= count;
+    }
+  }
+  async end() { await this.fill(1); return this.done && this.buffer.length === 0; }
+}
+function resolveSymlink(path, target) {
+  if (typeof target !== 'string' || !target || target.startsWith('/') || target.includes('\\')) fail('unsafe symlink target for ' + path);
+  const stack = path.split('/').slice(0, -1);
+  for (const part of target.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (!stack.length) fail('symlink escapes rootfs: ' + path);
+      stack.pop();
+    } else stack.push(part);
+  }
+  return stack.join('/');
+}
+function removeTree(rootfs, target) {
+  for (const key of rootfs.keys()) if (key === target || key.startsWith(target + '/')) rootfs.delete(key);
+}
+function applyWhiteouts(rootfs, whiteouts, opaqueDirs) {
+  for (const dir of opaqueDirs) {
+    const prefix = dir ? dir + '/' : '';
+    for (const key of rootfs.keys()) if (key.startsWith(prefix) && key !== dir) rootfs.delete(key);
+  }
+  for (const target of whiteouts) removeTree(rootfs, target);
+}
+
+/**
+ * Parse one uncompressed OCI layer TAR from a stream and apply its overlay
+ * entries to a rootfs index. File bytes are skipped, never retained.
+ * Map values are { type: 'file'|'symlink'|'hardlink', size, link? }.
+ */
+export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
+  const reader = new StreamReader(stream);
+  const additions = new Map(), whiteouts = [], opaqueDirs = [];
+  let zeroBlocks = 0, pax = {}, globalPax = {}, longName = null, longLink = null;
+  let entryCount = 0;
+  while (true) {
+    const header = await reader.read(BLOCK);
+    if (header.equals(ZERO)) {
+      zeroBlocks++;
+      if (zeroBlocks === 2) break;
+      continue;
+    }
+    if (zeroBlocks) fail('non-zero data between TAR end blocks');
+    const expected = number(header.subarray(148, 156), 'checksum');
+    let checksum = 0;
+    for (let i = 0; i < BLOCK; i++) checksum += i >= 148 && i < 156 ? 32 : header[i];
+    if (checksum !== expected) fail('TAR header checksum mismatch');
+    const name = field(header.subarray(0, 100));
+    const prefix = field(header.subarray(345, 500));
+    const headerPath = prefix ? prefix + '/' + name : name;
+    const size = number(header.subarray(124, 136), 'entry size');
+    const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
+    const linkHeader = field(header.subarray(157, 257));
+    if (['x', 'g', 'L', 'K'].includes(type)) {
+      if (size > MAX_METADATA) fail('TAR metadata exceeds limit');
+      const data = await reader.read(size);
+      await reader.skip((BLOCK - size % BLOCK) % BLOCK);
+      if (type === 'x') pax = parsePax(data);
+      else if (type === 'g') globalPax = { ...globalPax, ...parsePax(data) };
+      else if (type === 'L') longName = data.toString('utf8').replace(/\\0.*$/s, '').replace(/\\n$/, '');
+      else longLink = data.toString('utf8').replace(/\\0.*$/s, '').replace(/\\n$/, '');
+      continue;
+    }
+    const meta = { ...globalPax, ...pax };
+    pax = {};
+    const path = normalizeArchivePath(meta.path || longName || headerPath);
+    const link = meta.linkpath || longLink || linkHeader;
+    longName = null; longLink = null;
+    if (meta.size !== undefined && (!/^(0|[1-9][0-9]*)$/.test(meta.size) || Number(meta.size) !== size)) fail('PAX size mismatch');
+    const padded = Math.ceil(size / BLOCK) * BLOCK;
+    if (!Number.isSafeInteger(padded)) fail('TAR entry size overflow');
+    if (type === '5') {
+      if (size) fail('directory entry contains data');
+      await reader.skip(padded);
+      continue;
+    }
+    if (type === '0' || type === '7') {
+      const base = path.split('/').at(-1), dir = path.split('/').slice(0, -1).join('/');
+      if (base.startsWith('.wh.')) {
+        if (size !== 0) fail('whiteout entry contains data');
+        if (base === '.wh..wh..opq') opaqueDirs.push(dir);
+        else {
+          const hidden = base.slice(4);
+          if (!hidden) fail('empty whiteout target');
+          whiteouts.push((dir ? dir + '/' : '') + hidden);
+        }
+        await reader.skip(padded);
+        continue;
+      }
+      if (additions.has(path)) fail('duplicate path within layer: ' + path);
+      additions.set(path, { type: 'file', size });
+      await reader.skip(padded);
+    } else if (type === '2') {
+      if (size !== 0) fail('symlink entry contains data');
+      const resolved = resolveSymlink(path, link);
+      if (additions.has(path)) fail('duplicate path within layer: ' + path);
+      additions.set(path, { type: 'symlink', size: 0, link: resolved });
+      await reader.skip(padded);
+    } else if (type === '1') {
+      if (size !== 0) fail('hardlink entry contains data');
+      const target = normalizeArchivePath(link);
+      if (additions.has(path)) fail('duplicate path within layer: ' + path);
+      additions.set(path, { type: 'hardlink', size: 0, link: target });
+      await reader.skip(padded);
+    } else {
+      fail('unsupported TAR entry type: ' + type);
+    }
+    if (++entryCount > 1000000) fail('layer contains too many entries');
+  }
+  if (zeroBlocks !== 2) fail('TAR end marker missing');
+  // Consume and validate remaining TAR padding without retaining it.
+  while (!(await reader.end())) {
+    const chunk = await reader.read(Math.min(BLOCK, reader.buffer.length || BLOCK));
+    if (chunk.some((byte) => byte !== 0)) fail('non-zero bytes after TAR end marker');
+  }
+  applyWhiteouts(rootfs, whiteouts, opaqueDirs);
+  for (const [path, entry] of additions) rootfs.set(path, entry);
+  return rootfs;
+}
+
+/** Resolve a rootfs path through symlink/hardlink chains, rejecting loops/dangling links. */
+export function resolveOciRootfsPath(rootfs, requestedPath) {
+  const path = normalizeArchivePath(requestedPath);
+  const visited = new Set();
+  let current = path;
+  for (let depth = 0; depth < 64; depth++) {
+    if (visited.has(current)) fail('link cycle while resolving ' + requestedPath);
+    visited.add(current);
+    const entry = rootfs.get(current);
+    if (!entry) fail('missing rootfs path: ' + requestedPath);
+    if (entry.type === 'file') return { path: current, entry };
+    if (entry.type !== 'symlink' && entry.type !== 'hardlink') fail('unsupported rootfs entry type');
+    current = entry.link;
+  }
+  fail('link chain too deep while resolving ' + requestedPath);
+}

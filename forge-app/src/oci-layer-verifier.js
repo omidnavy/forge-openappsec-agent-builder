@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
+import { Transform } from 'node:stream';
+import { applyOciLayerTarStream, resolveOciRootfsPath } from './oci-rootfs.js';
 import { inspectOciArchiveFile } from './oci-archive.js';
 
 const BLOCK = 512;
@@ -95,7 +97,7 @@ async function readJson(handle, entries, digest) {
   if (entry.size) await handle.read(bytes, 0, entry.size, entry.offset);
   try { return JSON.parse(bytes.toString('utf8')); } catch { fail('malformed OCI JSON blob'); }
 }
-async function verifyLayer(filePath, handle, entries, layer, expectedDiffId) {
+async function verifyLayer(filePath, handle, entries, layer, expectedDiffId, rootfs = null) {
   const path = 'blobs/sha256/' + layer.digest.slice(7);
   const entry = entries.get(path);
   if (!entry || entry.size !== layer.size) fail('layer blob missing or size mismatch: ' + path);
@@ -105,11 +107,24 @@ async function verifyLayer(filePath, handle, entries, layer, expectedDiffId) {
   const stream = media.endsWith('+gzip') ? source.pipe(createGunzip()) : source;
   const hash = createHash('sha256');
   let uncompressedSize = 0;
-  for await (const chunk of stream) {
-    hash.update(chunk);
-    uncompressedSize += chunk.length;
+  let actual;
+  if (rootfs) {
+    const hashing = new Transform({
+      transform(chunk, encoding, callback) {
+        hash.update(chunk);
+        uncompressedSize += chunk.length;
+        callback(null, chunk);
+      }
+    });
+    await applyOciLayerTarStream(stream.pipe(hashing), rootfs);
+    actual = 'sha256:' + hash.digest('hex');
+  } else {
+    for await (const chunk of stream) {
+      hash.update(chunk);
+      uncompressedSize += chunk.length;
+    }
+    actual = 'sha256:' + hash.digest('hex');
   }
-  const actual = 'sha256:' + hash.digest('hex');
   if (actual !== expectedDiffId) fail('uncompressed layer DiffID mismatch: expected ' + expectedDiffId + ', got ' + actual);
   return { diff_id: actual, compressed_size: entry.size, uncompressed_size: uncompressedSize, compression: media.endsWith('+gzip') ? 'gzip' : 'none' };
 }
@@ -159,6 +174,80 @@ export async function inspectOciLayerDiffIdsFile(filePath) {
     for (const descriptor of index.manifests || []) await inspectIndex(filePath, handle, entries, descriptor, seen, results);
     if (!results.length) fail('no image manifests found');
     return { image_count: results.length, images: results, verified_layer_count: results.reduce((sum, image) => sum + image.layers.length, 0) };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function inspectManifestRootfs(filePath, handle, entries, descriptor, seen, results) {
+  if (seen.has(descriptor.digest)) return;
+  seen.add(descriptor.digest);
+  const manifest = await readJson(handle, entries, descriptor.digest);
+  if (!manifest || manifest.schemaVersion !== 2 || !manifest.config || !Array.isArray(manifest.layers)) fail('invalid image manifest');
+  const config = await readJson(handle, entries, manifest.config.digest);
+  if (!config.rootfs || config.rootfs.type !== 'layers' || !Array.isArray(config.rootfs.diff_ids) || config.rootfs.diff_ids.length !== manifest.layers.length) fail('config DiffID count does not match image layers');
+  const rootfs = new Map(), layers = [];
+  for (let i = 0; i < manifest.layers.length; i++) {
+    layers.push(await verifyLayer(filePath, handle, entries, manifest.layers[i], config.rootfs.diff_ids[i], rootfs));
+  }
+  results.push({ os: config.os, architecture: config.architecture, layers, rootfs });
+}
+async function inspectIndexRootfs(filePath, handle, entries, descriptor, seen, results) {
+  if (descriptor.mediaType === 'application/vnd.oci.image.manifest.v1+json') {
+    await inspectManifestRootfs(filePath, handle, entries, descriptor, seen, results);
+    return;
+  }
+  if (descriptor.mediaType !== 'application/vnd.oci.image.index.v1+json') fail('unsupported index descriptor mediaType');
+  if (seen.has(descriptor.digest)) return;
+  seen.add(descriptor.digest);
+  const index = await readJson(handle, entries, descriptor.digest);
+  for (const child of index.manifests || []) await inspectIndexRootfs(filePath, handle, entries, child, seen, results);
+}
+function inspectRequirements(rootfs, { requiredPaths = [], requiredHeaders = [], requiredSonames = [] }) {
+  const paths = requiredPaths.map((path) => ({ path, present: rootfs.has(path) }));
+  const headers = requiredHeaders.map((header) => {
+    const matches = [...rootfs.keys()].filter((path) => path === header || path.endsWith('/' + header));
+    return { header, present: matches.length > 0, paths: matches };
+  });
+  const sonames = requiredSonames.map((soname) => {
+    const matches = [...rootfs.keys()].filter((path) => path.split('/').at(-1) === soname);
+    const resolved = [];
+    for (const path of matches) {
+      try {
+        const target = resolveOciRootfsPath(rootfs, path);
+        if (target.entry.type === 'file') resolved.push({ path, resolved_path: target.path });
+      } catch { /* dangling, escaping or cyclic links do not satisfy the contract */ }
+    }
+    return { soname, present: resolved.length > 0, matches, resolved };
+  });
+  return { paths, headers, sonames, valid: [...paths, ...headers, ...sonames].every((item) => item.present) };
+}
+
+/** Verify DiffIDs and build the merged rootfs index from the actual layer TAR streams. */
+export async function inspectOciRootfsFile(filePath, requirements = {}) {
+  await inspectOciArchiveFile(filePath);
+  const handle = await open(filePath, 'r');
+  try {
+    const stat = await handle.stat();
+    const entries = await indexOuterTar(handle, stat.size);
+    const indexEntry = entries.get('index.json');
+    if (!indexEntry || indexEntry.size > JSON_LIMIT) fail('missing or oversized index.json');
+    const indexBytes = Buffer.alloc(indexEntry.size);
+    if (indexEntry.size) await handle.read(indexBytes, 0, indexEntry.size, indexEntry.offset);
+    let index;
+    try { index = JSON.parse(indexBytes.toString('utf8')); } catch { fail('malformed index.json'); }
+    const results = [], seen = new Set();
+    for (const descriptor of index.manifests || []) await inspectIndexRootfs(filePath, handle, entries, descriptor, seen, results);
+    if (!results.length) fail('no image manifests found');
+    return {
+      image_count: results.length,
+      images: results.map(({ rootfs, ...image }) => ({
+        ...image,
+        rootfs_entry_count: rootfs.size,
+        requirements: inspectRequirements(rootfs, requirements)
+      })),
+      verified_layer_count: results.reduce((sum, image) => sum + image.layers.length, 0)
+    };
   } finally {
     await handle.close();
   }

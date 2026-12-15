@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspectOciArchiveFile } from '../src/oci-archive.js';
-import { inspectOciLayerDiffIdsFile } from '../src/oci-layer-verifier.js';
+import { inspectOciLayerDiffIdsFile, inspectOciRootfsFile } from '../src/oci-layer-verifier.js';
 
 const builder = 'forge-oci-validation';
 const root = await mkdtemp(join(tmpdir(), 'forge-buildkit-oci-'));
@@ -39,6 +39,8 @@ try {
 
   const result = await inspectOciArchiveFile(output);
   const layers = await inspectOciLayerDiffIdsFile(output);
+  const rootfs = await inspectOciRootfsFile(output, { requiredPaths: ['atlas-proof.txt'] });
+  assert.equal(rootfs.images[0].requirements.valid, true);
   assert.ok(layers.verified_layer_count >= 1);
   assert.equal(layers.images[0].os, 'linux');
   assert.equal(layers.images[0].architecture, 'amd64');

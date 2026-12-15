@@ -108,7 +108,9 @@ export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn 
       else rejectPromise(new Error(`BuildKit command failed${signal ? ` with signal ${signal}` : ` with exit code ${code}`}`));
     });
   });
-  const info = await lstat(invocation.outputFile);
+  let info;
+  try { info = await lstat(invocation.outputFile); }
+  catch (error) { if (error.code === 'ENOENT') throw new Error('BuildKit reported success but did not produce a non-empty OCI archive'); throw error; }
   if (!info.isFile() || info.size === 0) throw new Error('BuildKit reported success but did not produce a non-empty OCI archive');
   return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, artifact_kind: invocation.artifactKind };
 }

@@ -33,7 +33,7 @@ test('prepares shell-free buildctl OCI export with verified snapshot and argumen
     assert.ok(result.args.includes('--frontend'));
     assert.ok(result.args.includes('build-arg:CPU_TARGET=generic'));
     assert.ok(result.args.includes(`type=oci,dest=${data.output}`));
-    assert.equal(result.args.includes(data.context), true);
+    assert.ok(result.args.includes(`context=${data.context}`));
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
 
@@ -68,6 +68,8 @@ test('rejects changed snapshot files, mismatched build arguments and output over
   try {
     await writeFile(join(second.context, 'forge-build-args.json'), JSON.stringify({ build_args: { CPU_TARGET: 'x86-64-v3' } }));
     await assert.rejects(createBuildKitInvocation({ plan: second.plan, node: second.node, contextDirectory: second.context, outputFile: second.output }), /do not match/);
+    const validArgs = { ...second.node.build_arguments };
+    await writeFile(join(second.context, 'forge-build-args.json'), JSON.stringify(validArgs));
     await writeFile(second.output, 'exists');
     await assert.rejects(createBuildKitInvocation({ plan: second.plan, node: second.node, contextDirectory: second.context, outputFile: second.output }), /Refusing to overwrite/);
   } finally { await rm(second.root, { recursive: true, force: true }); }

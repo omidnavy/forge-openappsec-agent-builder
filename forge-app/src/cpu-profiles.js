@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { validateManifest } from './catalogue.js';
 
 const APP_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));

@@ -117,7 +117,7 @@ export async function loadProductCatalogue(productsRoot = DEFAULT_PRODUCTS_ROOT)
     }
 
     const productResult = await readJson(join(productPath, 'product.json'), 'product');
-    const product = { directory: entry.name, id: productResult.data?.id || entry.name, status: productResult.status, errors: productResult.errors, versions: [] };
+    const product = { directory: entry.name, id: productResult.data?.id || entry.name, status: productResult.status, errors: productResult.errors, ...(productResult.data ? { manifest: productResult.data } : {}), versions: [] };
     if (productResult.status === 'valid') {
       const unknownCpuProfiles = (productResult.data.cpu_profiles || []).filter((profile) => !knownCpuProfiles.has(profile));
       if (unknownCpuProfiles.length) {

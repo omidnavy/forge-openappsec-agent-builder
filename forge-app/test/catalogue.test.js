@@ -54,6 +54,7 @@ test('catalogue validates manifests and confirms the default version exists', as
     await writeFile(join(versionDir, 'recipe.json'), JSON.stringify(validRecipe));
     const catalogue = await loadProductCatalogue(root);
     assert.equal(catalogue.products[0].status, 'valid');
+    assert.equal(catalogue.products[0].manifest.id, 'demo');
     assert.equal(catalogue.products[0].versions[0].status, 'valid');
     assert.equal(catalogue.invalidCount, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -194,6 +195,7 @@ test('repository catalogue recognizes the first real provider manifests', async 
   assert.equal(catalogue.invalidCount, 0);
   const product = catalogue.products.find((item) => item.id === 'zlib-shared');
   assert.equal(product.status, 'valid');
+  assert.equal(product.manifest.id, 'zlib-shared');
   assert.equal(product.versions[0].version, '1.4');
   assert.equal(product.versions[0].status, 'valid');
   assert.deepEqual(product.versions[0].data.dependencies, []);

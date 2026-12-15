@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBuildContextSnapshot } from '../src/containerfile-generator.js';
+import { createBuildContextSnapshot, inspectBuildContext } from '../src/containerfile-generator.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'forge-context-'));
@@ -87,5 +87,16 @@ test('requires explicit build-context metadata', async () => {
       createBuildContextSnapshot({ ...data, recipe: { upstream_version: '1.0' }, outputDirectory: join(data.root, 'out') }),
       /does not declare build_context/,
     );
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('inspects build-context digest without writing a snapshot', async () => {
+  const data = await fixture();
+  try {
+    const inspected = await inspectBuildContext(data);
+    assert.match(inspected.context_digest, /^[a-f0-9]{64}$/);
+    assert.match(inspected.containerfile_sha256, /^[a-f0-9]{64}$/);
+    assert.equal(inspected.product, 'demo');
+    assert.equal(inspected.files.length, 3);
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });

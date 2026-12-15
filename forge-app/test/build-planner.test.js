@@ -319,3 +319,34 @@ test('rejects conflicting CPU requirements for a shared dependency', () => {
     compilerReport: reportFor(['generic', 'haswell']),
   }), /CPU profile conflict for shared dependency/);
 });
+
+test('includes inspected build-context digests in artifact identities', () => {
+  const data = catalogue([product('solo', ['generic'], {
+    upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],
+    build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'] },
+  })]);
+  const key = JSON.stringify(['solo', '1.0']);
+  const input = {
+    catalogue: data, product: 'solo', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  };
+  const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
+  const unchanged = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
+  const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64) }]]) });
+  assert.equal(first.build_order[0].build_identity, unchanged.build_order[0].build_identity);
+  assert.notEqual(first.build_order[0].build_identity, changed.build_order[0].build_identity);
+  assert.deepEqual(first.build_order[0].build_context, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) });
+});
+
+test('refuses to plan a recipe with a declared build context when its files were not inspected', () => {
+  const data = catalogue([product('solo', ['generic'], {
+    upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],
+    build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'] },
+  })]);
+  assert.throws(() => createBuildPlan({
+    catalogue: data, product: 'solo', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  }), /Missing inspected build-context digest/);
+});

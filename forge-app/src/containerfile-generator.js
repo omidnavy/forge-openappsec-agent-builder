@@ -70,6 +70,45 @@ async function collectFiles(contextRoot, includePaths) {
  * context. This deliberately does not rewrite Containerfile instructions or
  * inject CPU flags; profile-specific argument mappings are a separate contract.
  */
+export async function inspectBuildContext({ productRoot, recipe, productId }) {
+  if (!recipe || typeof recipe !== 'object' || !recipe.build_context) {
+    throw new Error('Recipe does not declare build_context metadata');
+  }
+  const declaration = recipe.build_context;
+  if (!Array.isArray(declaration.include) || declaration.include.length === 0) {
+    throw new Error('build_context.include must contain at least one path');
+  }
+  const productRootPath = resolve(productRoot);
+  const productInfo = await lstat(productRootPath);
+  if (!productInfo.isDirectory() || productInfo.isSymbolicLink()) {
+    throw new Error('Product root must be a real directory, not a symlink');
+  }
+  const contextRelative = assertRelativePath(declaration.context, 'build_context.context', { allowDot: true });
+  const containerfileRelative = assertRelativePath(declaration.containerfile, 'build_context.containerfile');
+  const contextRoot = await resolveWithoutSymlinks(productRootPath, contextRelative, 'Build context root');
+  const contextInfo = await lstat(contextRoot);
+  if (!contextInfo.isDirectory()) throw new Error('build_context.context must resolve to a directory');
+  const files = await collectFiles(contextRoot, declaration.include);
+  if (!files.some((file) => file.path === containerfileRelative)) {
+    throw new Error('build_context.include must include the declared Containerfile');
+  }
+  if (files.some((file) => file.path === 'forge-build-context.json')) {
+    throw new Error('forge-build-context.json is reserved for generated metadata');
+  }
+  const contextManifest = files.map(({ path, size, mode, sha256 }) => ({ path, size, mode, sha256 }));
+  const contextDigest = createHash('sha256').update(JSON.stringify(contextManifest)).digest('hex');
+  const containerfile = files.find((file) => file.path === containerfileRelative);
+  return {
+    schema_version: 1,
+    product: productId || null,
+    upstream_version: recipe.upstream_version,
+    recipe_revision: recipe.recipe_revision,
+    containerfile: containerfileRelative,
+    containerfile_sha256: containerfile.sha256,
+    context_digest: contextDigest,
+    files: contextManifest,
+  };
+}
 export async function createBuildContextSnapshot({ productRoot, recipe, productId, outputDirectory }) {
   if (!recipe || typeof recipe !== 'object' || !recipe.build_context) {
     throw new Error('Recipe does not declare build_context metadata');

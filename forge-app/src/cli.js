@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, listCpuProfiles } from './cpu-profiles.js';
-import { createBuildPlan } from './build-planner.js';
+import { createBuildPlan } from './build-planner.js';\nimport { resolveDependencyGraph } from './dependency-resolver.js';\nimport { createBuildContextSnapshot, inspectBuildContext } from './containerfile-generator.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -133,6 +133,28 @@ function parseOptions(argv) {
   return options;
 }
 
+async function contextCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--product', '--version', '--output']);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error(`Unknown context option: ${key}`);
+  for (const required of ['--product', '--output']) {
+    if (!options[required]) throw new Error(`Missing required option: ${required}`);
+  }
+  const catalogue = await loadProductCatalogue();
+  const owner = catalogue.products.find((item) => item.id === options['--product']);
+  if (!owner || owner.status !== 'valid' || !owner.manifest) throw new Error(`Product is missing or invalid: ${options['--product']}`);
+  const version = options['--version'] || owner.manifest.default_version;
+  const recipe = owner.versions.find((item) => item.version === version);
+  if (!recipe || recipe.status !== 'valid' || !recipe.data) throw new Error(`Recipe is missing or invalid: ${owner.id}@${version}`);
+  const result = await createBuildContextSnapshot({
+    productRoot: resolve(catalogue.root, owner.directory),
+    recipe: recipe.data,
+    productId: owner.id,
+    outputDirectory: resolve(options['--output']),
+  });
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\\n`);
+  return 0;
+}
 async function planCommand(argv) {
   const options = parseOptions(argv);
   const allowed = new Set(['--product', '--version', '--platform', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--include-optional']);
@@ -169,7 +191,7 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (argv.length === 1 && argv[0] === 'doctor') return doctor();
   if (argv[0] === 'catalogue') return catalogueCommand(argv.slice(1));
-  if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));
+  if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));\n  if (argv[0] === 'context') {\n    try { return await contextCommand(argv.slice(1)); }\n    catch (error) { process.stderr.write(`Forge context error: ${error.message}\\n`); return 1; }\n  }
   if (argv[0] === 'plan') {
     try { return await planCommand(argv.slice(1)); }
     catch (error) {

@@ -123,7 +123,7 @@ export function createBuildPlan({
   if (typeof compilerVersion !== 'string' || !compilerVersion) {
     throw new Error('An exact compiler version is required');
   }
-  if (!compilerReport) throw new Error('A compiler capability report is required');
+  if (!compilerReport) throw new Error('A compiler capability report is required');\n  if (!(buildContextDigests instanceof Map)) throw new Error('buildContextDigests must be a Map keyed by exact product/version node IDs');
   const requestedProfile = resolveCpuProfile(cpuProfile || 'generic').id;
   if (cpuProfile && requestedProfile === 'generic' && cpuProfile !== 'generic') {
     throw new Error(`Unknown CPU profile: ${cpuProfile}`);
@@ -194,6 +194,21 @@ export function createBuildPlan({
       throw new Error(`Compiler capability ${capability.status} for ${node.product}@${node.version} using ${selectedProfile}/${toolchain}: ${capability.reason || 'target is unsupported'}`);
     }
 
+    const recipe = recipeByKey.get(node.key);
+    const contextEvidence = recipe.build_context ? buildContextDigests.get(node.key) : null;
+    if (recipe.build_context && !contextEvidence) {
+      throw new Error(`Missing inspected build-context digest for ${node.product}@${node.version}`);
+    }
+    if (contextEvidence && (
+      !/^[a-f0-9]{64}$/.test(contextEvidence.context_digest || '') ||
+      !/^[a-f0-9]{64}$/.test(contextEvidence.containerfile_sha256 || '')
+    )) {
+      throw new Error(`Invalid build-context digest evidence for ${node.product}@${node.version}`);
+    }
+    const buildContextIdentity = contextEvidence ? {
+      context_digest: contextEvidence.context_digest,
+      containerfile_sha256: contextEvidence.containerfile_sha256,
+    } : null;
     const dependencies = graph.edges
       .filter((edge) => edge.from === node.key)
       .map((edge) => ({

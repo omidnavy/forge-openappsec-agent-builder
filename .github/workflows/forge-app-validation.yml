@@ -7,6 +7,7 @@ on:
     paths:
       - "forge-app/**"
       - "products/**"
+      - "scripts/probe-forge-cpu-targets.js"
       - ".github/workflows/forge-app-validation.yml"
   workflow_dispatch:
 
@@ -19,9 +20,9 @@ concurrency:
 
 jobs:
   test:
-    name: Forge Node.js 22 test suite
+    name: Forge Node.js 22 tests and compiler probes
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Check out validation snapshot
         uses: actions/checkout@v4
@@ -29,6 +30,19 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install compiler toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang rustc
       - name: Run syntax checks and complete test suite
         working-directory: forge-app
         run: npm run check
+      - name: Probe all declared CPU targets with GCC, Clang and Rust
+        run: node scripts/probe-forge-cpu-targets.js
+      - name: Upload compiler capability matrix
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-cpu-compiler-capabilities
+          path: compiler-capabilities.json
+          if-no-files-found: error
+          retention-days: 7

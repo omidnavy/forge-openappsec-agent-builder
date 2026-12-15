@@ -306,7 +306,7 @@ async function buildCommand(argv) {
       node, recipe, result, driver, builder: options['--builder'] || null,
       dependencies: dependencyRecords,
     });
-    const manifestPath = outputFile.replace(/\\.oci\\.tar$/, '.artifact.json');
+    const manifestPath = outputFile.replace(/\.oci\.tar$/, '.artifact.json');
     const manifestBytes = Buffer.from(JSON.stringify(artifactManifest, null, 2) + String.fromCharCode(10));
     const manifestSha256 = createHash('sha256').update(manifestBytes).digest('hex');
     await writeFile(manifestPath, manifestBytes, { flag: 'wx' });

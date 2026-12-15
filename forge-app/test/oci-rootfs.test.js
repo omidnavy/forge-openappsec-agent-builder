@@ -62,6 +62,23 @@ test('resolves safe symlink and hardlink chains to regular files', async () => {
   assert.equal(resolveOciRootfsPath(rootfs, 'usr/lib/libz-current').path, 'usr/lib/libz.so.1.4');
 });
 
+
+test('replaces lower-layer directory trees with files and files with directories', async () => {
+  const rootfs = await apply(tar([
+    { name: 'etc', type: '5' },
+    { name: 'etc/old.conf', data: Buffer.from('old') }
+  ]));
+  await apply(tar([{ name: 'etc', data: Buffer.from('now a file') }]), rootfs);
+  assert.equal(rootfs.get('etc').type, 'file');
+  assert.equal(rootfs.has('etc/old.conf'), false);
+
+  const second = await apply(tar([{ name: 'var', data: Buffer.from('old file') }]));
+  await apply(tar([{ name: 'var/log/app.log', data: Buffer.from('new child') }]), second);
+  assert.equal(second.get('var').type, 'directory');
+  assert.equal(second.get('var/log').type, 'directory');
+  assert.equal(second.get('var/log/app.log').type, 'file');
+});
+
 test('rejects symlinks escaping root and dangling or cyclic links', async () => {
   await assert.rejects(() => apply(tar([{ name: 'escape', type: '2', link: '../../../etc/passwd' }])), /symlink escapes rootfs/);
   const dangling = await apply(tar([{ name: 'lib/missing', type: '2', link: 'absent' }]));

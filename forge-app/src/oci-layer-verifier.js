@@ -204,20 +204,28 @@ async function inspectIndexRootfs(filePath, handle, entries, descriptor, seen, r
   for (const child of index.manifests || []) await inspectIndexRootfs(filePath, handle, entries, child, seen, results);
 }
 function inspectRequirements(rootfs, { requiredPaths = [], requiredHeaders = [], requiredSonames = [] }) {
-  const paths = requiredPaths.map((path) => ({ path, present: rootfs.has(path) }));
+  const resolveFile = (path) => {
+    try { return resolveOciRootfsPath(rootfs, path); }
+    catch { return null; }
+  };
+  const paths = requiredPaths.map((path) => {
+    const resolved = resolveFile(path);
+    return { path, present: Boolean(resolved), resolved_path: resolved?.path ?? null };
+  });
   const headers = requiredHeaders.map((header) => {
     const matches = [...rootfs.keys()].filter((path) => path === header || path.endsWith('/' + header));
-    return { header, present: matches.length > 0, paths: matches };
+    const resolved = matches.flatMap((path) => {
+      const file = resolveFile(path);
+      return file ? [{ path, resolved_path: file.path }] : [];
+    });
+    return { header, present: resolved.length > 0, paths: matches, resolved };
   });
   const sonames = requiredSonames.map((soname) => {
     const matches = [...rootfs.keys()].filter((path) => path.split('/').at(-1) === soname);
-    const resolved = [];
-    for (const path of matches) {
-      try {
-        const target = resolveOciRootfsPath(rootfs, path);
-        if (target.entry.type === 'file') resolved.push({ path, resolved_path: target.path });
-      } catch { /* dangling, escaping or cyclic links do not satisfy the contract */ }
-    }
+    const resolved = matches.flatMap((path) => {
+      const file = resolveFile(path);
+      return file ? [{ path, resolved_path: file.path }] : [];
+    });
     return { soname, present: resolved.length > 0, matches, resolved };
   });
   return { paths, headers, sonames, valid: [...paths, ...headers, ...sonames].every((item) => item.present) };

@@ -90,6 +90,24 @@ function applyWhiteouts(rootfs, whiteouts, opaqueDirs) {
   }
   for (const target of whiteouts) removeTree(rootfs, target);
 }
+function applyAdditions(rootfs, additions) {
+  for (const [path, entry] of additions) {
+    const parts = path.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      const parent = parts.slice(0, i).join('/');
+      const current = rootfs.get(parent);
+      if (current && current.type !== 'directory') removeTree(rootfs, parent);
+      rootfs.set(parent, { type: 'directory', size: 0 });
+    }
+    if (entry.type === 'directory') {
+      const current = rootfs.get(path);
+      if (current && current.type !== 'directory') removeTree(rootfs, path);
+    } else {
+      removeTree(rootfs, path);
+    }
+    rootfs.set(path, entry);
+  }
+}
 
 /**
  * Parse one uncompressed OCI layer TAR from a stream and apply its overlay
@@ -140,6 +158,8 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
     if (!Number.isSafeInteger(padded)) fail('TAR entry size overflow');
     if (type === '5') {
       if (size) fail('directory entry contains data');
+      if (additions.has(path)) fail('duplicate path within layer: ' + path);
+      additions.set(path, { type: 'directory', size: 0 });
       await reader.skip(padded);
       continue;
     }
@@ -182,7 +202,7 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map()) {
     if (chunk.some((byte) => byte !== 0)) fail('non-zero bytes after TAR end marker');
   }
   applyWhiteouts(rootfs, whiteouts, opaqueDirs);
-  for (const [path, entry] of additions) rootfs.set(path, entry);
+  applyAdditions(rootfs, additions);
   return rootfs;
 }
 
@@ -197,6 +217,7 @@ export function resolveOciRootfsPath(rootfs, requestedPath) {
     const entry = rootfs.get(current);
     if (!entry) fail('missing rootfs path: ' + requestedPath);
     if (entry.type === 'file') return { path: current, entry };
+    if (entry.type === 'directory') fail('rootfs path is a directory, not a regular file: ' + requestedPath);
     if (entry.type !== 'symlink' && entry.type !== 'hardlink') fail('unsupported rootfs entry type');
     current = entry.link;
   }

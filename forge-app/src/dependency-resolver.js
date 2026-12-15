@@ -83,6 +83,7 @@ export function resolveDependencyGraph({ catalogue, product: rootProductId, vers
         role: dependency.role,
         ...(dependency.linkage ? { linkage: dependency.linkage } : {}),
         ...(dependency.cpu_compatibility ? { cpu_compatibility: dependency.cpu_compatibility } : {}),
+        ...(dependency.interface ? { interface: dependency.interface } : {}),
         ...(dependency.optional ? { optional: true } : {}),
       });
       visit(dependency.product, dependency.version);

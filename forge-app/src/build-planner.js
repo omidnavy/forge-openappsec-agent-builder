@@ -52,14 +52,55 @@ function chooseNodeProfile({ node, product, recipe, requestedProfile, parentProf
   return resolveCpuProfile(selected).id;
 }
 
+function assertArtifactInterface(edge, providerRecipe, consumer, provider) {
+  const requirement = edge.interface;
+  if (!requirement) return null;
+  const declarations = providerRecipe.artifact.interfaces?.provides || [];
+  const declaration = declarations.find((item) => item.kind === requirement.kind && item.name === requirement.name);
+  if (!declaration) {
+    throw new Error(`Dependency interface "${requirement.kind}:${requirement.name}" required by ${consumer.product}@${consumer.version} is not provided by ${provider.product}@${provider.version}`);
+  }
+  if (declaration.version !== requirement.version) {
+    throw new Error(`Artifact interface version mismatch for "${requirement.name}": required ${requirement.version}, provided ${declaration.version}`);
+  }
+  if (declaration.abi !== requirement.abi) {
+    throw new Error(`Artifact ABI mismatch for "${requirement.name}": required ${requirement.abi}, provided ${declaration.abi}`);
+  }
+  if (!declaration.linkages.includes(requirement.linkage)) {
+    throw new Error(`Artifact linkage mismatch for "${requirement.name}": required ${requirement.linkage}`);
+  }
+  const providerHeaders = new Set(declaration.headers || []);
+  for (const header of requirement.headers || []) {
+    if (!providerHeaders.has(header)) throw new Error(`Artifact interface "${requirement.name}" does not provide required header "${header}"`);
+  }
+  const providerLibraries = declaration.libraries || [];
+  for (const requiredLibrary of requirement.libraries || []) {
+    const found = providerLibraries.some((library) =>
+      library.name === requiredLibrary.name &&
+      library.linkage === requirement.linkage &&
+      (requiredLibrary.soname === undefined || library.soname === requiredLibrary.soname));
+    if (!found) throw new Error(`Artifact interface "${requirement.name}" does not provide required ${requirement.linkage} library "${requiredLibrary.name}"${requiredLibrary.soname ? ` (${requiredLibrary.soname})` : ''}`);
+  }
+  return {
+    kind: declaration.kind,
+    name: declaration.name,
+    version: declaration.version,
+    abi: declaration.abi,
+    linkage: requirement.linkage,
+    headers: [...(requirement.headers || [])].sort(),
+    libraries: [...(requirement.libraries || [])].sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
 /**
  * Create a deterministic, non-executing build plan.
  *
  * The compiler report must be current for the exact compiler version and
  * target mapping. Dependency CPU compatibility defaults to same-profile;
  * generic-baseline must be explicitly declared on the dependency edge.
- * Plans containing dependencies remain provisional until artifact ABI/interface
- * compatibility is modeled. This function never invokes a builder.
+ * Dependency edges with declared artifact interfaces are checked against the
+ * provider recipe. Edges without an interface contract remain provisional.
+ * This function never invokes a builder.
  */
 export function createBuildPlan({
   catalogue,
@@ -121,6 +162,20 @@ export function createBuildPlan({
     profileByKey.set(edge.to, selected);
   }
 
+  const resolvedInterfaces = new Map();
+  for (const edge of graph.edges) {
+    if (!edge.interface) continue;
+    const providerNode = nodeByKey.get(edge.to);
+    const consumerNode = nodeByKey.get(edge.from);
+    const resolved = assertArtifactInterface(
+      edge,
+      recipeByKey.get(edge.to),
+      consumerNode,
+      providerNode,
+    );
+    resolvedInterfaces.set(`${edge.from}->${edge.to}`, resolved);
+  }
+
   const plannedNodes = [];
   const identityByKey = new Map();
   for (const node of graph.buildOrder) {
@@ -144,6 +199,7 @@ export function createBuildPlan({
         role: edge.role,
         linkage: edge.linkage || null,
         cpu_compatibility: edge.cpu_compatibility || 'same-profile',
+        interface: resolvedInterfaces.get(`${edge.from}->${edge.to}`),
         optional: edge.optional === true,
         build_identity: identityByKey.get(edge.to),
       }))
@@ -179,7 +235,7 @@ export function createBuildPlan({
     });
   }
 
-  const provisional = graph.edges.length > 0;
+  const provisional = graph.edges.some((edge) => !edge.interface);
   return {
     schema_version: 1,
     status: provisional ? 'provisional' : 'ready',
@@ -199,9 +255,10 @@ export function createBuildPlan({
       linkage: edge.linkage || null,
       cpu_compatibility: edge.cpu_compatibility || 'same-profile',
       optional: edge.optional === true,
+      interface: resolvedInterfaces.get(`${edge.from}->${edge.to}`),
     })),
     limitations: provisional
-      ? ['Artifact ABI/interface compatibility is not yet modeled. This dependency-bearing plan is provisional and must not be executed.']
+      ? ['One or more dependency edges have no declared artifact interface contract; this plan is provisional and must not be executed.']
       : ['Runtime CPU/OS-state compatibility enforcement is not implemented; deployment compatibility must be enforced separately.'],
   };
 }

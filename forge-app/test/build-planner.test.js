@@ -39,6 +39,123 @@ function reportFor(profileIds, toolchain = 'gcc', compilerVersion = 'gcc test 15
 
 function catalogue(products) { return { products }; }
 
+
+function cLibraryProvider() {
+  return {
+    kind: 'c-library',
+    name: 'zlib',
+    version: '1.4',
+    abi: '1',
+    linkages: ['shared'],
+    headers: ['zlib.h'],
+    libraries: [{ name: 'z', linkage: 'shared', soname: 'libz.so.1' }],
+  };
+}
+
+function cLibraryRequirement(overrides = {}) {
+  return {
+    kind: 'c-library',
+    name: 'zlib',
+    version: '1.4',
+    abi: '1',
+    linkage: 'shared',
+    headers: ['zlib.h'],
+    libraries: [{ name: 'z', soname: 'libz.so.1' }],
+    ...overrides,
+  };
+}
+
+test('marks dependency plan ready when declared provider interface and ABI match', () => {
+  const data = catalogue([
+    product('app', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'],
+      dependencies: [{
+        product: 'zlib-shared', version: '1.4', role: 'both',
+        linkage: 'shared', interface: cLibraryRequirement(),
+      }],
+    }),
+    product('zlib-shared', ['generic'], {
+      upstream_version: '1.4', cpu_profiles: ['generic'], dependencies: [],
+    }),
+  ]);
+  data.products[1].versions[0].data.artifact.interfaces = { provides: [cLibraryProvider()] };
+  const plan = createBuildPlan({
+    catalogue: data, product: 'app', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  });
+  assert.equal(plan.status, 'ready');
+  assert.equal(plan.executable, false);
+  assert.deepEqual(plan.dependency_edges[0].interface, {
+    kind: 'c-library', name: 'zlib', version: '1.4', abi: '1',
+    linkage: 'shared', headers: ['zlib.h'],
+    libraries: [{ name: 'z', soname: 'libz.so.1' }],
+  });
+});
+
+test('rejects dependency provider ABI mismatches', () => {
+  const data = catalogue([
+    product('app', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'],
+      dependencies: [{
+        product: 'zlib-shared', version: '1.4', role: 'runtime',
+        linkage: 'shared', interface: cLibraryRequirement({ abi: '2' }),
+      }],
+    }),
+    product('zlib-shared', ['generic'], {
+      upstream_version: '1.4', cpu_profiles: ['generic'], dependencies: [],
+    }),
+  ]);
+  data.products[1].versions[0].data.artifact.interfaces = { provides: [cLibraryProvider()] };
+  assert.throws(() => createBuildPlan({
+    catalogue: data, product: 'app', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  }), /Artifact ABI mismatch/);
+});
+
+test('rejects provider interfaces missing required headers or library SONAMEs', () => {
+  const data = catalogue([
+    product('app', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'],
+      dependencies: [{
+        product: 'zlib-shared', version: '1.4', role: 'build',
+        linkage: 'shared', interface: cLibraryRequirement({ headers: ['zlib.h', 'zconf.h'] }),
+      }],
+    }),
+    product('zlib-shared', ['generic'], {
+      upstream_version: '1.4', cpu_profiles: ['generic'], dependencies: [],
+    }),
+  ]);
+  data.products[1].versions[0].data.artifact.interfaces = { provides: [cLibraryProvider()] };
+  assert.throws(() => createBuildPlan({
+    catalogue: data, product: 'app', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  }), /required header "zconf.h"/);
+});
+
+test('rejects dependency linkage when provider does not export that linkage', () => {
+  const data = catalogue([
+    product('app', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'],
+      dependencies: [{
+        product: 'zlib-shared', version: '1.4', role: 'runtime',
+        linkage: 'static', interface: cLibraryRequirement({ linkage: 'static' }),
+      }],
+    }),
+    product('zlib-shared', ['generic'], {
+      upstream_version: '1.4', cpu_profiles: ['generic'], dependencies: [],
+    }),
+  ]);
+  data.products[1].versions[0].data.artifact.interfaces = { provides: [cLibraryProvider()] };
+  assert.throws(() => createBuildPlan({
+    catalogue: data, product: 'app', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  }), /Artifact linkage mismatch/);
+});
+
 test('creates a deterministic ready plan for a standalone product', () => {
   const data = catalogue([product('solo', ['generic'], {
     upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],

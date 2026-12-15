@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { inspectOciArchiveFile } from './oci-archive.js';
+import { inspectOciRootfsFile } from './oci-layer-verifier.js';
 
 function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
@@ -95,11 +96,11 @@ export async function createBuildKitInvocation({ plan, node, contextDirectory, o
     for (const [name, value] of Object.entries(context.args.build_args).sort(([a], [b]) => a.localeCompare(b))) args.push('--build-arg', `${name}=${value}`);
     args.push(context.root);
   }
-  return { driver, command: driver === 'buildctl' ? 'buildctl' : 'docker', args, contextDirectory: context.root, outputFile: output, buildIdentity: node.build_identity, artifactKind: node.artifact_kind };
+  return { driver, command: driver === 'buildctl' ? 'buildctl' : 'docker', args, contextDirectory: context.root, outputFile: output, buildIdentity: node.build_identity, artifactKind: node.artifact_kind, artifactInterfaces: node.artifact_interfaces || null };
 }
 
 /** Execute only an invocation explicitly requested by the caller. */
-export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn } = {}) {
+export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn, inspectArchiveImpl = inspectOciArchiveFile, inspectRootfsImpl = inspectOciRootfsFile } = {}) {
   if (!invocation || !['buildctl', 'docker'].includes(invocation.command) || !Array.isArray(invocation.args)) throw new Error('Invalid BuildKit invocation');
   await new Promise((resolvePromise, rejectPromise) => {
     const child = spawnImpl(invocation.command, invocation.args, { cwd: invocation.contextDirectory, stdio: 'inherit', shell: false, windowsHide: true });
@@ -113,6 +114,19 @@ export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn 
   try { info = await lstat(invocation.outputFile); }
   catch (error) { if (error.code === 'ENOENT') throw new Error('BuildKit reported success but did not produce an OCI archive'); throw error; }
   if (!info.isFile() || info.isSymbolicLink() || info.size === 0) throw new Error('BuildKit reported success but did not produce a non-empty OCI archive');
-  const inspection = await inspectOciArchiveFile(invocation.outputFile);
-  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection };
+  const provides = invocation.artifactInterfaces?.provides || [];
+  const requiredHeaders = [...new Set(provides.flatMap((item) => item.headers || []))].sort();
+  const requiredSonames = [...new Set(provides.flatMap((item) => (item.libraries || []).map((library) => library.soname).filter(Boolean)))].sort();
+  let inspection, rootfs;
+  if (requiredHeaders.length || requiredSonames.length) {
+    rootfs = await inspectRootfsImpl(invocation.outputFile, { requiredHeaders, requiredSonames });
+    const invalid = (rootfs.images || []).filter((image) => !image.requirements?.valid);
+    if (!rootfs.images?.length || invalid.length) {
+      throw new Error('Built OCI artifact does not satisfy its declared filesystem interfaces: ' + JSON.stringify(invalid.map((image) => image.requirements)));
+    }
+    inspection = { image_count: rootfs.image_count, verified_layer_count: rootfs.verified_layer_count };
+  } else {
+    inspection = await inspectArchiveImpl(invocation.outputFile);
+  }
+  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection, ...(rootfs ? { rootfs } : {}) };
 }

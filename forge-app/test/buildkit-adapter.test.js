@@ -20,7 +20,7 @@ async function fixture() {
   await writeFile(join(context, 'forge-build-context.json'), JSON.stringify(metadata));
   const buildArguments = { schema_version: 1, product: 'solo', upstream_version: '1.0', recipe_revision: 1, cpu_profile: 'generic', toolchain: 'gcc', compiler_target: 'x86-64', compiler_args: ['-march=x86-64'], build_args: { CPU_TARGET: 'generic' }, containerfile: 'Containerfile', containerfile_sha256: containerfileSha, context_digest: contextDigest };
   await writeFile(join(context, 'forge-build-args.json'), JSON.stringify(buildArguments));
-  const node = { product: 'solo', upstream_version: '1.0', recipe_revision: 1, artifact_kind: 'provider', platform: 'linux/amd64', build_identity: 'a'.repeat(64), build_context: { context_digest: contextDigest, containerfile_sha256: containerfileSha }, build_arguments: buildArguments };
+  const node = { product: 'solo', upstream_version: '1.0', recipe_revision: 1, artifact_kind: 'provider', platform: 'linux/amd64', build_identity: 'a'.repeat(64), build_context: { context_digest: contextDigest, containerfile_sha256: containerfileSha }, build_arguments: buildArguments, artifact_interfaces: null };
   const plan = { status: 'ready', build_order: [node] };
   return { root, context, node, plan, output: join(root, 'out.oci.tar') };
 }
@@ -85,5 +85,58 @@ test('rejects non-empty invalid OCI output even when BuildKit exits successfully
       queueMicrotask(async () => { await writeFile(data.output, 'not an OCI archive'); child.emit('close', 0, null); });
       return child;
     } }), /Invalid OCI archive/);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+
+test('passes declared headers and SONAMEs to post-build rootfs verification and rejects missing files', async () => {
+  const data = await fixture();
+  try {
+    const interfaces = { provides: [{ headers: ['zlib.h'], libraries: [{ name: 'z', soname: 'libz.so.1' }] }] };
+    const invocation = {
+      command: 'buildctl', args: ['build'], contextDirectory: data.context,
+      outputFile: data.output, buildIdentity: data.node.build_identity,
+      artifactKind: data.node.artifact_kind, artifactInterfaces: interfaces,
+    };
+    let observed;
+    const spawnImpl = () => {
+      const child = new EventEmitter();
+      queueMicrotask(async () => { await writeFile(data.output, 'synthetic OCI archive'); child.emit('close', 0, null); });
+      return child;
+    };
+    await assert.rejects(executeBuildKitInvocation(invocation, {
+      spawnImpl,
+      inspectRootfsImpl: async (_file, requirements) => {
+        observed = requirements;
+        return { image_count: 1, verified_layer_count: 1, images: [{ requirements: { valid: false, headers: [{ header: 'zlib.h', present: false }], sonames: [{ soname: 'libz.so.1', present: false }] } }] };
+      },
+    }), /does not satisfy its declared filesystem interfaces/);
+    assert.deepEqual(observed, { requiredHeaders: ['zlib.h'], requiredSonames: ['libz.so.1'] });
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('returns rootfs evidence when declared provider files are present', async () => {
+  const data = await fixture();
+  try {
+    const invocation = {
+      command: 'buildctl', args: ['build'], contextDirectory: data.context,
+      outputFile: data.output, buildIdentity: data.node.build_identity,
+      artifactKind: data.node.artifact_kind,
+      artifactInterfaces: { provides: [{ headers: ['jemalloc/jemalloc.h'], libraries: [{ name: 'jemalloc', soname: 'libjemalloc.so.2' }] }] },
+    };
+    const spawnImpl = () => {
+      const child = new EventEmitter();
+      queueMicrotask(async () => { await writeFile(data.output, 'synthetic OCI archive'); child.emit('close', 0, null); });
+      return child;
+    };
+    const result = await executeBuildKitInvocation(invocation, {
+      spawnImpl,
+      inspectRootfsImpl: async (_file, requirements) => ({
+        image_count: 1, verified_layer_count: 2,
+        images: [{ requirements: { valid: true, headers: requirements.requiredHeaders.map((header) => ({ header, present: true })), sonames: requirements.requiredSonames.map((soname) => ({ soname, present: true })) } }],
+      }),
+    });
+    assert.equal(result.rootfs.images[0].requirements.valid, true);
+    assert.equal(result.oci.image_count, 1);
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });

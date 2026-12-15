@@ -239,6 +239,7 @@ export function createBuildPlan({
       compiler_version: compilerVersion,
       build_context: buildContextIdentity,
       build_arguments: renderedBuildArguments?.build_args || null,
+      artifact_interfaces: recipe.artifact.interfaces || null,
       dependencies,
     };
     const identity = buildIdentity(identityInput);
@@ -256,6 +257,7 @@ export function createBuildPlan({
       compiler_args: capability.args,
       build_context: buildContextIdentity,
       build_arguments: renderedBuildArguments,
+      artifact_interfaces: recipe.artifact.interfaces || null,
       dependencies,
       build_identity: identity,
     });

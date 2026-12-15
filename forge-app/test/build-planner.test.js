@@ -389,3 +389,18 @@ test('rejects a toolchain not explicitly supported by the recipe build context',
   const evidence = { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET'] };
   assert.throws(() => createBuildPlan({ catalogue: data, product: 'solo', platform: 'linux/amd64', cpuProfile: 'generic', toolchain: 'clang', compilerVersion: 'clang test 21', compilerReport: reportFor(['generic'], 'clang', 'clang test 21'), buildContextDigests: new Map([[key, evidence]]) }), /does not support toolchain: clang/);
 });
+
+
+test('carries declared provider interfaces into the planned artifact node', () => {
+  const data = catalogue([product('zlib-shared', ['generic'], {
+    upstream_version: '1.4', cpu_profiles: ['generic'], dependencies: [],
+  })]);
+  const interfaces = { provides: [cLibraryProvider()] };
+  data.products[0].versions[0].data.artifact.interfaces = interfaces;
+  const plan = createBuildPlan({
+    catalogue: data, product: 'zlib-shared', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  });
+  assert.deepEqual(plan.build_order[0].artifact_interfaces, interfaces);
+});

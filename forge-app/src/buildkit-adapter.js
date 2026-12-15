@@ -69,6 +69,21 @@ async function verifySnapshot(contextDirectory, node) {
   return { root, metadata, args, containerfileText: containerfileFile.bytes.toString('utf8') };
 }
 
+
+function containerfileReferencesContext(containerfileText, alias) {
+  for (const rawLine of containerfileText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const from = line.match(/^FROM\s+(?:--platform=\S+\s+)?([^\s]+)/i);
+    if (from?.[1] === alias) return true;
+    const fromFlag = line.match(/--from(?:=|\s+)([^\s]+)/i);
+    if (fromFlag?.[1] === alias) return true;
+    const mount = line.match(/(?:^|[, \t])from=([^, \s]+)/i);
+    if (mount?.[1] === alias) return true;
+  }
+  return false;
+}
+
 /**
  * Resolve the final artifact identity after actual dependency OCI manifests
  * are known. A plan identity captures declared inputs; this identity also
@@ -138,13 +153,14 @@ export async function createBuildKitInvocation({
     }
     if (aliases.has(alias)) throw new Error(`Duplicate BuildKit dependency context alias: ${alias}`);
     aliases.add(alias);
-    const aliasReference = new RegExp('^\\\\s*FROM\\\\s+(?:--platform=\\\\S+\\\\s+)?' + alias + '(?:\\\\s|$)|--from(?:=|\\\\s+)' + alias + '(?:\\\\s|$)|(?:^|[,\\\\s])from=' + alias + '(?:[,\\\\s]|$)', 'im');
-    if (!aliasReference.test(context.containerfileText)) throw new Error('Containerfile does not reference declared dependency context: ' + alias);
+    const plannedDependency = plan.build_order.find((candidate) => candidate.product === dependency.product && candidate.upstream_version === dependency.version && candidate.build_identity === dependency.build_identity);
+    if (!plannedDependency) throw new Error(`Dependency ${dependency.product}@${dependency.version} is not present in the selected build plan`);
+    if (!containerfileReferencesContext(context.containerfileText, alias)) throw new Error('Containerfile does not reference declared dependency context: ' + alias);
     const artifact = dependencyArtifacts[alias];
     if (!artifact || artifact.product !== dependency.product || artifact.upstream_version !== dependency.version || artifact.planned_build_identity !== dependency.build_identity) {
       throw new Error(`Missing or mismatched built dependency artifact for named context "${alias}"`);
     }
-    if (!['oci-image', 'provider'].includes(artifact.artifact_kind)) throw new Error(`Dependency "${alias}" is not an OCI-compatible provider artifact`);
+    if (!['oci-image', 'provider'].includes(artifact.artifact_kind) || artifact.artifact_kind !== plannedDependency.artifact_kind) throw new Error(`Dependency "${alias}" is not the planned OCI-compatible provider artifact`);
     const verifiedLayout = await verifyOciLayoutDirectory(artifact.layout_directory, {
       manifestDigest: artifact.manifest_digest,
       layoutDigest: artifact.layout_digest,

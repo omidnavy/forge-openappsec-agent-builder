@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inspectOciArchiveFile } from '../src/oci-archive.js';
+import { inspectOciArchiveFile, materializeOciLayoutArchive, verifyOciLayoutDirectory } from '../src/oci-archive.js';
 import { inspectOciLayerDiffIdsFile, inspectOciRootfsFile } from '../src/oci-layer-verifier.js';
 
 const builder = 'forge-oci-validation';
@@ -52,6 +52,36 @@ try {
   assert.ok(result.archive_size > 0);
   assert.match(result.archive_sha256, /^[a-f0-9]{64}$/);
   process.stdout.write('Real BuildKit OCI export verified: ' + JSON.stringify(result) + '\n');
+  const providerLayoutDirectory = join(root, 'provider-layout');
+  const providerLayout = await materializeOciLayoutArchive(output, providerLayoutDirectory);
+  const verifiedLayout = await verifyOciLayoutDirectory(providerLayoutDirectory, {
+    manifestDigest: providerLayout.manifest_digest,
+    layoutDigest: providerLayout.layout_digest,
+  });
+  assert.equal(verifiedLayout.manifest_digest, providerLayout.manifest_digest);
+
+  const consumerContext = join(root, 'consumer-context');
+  const consumerOutput = join(root, 'consumer.oci.tar');
+  await mkdir(consumerContext);
+  await writeFile(join(consumerContext, 'Containerfile'), 'FROM scratch\nCOPY --from=provider /atlas-proof.txt /provider-proof.txt\n');
+  run('docker', [
+    'buildx', 'build',
+    '--builder', builder,
+    '--platform', 'linux/amd64',
+    '--file', join(consumerContext, 'Containerfile'),
+    '--provenance=false',
+    '--build-context', 'provider=oci-layout://' + encodeURI(providerLayoutDirectory) + '@' + providerLayout.manifest_digest,
+    '--output', 'type=oci,dest=' + consumerOutput,
+    '--progress=plain',
+    consumerContext
+  ]);
+  const consumerRootfs = await inspectOciRootfsFile(consumerOutput, { requiredPaths: ['provider-proof.txt'] });
+  assert.equal(consumerRootfs.images[0].requirements.valid, true);
+  process.stdout.write('Real BuildKit digest-pinned OCI named-context handoff verified: ' + JSON.stringify({
+    provider_manifest_digest: providerLayout.manifest_digest,
+    provider_layout_digest: providerLayout.layout_digest,
+    consumer_rootfs: consumerRootfs.images[0].requirements,
+  }) + '\n');
 } finally {
   if (builderCreateAttempted) {
     const cleanup = spawnSync('docker', ['buildx', 'rm', '--force', builder], { stdio: 'inherit', shell: false, windowsHide: true });

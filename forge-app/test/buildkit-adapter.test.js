@@ -203,7 +203,8 @@ test('passes digest-pinned OCI named contexts to Buildx for exact dependency art
     const artifact = await dependencyLayout(data.root);
     const dependency = { product: 'dep', version: '1.0', build_identity: artifact.planned_build_identity, build_context: 'depctx' };
     const node = { ...data.node, dependencies: [dependency] };
-    const plan = { status: 'ready', build_order: [node] };
+    const plannedDependency = { product: 'dep', upstream_version: '1.0', build_identity: artifact.planned_build_identity, artifact_kind: 'provider' };
+    const plan = { status: 'ready', build_order: [plannedDependency, node] };
     const result = await createBuildKitInvocation({
       plan, node, contextDirectory: data.context, outputFile: data.output,
       driver: 'buildx', dependencyArtifacts: { depctx: artifact },
@@ -221,7 +222,8 @@ test('passes digest-pinned OCI named contexts to buildctl', async () => {
     const artifact = await dependencyLayout(data.root);
     const dependency = { product: 'dep', version: '1.0', build_identity: artifact.planned_build_identity, build_context: 'depctx' };
     const node = { ...data.node, dependencies: [dependency] };
-    const plan = { status: 'ready', build_order: [node] };
+    const plannedDependency = { product: 'dep', upstream_version: '1.0', build_identity: artifact.planned_build_identity, artifact_kind: 'provider' };
+    const plan = { status: 'ready', build_order: [plannedDependency, node] };
     const result = await createBuildKitInvocation({
       plan, node, contextDirectory: data.context, outputFile: data.output,
       driver: 'buildctl', dependencyArtifacts: { depctx: artifact },
@@ -237,7 +239,8 @@ test('rejects missing built dependency artifacts and changes resolved identity w
     await setNamedContext(data, 'depctx');
     const dependency = { product: 'dep', version: '1.0', build_identity: 'b'.repeat(64), build_context: 'depctx' };
     const node = { ...data.node, dependencies: [dependency] };
-    const plan = { status: 'ready', build_order: [node] };
+    const plannedDependency = { product: 'dep', upstream_version: '1.0', build_identity: dependency.build_identity, artifact_kind: 'provider' };
+    const plan = { status: 'ready', build_order: [plannedDependency, node] };
     await assert.rejects(createBuildKitInvocation({
       plan, node, contextDirectory: data.context, outputFile: data.output,
     }), /Missing or mismatched/);

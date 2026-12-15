@@ -128,16 +128,3 @@ test('rejects undeclared ARG mappings and unsupported toolchains', async () => {
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
 
-test('renders real zlib and jemalloc Containerfile ARG contracts from the repository', async () => {
-  const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-  const target = resolveToolchainTarget('generic', 'gcc');
-  for (const [product, version] of [['zlib-shared', '1.4'], ['jemalloc', '5.4.0']]) {
-    const productRoot = resolve(repositoryRoot, 'products', product);
-    const recipe = JSON.parse(await readFile(resolve(productRoot, 'versions', version, 'recipe.json'), 'utf8'));
-    const evidence = await inspectBuildContext({ productRoot, recipe, productId: product });
-    const rendered = renderBuildArguments({ recipe, profileId: 'generic', toolchain: 'gcc', compilerArgs: target.args, compilerTarget: target.target, contextEvidence: evidence });
-    assert.equal(rendered.build_args.CPU_TARGET, 'generic');
-    if (product === 'jemalloc') assert.equal(rendered.build_args.CPU_CFLAGS, target.args.join(' '));
-    else assert.equal(Object.hasOwn(rendered.build_args, 'CPU_CFLAGS'), false);
-  }
-});

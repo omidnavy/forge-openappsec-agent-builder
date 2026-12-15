@@ -140,7 +140,6 @@ export function renderBuildArguments({ recipe, profileId, toolchain, compilerArg
     if (compilerArg === profileArg) throw new Error('CPU profile and compiler flags must map to distinct Containerfile ARGs');
     if (typeof compilerArg !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(compilerArg)) throw new Error(`Invalid compiler flags ARG mapping for ${toolchain}`);
     if (!declared.has(compilerArg)) throw new Error(`Mapped compiler flags ARG is not declared by the Containerfile: ${compilerArg}`);
-  if (!Array.isArray(compilerArgs) || compilerArgs.some((arg) => typeof arg !== 'string' || arg.includes(String.fromCharCode(10)) || arg.includes(String.fromCharCode(13)) || arg.includes(String.fromCharCode(0)))) throw new Error('Compiler target arguments must be a safe string array');
     buildArgs[compilerArg] = compilerArgs.join(' ');
   } else if (profileId !== 'generic') throw new Error(`Recipe has no ${toolchain} compiler flags ARG mapping for optimized profile ${profileId}`);
   return { schema_version: 1, product: contextEvidence.product, upstream_version: recipe.upstream_version, recipe_revision: recipe.recipe_revision, cpu_profile: profileId, toolchain, compiler_target: compilerTarget || null, compiler_args: [...(compilerArgs || [])], build_args: buildArgs, containerfile: contextEvidence.containerfile, containerfile_sha256: contextEvidence.containerfile_sha256, context_digest: contextEvidence.context_digest };

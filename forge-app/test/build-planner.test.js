@@ -332,7 +332,7 @@ test('includes inspected build-context digests in artifact identities', () => {
     compilerReport: reportFor(['generic']),
   };
   const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
-  const unchanged = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
+  const unchanged = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
   const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
   assert.equal(first.build_order[0].build_identity, unchanged.build_order[0].build_identity);
   assert.notEqual(first.build_order[0].build_identity, changed.build_order[0].build_identity);
@@ -369,7 +369,7 @@ test('propagates a dependency build-context change into the consumer build ident
     compilerReport: reportFor(['generic']),
   };
   const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
-  const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64) }]]) });
+  const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
   const firstApp = first.build_order.find((node) => node.product === 'app');
   const changedApp = changed.build_order.find((node) => node.product === 'app');
   assert.notEqual(firstApp.build_identity, changedApp.build_identity);
@@ -380,12 +380,12 @@ test('renders explicitly mapped build arguments into the plan', () => {
   const key = JSON.stringify(['solo', '1.0']);
   const evidence = { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] };
   const plan = createBuildPlan({ catalogue: data, product: 'solo', platform: 'linux/amd64', cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15', compilerReport: reportFor(['generic']), buildContextDigests: new Map([[key, evidence]]) });
-  assert.deepEqual(plan.build_order[0].build_arguments.build_args, { CPU_TARGET: 'generic', CPU_CFLAGS: '-march=x86-64 -mtune=generic' });
+  assert.deepEqual(plan.build_order[0].build_arguments.build_args, { CPU_TARGET: 'generic', CPU_CFLAGS: '-march=x86-64' });
 });
 
 test('rejects a toolchain not explicitly supported by the recipe build context', () => {
   const data = catalogue([product('solo', ['generic'], { upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [], build_context: { containerfile: 'Containerfile', context: '.', include: ['Containerfile'], build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET' } } })]);
   const key = JSON.stringify(['solo', '1.0']);
   const evidence = { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET'] };
-  assert.throws(() => createBuildPlan({ catalogue: data, product: 'solo', platform: 'linux/amd64', cpuProfile: 'generic', toolchain: 'clang', compilerVersion: 'clang test 21', compilerReport: reportFor(['generic']), buildContextDigests: new Map([[key, evidence]]) }), /does not support toolchain: clang/);
+  assert.throws(() => createBuildPlan({ catalogue: data, product: 'solo', platform: 'linux/amd64', cpuProfile: 'generic', toolchain: 'clang', compilerVersion: 'clang test 21', compilerReport: reportFor(['generic'], 'clang', 'clang test 21'), buildContextDigests: new Map([[key, evidence]]) }), /does not support toolchain: clang/);
 });

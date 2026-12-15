@@ -1,0 +1,72 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG CPU_TARGET=generic
+ARG BUILD_JOBS=4
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends build-essential ca-certificates curl jq; \
+    rm -rf /var/lib/apt/lists/*
+COPY source.lock /usr/share/forge/source.lock
+RUN set -eux; \
+    case "${CPU_TARGET}" in generic) cpu_flags="-march=x86-64 -mtune=generic" ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
+    case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    source_sha="$(jq -er '.source.archiveSha256' /usr/share/forge/source.lock)"; \
+    version="$(jq -er '.version' /usr/share/forge/source.lock)"; \
+    verified=0; \
+    for source_url in $(jq -er '[.source.archiveUrl] + (.source.archiveFallbackUrls // []) | .[]' /usr/share/forge/source.lock); do \
+      rm -f "/tmp/zlib-$version.tar.gz"; \
+      if curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 "$source_url" -o "/tmp/zlib-$version.tar.gz" && printf '%s  %s\n' "$source_sha" "/tmp/zlib-$version.tar.gz" | sha256sum --check --status; then \
+        echo "Verified zlib $version source archive from $source_url"; \
+        verified=1; \
+        break; \
+      fi; \
+      echo "WARNING: $source_url did not return the pinned zlib archive; trying the next locked URL" >&2; \
+    done; \
+    test "$verified" -eq 1; \
+    mkdir -p /usr/src/zlib; \
+    tar -xzf "/tmp/zlib-$version.tar.gz" -C /usr/src/zlib --strip-components=1; \
+    cd /usr/src/zlib; \
+    cflags="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 $cpu_flags"; \
+    CFLAGS="$cflags" ./configure --prefix=/usr/local/openresty/zlib --shared; \
+    if ! make -j"${BUILD_JOBS}" > /tmp/zlib-build.log 2>&1; then tail -n 160 /tmp/zlib-build.log >&2; exit 1; fi; \
+    if ! make test > /tmp/zlib-test.log 2>&1; then tail -n 160 /tmp/zlib-test.log >&2; exit 1; fi; \
+    make install; \
+    dev=/opt/forge/artifacts/development; run=/opt/forge/artifacts/runtime; \
+    mkdir -p "$dev/usr/local/openresty/zlib" "$run/usr/local/openresty/zlib/lib" /opt/forge/licenses/zlib; \
+    cp -a /usr/local/openresty/zlib/include "$dev/usr/local/openresty/zlib/"; \
+    mkdir -p "$dev/usr/local/openresty/zlib/lib"; \
+    if [ -d /usr/local/openresty/zlib/lib/pkgconfig ]; then cp -a /usr/local/openresty/zlib/lib/pkgconfig "$dev/usr/local/openresty/zlib/lib/"; fi; \
+    mkdir -p "$dev/usr/local/openresty/zlib/lib/pkgconfig"; \
+    printf 'prefix=/usr/local/openresty/zlib\nexec_prefix=${prefix}\nlibdir=${exec_prefix}/lib\nincludedir=${prefix}/include\nName: zlib\nDescription: zlib compression library\nVersion: %s\nLibs: -L${libdir} -lz\nCflags: -I${includedir}\n' "$version" > "$dev/usr/local/openresty/zlib/lib/pkgconfig/zlib.pc"; \
+    cp -a /usr/local/openresty/zlib/lib/libz.so* "$run/usr/local/openresty/zlib/lib/"; \
+    zlib_so="$(find "$run/usr/local/openresty/zlib/lib" -name 'libz.so.*' -type f | sort | tail -n1)"; \
+    test -s "$zlib_so"; \
+    readelf -d "$zlib_so" | grep -q 'SONAME.*libz.so.1'; \
+    LD_LIBRARY_PATH="$run/usr/local/openresty/zlib/lib" ldd -r "$zlib_so"; \
+    printf '#include <stdio.h>\n#include <zlib.h>\nint main(void) { puts(zlibVersion()); return 0; }\n' > /tmp/zlib-version.c; \
+    cc -I"$dev/usr/local/openresty/zlib/include" /tmp/zlib-version.c -L"$run/usr/local/openresty/zlib/lib" -Wl,-rpath,"$run/usr/local/openresty/zlib/lib" -lz -o /tmp/zlib-version; \
+    LD_LIBRARY_PATH="$run/usr/local/openresty/zlib/lib" /tmp/zlib-version | grep -E "^$version([.]|$)"; \
+    install -m 0644 /usr/src/zlib/LICENSE /opt/forge/licenses/zlib/LICENSE; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    jq --arg compiler "$compiler" --arg cpu "$CPU_TARGET" --arg flags "$cflags" \
+      '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"make-test"}}' \
+      /usr/share/forge/source.lock > /opt/forge/metadata.json; \
+    cp /usr/share/forge/source.lock /opt/forge/source.lock
+FROM scratch AS artifact
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - shared zlib provider" \
+      org.opencontainers.image.description="Source-built zlib 1.4 shared compression library" \
+      org.opencontainers.image.version="1.4" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="zlib-shared" io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

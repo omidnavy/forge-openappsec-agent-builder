@@ -1,4 +1,4 @@
-name: Forge Node.js 26 tests and compiler probes
+name: Forge Node.js 26 tests, compiler probes and provider builds
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
   test:
     name: Forge Node.js 26 tests and compiler probes
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Check out validation snapshot
         uses: actions/checkout@v7
@@ -45,6 +45,24 @@ jobs:
         run: node forge-app/scripts/verify-buildkit-oci.js
       - name: Probe all declared CPU targets with GCC, Clang and Rust
         run: node scripts/probe-forge-cpu-targets.js
+      - name: Build real zlib and jemalloc provider artifacts
+        env:
+          FORGE_OUTPUT: ${{ runner.temp }}/forge-provider-builds
+        run: |
+          set -euo pipefail
+          builder=forge-provider-validation
+          docker buildx create --name "$builder" --driver docker-container --use --bootstrap
+          trap 'docker buildx rm --force "$builder" >/dev/null 2>&1 || true' EXIT
+          gcc_version="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; const report = JSON.parse(readFileSync('compiler-capabilities.json', 'utf8')); process.stdout.write(report.summary.gcc.compiler_version)")"
+          node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-zlib-result.json"
+          node forge-app/src/cli.js build --product jemalloc --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-jemalloc-result.json"
+      - name: Upload real provider OCI artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-zlib-jemalloc-provider-artifacts
+          path: ${{ runner.temp }}/forge-provider-builds/artifacts
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload compiler capability matrix
         uses: actions/upload-artifact@v7
         with:

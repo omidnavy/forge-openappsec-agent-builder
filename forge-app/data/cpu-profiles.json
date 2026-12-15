@@ -1,0 +1,3119 @@
+{
+  "schema_version": 1,
+  "architecture": "x86_64",
+  "profiles": [
+    {
+      "id": "generic",
+      "label": "Generic x86-64 (v1 baseline)",
+      "baseline": true,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2"
+      ],
+      "aliases": [
+        "x86-64",
+        "x86-64-v1",
+        "baseline"
+      ],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=x86-64"
+          ],
+          "target": "x86-64"
+        },
+        "clang": {
+          "args": [
+            "-march=x86-64"
+          ],
+          "target": "x86-64"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=x86-64"
+          ],
+          "target": "x86-64"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v1",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects the Go ISA level only, not a vendor CPU target. The supplied CGO GCC/Clang flags must be applied to C/C++ compilation, and Forge must enforce the full profile feature contract.",
+          "cgo": {
+            "gcc_args": [
+              "-march=x86-64"
+            ],
+            "clang_args": [
+              "-march=x86-64"
+            ]
+          }
+        }
+      },
+      "kind": "isa-level"
+    },
+    {
+      "id": "x86-64-v2",
+      "label": "x86-64-v2",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=x86-64-v2"
+          ],
+          "target": "x86-64-v2"
+        },
+        "clang": {
+          "args": [
+            "-march=x86-64-v2"
+          ],
+          "target": "x86-64-v2"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=x86-64-v2"
+          ],
+          "target": "x86-64-v2"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v2",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects the Go ISA level only, not a vendor CPU target. The supplied CGO GCC/Clang flags must be applied to C/C++ compilation, and Forge must enforce the full profile feature contract.",
+          "cgo": {
+            "gcc_args": [
+              "-march=x86-64-v2"
+            ],
+            "clang_args": [
+              "-march=x86-64-v2"
+            ]
+          }
+        }
+      },
+      "kind": "isa-level"
+    },
+    {
+      "id": "x86-64-v3",
+      "label": "x86-64-v3",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "osxsave",
+        "xsave"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=x86-64-v3"
+          ],
+          "target": "x86-64-v3"
+        },
+        "clang": {
+          "args": [
+            "-march=x86-64-v3"
+          ],
+          "target": "x86-64-v3"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=x86-64-v3"
+          ],
+          "target": "x86-64-v3"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects the Go ISA level only, not a vendor CPU target. The supplied CGO GCC/Clang flags must be applied to C/C++ compilation, and Forge must enforce the full profile feature contract.",
+          "cgo": {
+            "gcc_args": [
+              "-march=x86-64-v3"
+            ],
+            "clang_args": [
+              "-march=x86-64-v3"
+            ]
+          }
+        }
+      },
+      "kind": "isa-level"
+    },
+    {
+      "id": "x86-64-v4",
+      "label": "x86-64-v4",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "osxsave",
+        "xsave",
+        "avx512f",
+        "avx512bw",
+        "avx512cd",
+        "avx512dq",
+        "avx512vl"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=x86-64-v4"
+          ],
+          "target": "x86-64-v4"
+        },
+        "clang": {
+          "args": [
+            "-march=x86-64-v4"
+          ],
+          "target": "x86-64-v4"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=x86-64-v4"
+          ],
+          "target": "x86-64-v4"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects the Go ISA level only, not a vendor CPU target. The supplied CGO GCC/Clang flags must be applied to C/C++ compilation, and Forge must enforce the full profile feature contract.",
+          "cgo": {
+            "gcc_args": [
+              "-march=x86-64-v4"
+            ],
+            "clang_args": [
+              "-march=x86-64-v4"
+            ]
+          }
+        }
+      },
+      "kind": "isa-level"
+    },
+    {
+      "id": "ivybridge",
+      "label": "Intel Ivy Bridge",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "aes",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "f16c"
+      ],
+      "aliases": [
+        "core-avx-i"
+      ],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=ivybridge"
+          ],
+          "target": "ivybridge"
+        },
+        "clang": {
+          "args": [
+            "-march=ivybridge"
+          ],
+          "target": "ivybridge"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=ivybridge"
+          ],
+          "target": "ivybridge"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v2",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=ivybridge"
+            ],
+            "clang_args": [
+              "-march=ivybridge"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "haswell",
+      "label": "Intel Haswell",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "aes"
+      ],
+      "aliases": [
+        "core-avx2"
+      ],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=haswell"
+          ],
+          "target": "haswell"
+        },
+        "clang": {
+          "args": [
+            "-march=haswell"
+          ],
+          "target": "haswell"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=haswell"
+          ],
+          "target": "haswell"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=haswell"
+            ],
+            "clang_args": [
+              "-march=haswell"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "broadwell",
+      "label": "Intel Broadwell",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=broadwell"
+          ],
+          "target": "broadwell"
+        },
+        "clang": {
+          "args": [
+            "-march=broadwell"
+          ],
+          "target": "broadwell"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=broadwell"
+          ],
+          "target": "broadwell"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=broadwell"
+            ],
+            "clang_args": [
+              "-march=broadwell"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "skylake",
+      "label": "Intel Skylake (client)",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=skylake"
+          ],
+          "target": "skylake"
+        },
+        "clang": {
+          "args": [
+            "-march=skylake"
+          ],
+          "target": "skylake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=skylake"
+          ],
+          "target": "skylake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=skylake"
+            ],
+            "clang_args": [
+              "-march=skylake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "skylake-avx512",
+      "label": "Intel Skylake Server (Skylake-SP)",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=skylake-avx512"
+          ],
+          "target": "skylake-avx512"
+        },
+        "clang": {
+          "args": [
+            "-march=skylake-avx512"
+          ],
+          "target": "skylake-avx512"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=skylake-avx512"
+          ],
+          "target": "skylake-avx512"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=skylake-avx512"
+            ],
+            "clang_args": [
+              "-march=skylake-avx512"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "cascadelake",
+      "label": "Intel Cascade Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "avx512vnni"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=cascadelake"
+          ],
+          "target": "cascadelake"
+        },
+        "clang": {
+          "args": [
+            "-march=cascadelake"
+          ],
+          "target": "cascadelake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=cascadelake"
+          ],
+          "target": "cascadelake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=cascadelake"
+            ],
+            "clang_args": [
+              "-march=cascadelake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "cannonlake",
+      "label": "Intel Cannon Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=cannonlake"
+          ],
+          "target": "cannonlake"
+        },
+        "clang": {
+          "args": [
+            "-march=cannonlake"
+          ],
+          "target": "cannonlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=cannonlake"
+          ],
+          "target": "cannonlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=cannonlake"
+            ],
+            "clang_args": [
+              "-march=cannonlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "cooperlake",
+      "label": "Intel Cooper Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "avx512vnni",
+        "avx512bf16"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=cooperlake"
+          ],
+          "target": "cooperlake"
+        },
+        "clang": {
+          "args": [
+            "-march=cooperlake"
+          ],
+          "target": "cooperlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=cooperlake"
+          ],
+          "target": "cooperlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=cooperlake"
+            ],
+            "clang_args": [
+              "-march=cooperlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "icelake-client",
+      "label": "Intel Ice Lake Client",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=icelake-client"
+          ],
+          "target": "icelake-client"
+        },
+        "clang": {
+          "args": [
+            "-march=icelake-client"
+          ],
+          "target": "icelake-client"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=icelake-client"
+          ],
+          "target": "icelake-client"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=icelake-client"
+            ],
+            "clang_args": [
+              "-march=icelake-client"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "icelake-server",
+      "label": "Intel Ice Lake Server",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq",
+        "pconfig",
+        "wbnoinvd"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=icelake-server"
+          ],
+          "target": "icelake-server"
+        },
+        "clang": {
+          "args": [
+            "-march=icelake-server"
+          ],
+          "target": "icelake-server"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=icelake-server"
+          ],
+          "target": "icelake-server"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=icelake-server"
+            ],
+            "clang_args": [
+              "-march=icelake-server"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tigerlake",
+      "label": "Intel Tiger Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq",
+        "movdiri",
+        "movdir64b",
+        "avx512vp2intersect",
+        "keylocker"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=tigerlake"
+          ],
+          "target": "tigerlake"
+        },
+        "clang": {
+          "args": [
+            "-march=tigerlake"
+          ],
+          "target": "tigerlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=tigerlake"
+          ],
+          "target": "tigerlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=tigerlake"
+            ],
+            "clang_args": [
+              "-march=tigerlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "rocketlake",
+      "label": "Intel Rocket Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=rocketlake"
+          ],
+          "target": "rocketlake"
+        },
+        "clang": {
+          "args": [
+            "-march=rocketlake"
+          ],
+          "target": "rocketlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=rocketlake"
+          ],
+          "target": "rocketlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=rocketlake"
+            ],
+            "clang_args": [
+              "-march=rocketlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "alderlake",
+      "label": "Intel Alder Lake (hybrid)",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "aes",
+        "prefetchw",
+        "xsavec",
+        "xsaves",
+        "xsaveopt",
+        "ptwrite",
+        "rdpid",
+        "sgx",
+        "gfni",
+        "clwb",
+        "movdiri",
+        "movdir64b",
+        "waitpkg",
+        "adcx",
+        "pconfig",
+        "pku",
+        "vaes",
+        "vpclmulqdq",
+        "serialize",
+        "hreset",
+        "avx_vnni"
+      ],
+      "aliases": [
+        "raptorlake",
+        "meteorlake"
+      ],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=alderlake"
+          ],
+          "target": "alderlake"
+        },
+        "clang": {
+          "args": [
+            "-march=alderlake"
+          ],
+          "target": "alderlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=alderlake"
+          ],
+          "target": "alderlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=alderlake"
+            ],
+            "clang_args": [
+              "-march=alderlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "arrowlake",
+      "label": "Intel Arrow Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "aes",
+        "prefetchw",
+        "xsavec",
+        "xsaves",
+        "xsaveopt",
+        "ptwrite",
+        "rdpid",
+        "sgx",
+        "gfni",
+        "clwb",
+        "movdiri",
+        "movdir64b",
+        "waitpkg",
+        "adcx",
+        "pconfig",
+        "pku",
+        "vaes",
+        "vpclmulqdq",
+        "serialize",
+        "hreset",
+        "avx_vnni",
+        "uintr",
+        "avxifma",
+        "avxvnniint8",
+        "avxneconvert",
+        "cmpccxadd"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=arrowlake"
+          ],
+          "target": "arrowlake"
+        },
+        "clang": {
+          "args": [
+            "-march=arrowlake"
+          ],
+          "target": "arrowlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=arrowlake"
+          ],
+          "target": "arrowlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=arrowlake"
+            ],
+            "clang_args": [
+              "-march=arrowlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "lunarlake",
+      "label": "Intel Lunar Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "aes",
+        "prefetchw",
+        "xsavec",
+        "xsaves",
+        "xsaveopt",
+        "ptwrite",
+        "rdpid",
+        "sgx",
+        "gfni",
+        "clwb",
+        "movdiri",
+        "movdir64b",
+        "waitpkg",
+        "adcx",
+        "pconfig",
+        "pku",
+        "vaes",
+        "vpclmulqdq",
+        "serialize",
+        "hreset",
+        "avx_vnni",
+        "uintr",
+        "avxifma",
+        "avxvnniint8",
+        "avxneconvert",
+        "cmpccxadd",
+        "avxvnniint16",
+        "sha512",
+        "sm3",
+        "sm4"
+      ],
+      "aliases": [
+        "arrowlake-s"
+      ],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=lunarlake"
+          ],
+          "target": "lunarlake"
+        },
+        "clang": {
+          "args": [
+            "-march=lunarlake"
+          ],
+          "target": "lunarlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=lunarlake"
+          ],
+          "target": "lunarlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=lunarlake"
+            ],
+            "clang_args": [
+              "-march=lunarlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "pantherlake",
+      "label": "Intel Panther Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "aes",
+        "prefetchw",
+        "xsavec",
+        "xsaves",
+        "xsaveopt",
+        "ptwrite",
+        "rdpid",
+        "sgx",
+        "gfni",
+        "clwb",
+        "movdiri",
+        "movdir64b",
+        "waitpkg",
+        "adcx",
+        "pconfig",
+        "pku",
+        "vaes",
+        "vpclmulqdq",
+        "serialize",
+        "hreset",
+        "avx_vnni",
+        "uintr",
+        "avxifma",
+        "avxvnniint8",
+        "avxneconvert",
+        "cmpccxadd",
+        "avxvnniint16",
+        "sha512",
+        "sm3",
+        "sm4"
+      ],
+      "aliases": [
+        "wildcatlake"
+      ],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=pantherlake"
+          ],
+          "target": "pantherlake"
+        },
+        "clang": {
+          "args": [
+            "-march=pantherlake"
+          ],
+          "target": "pantherlake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=pantherlake"
+          ],
+          "target": "pantherlake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=pantherlake"
+            ],
+            "clang_args": [
+              "-march=pantherlake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "novalake",
+      "label": "Intel Nova Lake",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "aes",
+        "prefetchw",
+        "xsavec",
+        "xsaves",
+        "xsaveopt",
+        "ptwrite",
+        "rdpid",
+        "sgx",
+        "gfni",
+        "clwb",
+        "movdiri",
+        "movdir64b",
+        "waitpkg",
+        "adcx",
+        "pconfig",
+        "pku",
+        "vaes",
+        "vpclmulqdq",
+        "serialize",
+        "hreset",
+        "avx_vnni",
+        "uintr",
+        "avxifma",
+        "avxvnniint8",
+        "avxneconvert",
+        "cmpccxadd",
+        "avxvnniint16",
+        "sha512",
+        "sm3",
+        "sm4",
+        "prefetchi",
+        "apx_f",
+        "avx10_1",
+        "avx10_2",
+        "movrs"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=novalake"
+          ],
+          "target": "novalake"
+        },
+        "clang": {
+          "args": [
+            "-march=novalake"
+          ],
+          "target": "novalake"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=novalake"
+          ],
+          "target": "novalake"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=novalake"
+            ],
+            "clang_args": [
+              "-march=novalake"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sapphirerapids",
+      "label": "Intel Sapphire Rapids",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq",
+        "pconfig",
+        "wbnoinvd",
+        "movdiri",
+        "movdir64b",
+        "enqcmd",
+        "cldemote",
+        "ptwrite",
+        "waitpkg",
+        "serialize",
+        "tsxldtrk",
+        "uintr",
+        "amx_bf16",
+        "amx_tile",
+        "amx_int8",
+        "avx_vnni",
+        "avx512_fp16"
+      ],
+      "aliases": [
+        "emeraldrapids"
+      ],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=sapphirerapids"
+          ],
+          "target": "sapphirerapids"
+        },
+        "clang": {
+          "args": [
+            "-march=sapphirerapids"
+          ],
+          "target": "sapphirerapids"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=sapphirerapids"
+          ],
+          "target": "sapphirerapids"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=sapphirerapids"
+            ],
+            "clang_args": [
+              "-march=sapphirerapids"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "graniterapids",
+      "label": "Intel Granite Rapids",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq",
+        "pconfig",
+        "wbnoinvd",
+        "movdiri",
+        "movdir64b",
+        "enqcmd",
+        "cldemote",
+        "ptwrite",
+        "waitpkg",
+        "serialize",
+        "tsxldtrk",
+        "uintr",
+        "amx_bf16",
+        "amx_tile",
+        "amx_int8",
+        "avx_vnni",
+        "avx512_fp16",
+        "amx_fp16",
+        "prefetchi"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=graniterapids"
+          ],
+          "target": "graniterapids"
+        },
+        "clang": {
+          "args": [
+            "-march=graniterapids"
+          ],
+          "target": "graniterapids"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=graniterapids"
+          ],
+          "target": "graniterapids"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=graniterapids"
+            ],
+            "clang_args": [
+              "-march=graniterapids"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "piledriver",
+      "label": "AMD Piledriver",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "fma",
+        "fma4",
+        "xop",
+        "lwp",
+        "aes",
+        "pclmulqdq",
+        "sse4a",
+        "tbm",
+        "f16c",
+        "bmi1",
+        "abm",
+        "lzcnt"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=bdver2"
+          ],
+          "target": "bdver2"
+        },
+        "clang": {
+          "args": [
+            "-march=bdver2"
+          ],
+          "target": "bdver2"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=bdver2"
+          ],
+          "target": "bdver2"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v2",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=bdver2"
+            ],
+            "clang_args": [
+              "-march=bdver2"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "steamroller",
+      "label": "AMD Steamroller",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "fma",
+        "fma4",
+        "xop",
+        "lwp",
+        "aes",
+        "pclmulqdq",
+        "sse4a",
+        "tbm",
+        "f16c",
+        "fsgsbase",
+        "bmi1",
+        "abm",
+        "lzcnt"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=bdver3"
+          ],
+          "target": "bdver3"
+        },
+        "clang": {
+          "args": [
+            "-march=bdver3"
+          ],
+          "target": "bdver3"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=bdver3"
+          ],
+          "target": "bdver3"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v2",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=bdver3"
+            ],
+            "clang_args": [
+              "-march=bdver3"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "excavator",
+      "label": "AMD Excavator",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "fma",
+        "fma4",
+        "xop",
+        "lwp",
+        "aes",
+        "pclmulqdq",
+        "sse4a",
+        "tbm",
+        "f16c",
+        "fsgsbase",
+        "avx2",
+        "bmi2",
+        "movbe",
+        "bmi1",
+        "abm",
+        "lzcnt"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=bdver4"
+          ],
+          "target": "bdver4"
+        },
+        "clang": {
+          "args": [
+            "-march=bdver4"
+          ],
+          "target": "bdver4"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=bdver4"
+          ],
+          "target": "bdver4"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=bdver4"
+            ],
+            "clang_args": [
+              "-march=bdver4"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "znver1",
+      "label": "AMD Zen 1",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "sse4a",
+        "adcx",
+        "rdseed",
+        "mwaitx",
+        "sha",
+        "clzero",
+        "aes",
+        "xsavec",
+        "xsaves",
+        "clflushopt"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=znver1"
+          ],
+          "target": "znver1"
+        },
+        "clang": {
+          "args": [
+            "-march=znver1"
+          ],
+          "target": "znver1"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=znver1"
+          ],
+          "target": "znver1"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=znver1"
+            ],
+            "clang_args": [
+              "-march=znver1"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "znver2",
+      "label": "AMD Zen 2",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "sse4a",
+        "adcx",
+        "rdseed",
+        "mwaitx",
+        "sha",
+        "clzero",
+        "aes",
+        "xsavec",
+        "xsaves",
+        "clflushopt",
+        "clwb",
+        "rdpid",
+        "wbnoinvd"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=znver2"
+          ],
+          "target": "znver2"
+        },
+        "clang": {
+          "args": [
+            "-march=znver2"
+          ],
+          "target": "znver2"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=znver2"
+          ],
+          "target": "znver2"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=znver2"
+            ],
+            "clang_args": [
+              "-march=znver2"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "znver3",
+      "label": "AMD Zen 3",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "sse4a",
+        "adcx",
+        "rdseed",
+        "mwaitx",
+        "sha",
+        "clzero",
+        "aes",
+        "xsavec",
+        "xsaves",
+        "clflushopt",
+        "clwb",
+        "rdpid",
+        "wbnoinvd",
+        "pku",
+        "vpclmulqdq",
+        "vaes"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=znver3"
+          ],
+          "target": "znver3"
+        },
+        "clang": {
+          "args": [
+            "-march=znver3"
+          ],
+          "target": "znver3"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=znver3"
+          ],
+          "target": "znver3"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v3",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=znver3"
+            ],
+            "clang_args": [
+              "-march=znver3"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "znver4",
+      "label": "AMD Zen 4",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "sse4a",
+        "adcx",
+        "rdseed",
+        "mwaitx",
+        "sha",
+        "clzero",
+        "aes",
+        "xsavec",
+        "xsaves",
+        "clflushopt",
+        "clwb",
+        "rdpid",
+        "wbnoinvd",
+        "pku",
+        "vpclmulqdq",
+        "vaes",
+        "avx512f",
+        "avx512dq",
+        "avx512ifma",
+        "avx512cd",
+        "avx512bw",
+        "avx512vl",
+        "avx512bf16",
+        "avx512vbmi",
+        "avx512vbmi2",
+        "avx512vnni",
+        "avx512bitalg",
+        "avx512vpopcntdq",
+        "gfni"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=znver4"
+          ],
+          "target": "znver4"
+        },
+        "clang": {
+          "args": [
+            "-march=znver4"
+          ],
+          "target": "znver4"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=znver4"
+          ],
+          "target": "znver4"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=znver4"
+            ],
+            "clang_args": [
+              "-march=znver4"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "znver5",
+      "label": "AMD Zen 5",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "sse4a",
+        "adcx",
+        "rdseed",
+        "mwaitx",
+        "sha",
+        "clzero",
+        "aes",
+        "xsavec",
+        "xsaves",
+        "clflushopt",
+        "clwb",
+        "rdpid",
+        "wbnoinvd",
+        "pku",
+        "vpclmulqdq",
+        "vaes",
+        "avx512f",
+        "avx512dq",
+        "avx512ifma",
+        "avx512cd",
+        "avx512bw",
+        "avx512vl",
+        "avx512bf16",
+        "avx512vbmi",
+        "avx512vbmi2",
+        "avx512vnni",
+        "avx512bitalg",
+        "avx512vpopcntdq",
+        "gfni",
+        "avx_vnni",
+        "movdiri",
+        "movdir64b",
+        "avx512vp2intersect",
+        "prefetchi"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=znver5"
+          ],
+          "target": "znver5"
+        },
+        "clang": {
+          "args": [
+            "-march=znver5"
+          ],
+          "target": "znver5"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=znver5"
+          ],
+          "target": "znver5"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=znver5"
+            ],
+            "clang_args": [
+              "-march=znver5"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "znver6",
+      "label": "AMD Zen 6",
+      "kind": "microarchitecture",
+      "vendor": "amd",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "sse4a",
+        "adcx",
+        "rdseed",
+        "mwaitx",
+        "sha",
+        "clzero",
+        "aes",
+        "xsavec",
+        "xsaves",
+        "clflushopt",
+        "clwb",
+        "rdpid",
+        "wbnoinvd",
+        "pku",
+        "vpclmulqdq",
+        "vaes",
+        "avx512f",
+        "avx512dq",
+        "avx512ifma",
+        "avx512cd",
+        "avx512bw",
+        "avx512vl",
+        "avx512bf16",
+        "avx512vbmi",
+        "avx512vbmi2",
+        "avx512vnni",
+        "avx512bitalg",
+        "avx512vpopcntdq",
+        "gfni",
+        "avx_vnni",
+        "movdiri",
+        "movdir64b",
+        "avx512vp2intersect",
+        "prefetchi",
+        "avxvnniint8",
+        "avxifma",
+        "avx512_fp16",
+        "avxneconvert",
+        "avx512_bmm"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=znver6"
+          ],
+          "target": "znver6"
+        },
+        "clang": {
+          "args": [
+            "-march=znver6"
+          ],
+          "target": "znver6"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=znver6"
+          ],
+          "target": "znver6"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive the matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=znver6"
+            ],
+            "clang_args": [
+              "-march=znver6"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "graniterapids-d",
+      "label": "Intel Granite Rapids-D",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq",
+        "pconfig",
+        "wbnoinvd",
+        "movdiri",
+        "movdir64b",
+        "enqcmd",
+        "cldemote",
+        "ptwrite",
+        "waitpkg",
+        "serialize",
+        "tsxldtrk",
+        "uintr",
+        "amx_bf16",
+        "amx_tile",
+        "amx_int8",
+        "avx_vnni",
+        "avx512_fp16",
+        "amx_fp16",
+        "prefetchi",
+        "amx_complex"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=graniterapids-d"
+          ],
+          "target": "graniterapids-d"
+        },
+        "clang": {
+          "args": [
+            "-march=graniterapids-d"
+          ],
+          "target": "graniterapids-d"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=graniterapids-d"
+          ],
+          "target": "graniterapids-d"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=graniterapids-d"
+            ],
+            "clang_args": [
+              "-march=graniterapids-d"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "diamondrapids",
+      "label": "Intel Diamond Rapids",
+      "kind": "microarchitecture",
+      "vendor": "intel",
+      "baseline": false,
+      "minimum_features": [
+        "cmov",
+        "cx8",
+        "fpu",
+        "fxsr",
+        "mmx",
+        "sse",
+        "sse2",
+        "cx16",
+        "lahf_lm",
+        "popcnt",
+        "sse3",
+        "ssse3",
+        "sse4_1",
+        "sse4_2",
+        "avx",
+        "xsave",
+        "osxsave",
+        "avx2",
+        "bmi1",
+        "bmi2",
+        "f16c",
+        "fma",
+        "lzcnt",
+        "movbe",
+        "pclmulqdq",
+        "fsgsbase",
+        "rdrand",
+        "hle",
+        "rdseed",
+        "adcx",
+        "prefetchw",
+        "aes",
+        "clflushopt",
+        "xsavec",
+        "xsaves",
+        "sgx",
+        "avx512f",
+        "clwb",
+        "avx512vl",
+        "avx512bw",
+        "avx512dq",
+        "avx512cd",
+        "pku",
+        "avx512vbmi",
+        "avx512ifma",
+        "sha",
+        "avx512vnni",
+        "gfni",
+        "vaes",
+        "vpclmulqdq",
+        "avx512vbmi2",
+        "avx512bitalg",
+        "rdpid",
+        "avx512vpopcntdq",
+        "pconfig",
+        "wbnoinvd",
+        "movdiri",
+        "movdir64b",
+        "enqcmd",
+        "cldemote",
+        "ptwrite",
+        "waitpkg",
+        "serialize",
+        "tsxldtrk",
+        "uintr",
+        "amx_bf16",
+        "amx_tile",
+        "amx_int8",
+        "avx_vnni",
+        "avx512_fp16",
+        "amx_fp16",
+        "prefetchi",
+        "amx_complex",
+        "avx10_1",
+        "avx10_2",
+        "apx_f",
+        "avx_ifma",
+        "avx_ne_convert",
+        "avx_vnni_int16",
+        "avx_vnni_int8",
+        "cmpccxadd",
+        "sha512",
+        "sm3",
+        "sm4",
+        "movrs",
+        "amx_avx512",
+        "amx_fp8",
+        "amx_movrs"
+      ],
+      "aliases": [],
+      "toolchains": {
+        "gcc": {
+          "args": [
+            "-march=diamondrapids"
+          ],
+          "target": "diamondrapids"
+        },
+        "clang": {
+          "args": [
+            "-march=diamondrapids"
+          ],
+          "target": "diamondrapids"
+        },
+        "rust": {
+          "args": [
+            "-C",
+            "target-cpu=diamondrapids"
+          ],
+          "target": "diamondrapids"
+        },
+        "go": {
+          "environment": "GOAMD64",
+          "value": "v4",
+          "minimum_version": "1.18",
+          "limitation": "GOAMD64 selects a portable x86-64 ISA level, not a vendor microarchitecture target. CGO must receive matching GCC/Clang target flags. Forge must enforce the full minimum feature and OS-state contract before deployment.",
+          "cgo": {
+            "gcc_args": [
+              "-march=diamondrapids"
+            ],
+            "clang_args": [
+              "-march=diamondrapids"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

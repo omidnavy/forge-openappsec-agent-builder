@@ -25,7 +25,8 @@ test('creates a deterministic byte-preserving build context snapshot', async () 
   try {
     const first = await createBuildContextSnapshot({ ...data, outputDirectory: join(data.root, 'out-a') });
     const second = await createBuildContextSnapshot({ ...data, outputDirectory: join(data.root, 'out-b') });
-    assert.equal(first.context_digest, second.context_digest);\n    assert.equal(first.product, 'demo');
+    assert.equal(first.context_digest, second.context_digest);
+    assert.equal(first.product, 'demo');
     assert.equal(first.containerfile_sha256, second.containerfile_sha256);
     assert.deepEqual(first.files, second.files);
     assert.equal(await readFile(join(data.root, 'out-a', 'Containerfile'), 'utf8'), 'FROM scratch\nCOPY source.lock /source.lock\n');

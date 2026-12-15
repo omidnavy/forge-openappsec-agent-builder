@@ -101,7 +101,7 @@ export async function inspectBuildContext({ productRoot, recipe, productId }) {
   if (!files.some((file) => file.path === containerfileRelative)) {
     throw new Error('build_context.include must include the declared Containerfile');
   }
-  if (files.some((file) => file.path === 'forge-build-context.json')) {
+  if (files.some((file) => ['forge-build-context.json', 'forge-build-args.json'].includes(file.path))) {
     throw new Error('forge-build-context.json is reserved for generated metadata');
   }
   const contextManifest = files.map(({ path, size, mode, sha256 }) => ({ path, size, mode, sha256 }));
@@ -127,6 +127,8 @@ export function renderBuildArguments({ recipe, profileId, toolchain, compilerArg
   if (!Array.isArray(mapping.toolchains) || !mapping.toolchains.includes(toolchain)) throw new Error(`Recipe build context does not support toolchain: ${toolchain}`);
   if (typeof profileId !== 'string' || !profileId) throw new Error('A resolved CPU profile is required');
   if (!contextEvidence || !Array.isArray(contextEvidence.declared_build_args)) throw new Error('Inspected Containerfile ARG declarations are required');
+  if (!/^[a-f0-9]{64}$/.test(contextEvidence.context_digest || '') || !/^[a-f0-9]{64}$/.test(contextEvidence.containerfile_sha256 || '')) throw new Error('Invalid inspected build-context digest evidence');
+  if (!Array.isArray(compilerArgs) || compilerArgs.some((arg) => typeof arg !== 'string' || /[\\r\\n\\0]/.test(arg))) throw new Error('Compiler target arguments must be a safe string array');
   const declared = new Set(contextEvidence.declared_build_args);
   const buildArgs = {};
   const profileArg = mapping.cpu_profile;
@@ -135,6 +137,7 @@ export function renderBuildArguments({ recipe, profileId, toolchain, compilerArg
   buildArgs[profileArg] = profileId;
   const compilerArg = mapping.compiler_flags?.[toolchain];
   if (compilerArg !== undefined) {
+    if (compilerArg === profileArg) throw new Error('CPU profile and compiler flags must map to distinct Containerfile ARGs');
     if (typeof compilerArg !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(compilerArg)) throw new Error(`Invalid compiler flags ARG mapping for ${toolchain}`);
     if (!declared.has(compilerArg)) throw new Error(`Mapped compiler flags ARG is not declared by the Containerfile: ${compilerArg}`);
     if (!Array.isArray(compilerArgs) || compilerArgs.some((arg) => typeof arg !== 'string' || /[\r\n\0]/.test(arg))) throw new Error('Compiler target arguments must be a safe string array');

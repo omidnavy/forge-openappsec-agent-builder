@@ -117,8 +117,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nftables
+          if ! command -v nft >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends nftables
+          fi
           python3 products/suricata/tests/suricata_nfqueue_smoke.py \
             --docker-image localhost/forge/suricata:8.0.8-generic
 

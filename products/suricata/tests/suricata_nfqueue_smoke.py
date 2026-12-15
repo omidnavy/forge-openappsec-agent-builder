@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -17,8 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
-TABLE = "forge_surita_nfq_smoke"
-CONTAINER = "forge-surita-nfqueue-smoke"
+TABLE = f"forge_surita_nfq_{os.getpid()}"
+CONTAINER = f"forge-surita-nfqueue-smoke-{os.getpid()}"
 SID = 9000002
 
 
@@ -102,6 +103,10 @@ def main() -> int:
     data_dir = temp_root / "data"
     for directory in (rules_dir, logs_dir, data_dir):
         directory.mkdir(mode=0o777)
+    # Bind mounts retain host ownership; root in the container has no DAC_OVERRIDE.
+    # Make only these disposable test directories writable by the test process.
+    logs_dir.chmod(0o777)
+    data_dir.chmod(0o777)
     (rules_dir / "nfqueue.rules").write_text(
         f'drop tcp any any -> any {blocked_port} '
         f'(msg:"Forge Surita NFQUEUE live drop smoke"; sid:{SID}; rev:1;)\n',
@@ -122,7 +127,6 @@ def main() -> int:
             "  }\n"
             "}\n"
         )
-        run(["sudo", "nft", "delete", "table", "inet", TABLE], check=False)
         nft_result = subprocess.run(
             ["sudo", "nft", "-f", "-"],
             input=nft_script,
@@ -159,8 +163,8 @@ def main() -> int:
             "-l", "/var/log/suricata",
             "--set", "outputs.1.eve-log.enabled=yes",
         ]
-        run(docker_args, timeout=30)
         container_started = True
+        run(docker_args, timeout=30)
 
         running = False
         for _ in range(50):

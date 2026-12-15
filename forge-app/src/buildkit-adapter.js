@@ -177,18 +177,25 @@ export async function createBuildKitInvocation({
   }
 
   const args = [];
+  const sourceDateEpoch = node.source_date_epoch;
+  if (sourceDateEpoch !== null && sourceDateEpoch !== undefined && (!Number.isSafeInteger(sourceDateEpoch) || sourceDateEpoch < 0)) {
+    throw new Error('Recipe source_date_epoch must be a non-negative safe integer');
+  }
+  const outputSpec = 'type=oci,dest=' + output + (sourceDateEpoch === null || sourceDateEpoch === undefined ? '' : ',rewrite-timestamp=true');
   if (driver === 'buildctl') {
     args.push('build', '--frontend', 'dockerfile.v0', '--local', `context=${context.root}`, '--local', `dockerfile=${context.root}`, '--opt', `filename=${context.metadata.containerfile}`, '--opt', `platform=${node.platform}`);
     for (const [name, value] of Object.entries(context.args.build_args).sort(([a], [b]) => a.localeCompare(b))) args.push('--opt', `build-arg:${name}=${value}`);
+    if (sourceDateEpoch !== null && sourceDateEpoch !== undefined) args.push('--opt', `build-arg:SOURCE_DATE_EPOCH=${sourceDateEpoch}`);
     for (const artifact of dependencyRecords) {
       args.push('--oci-layout', `${artifact.alias}=${artifact.layout_directory}`);
       args.push('--opt', `context:${artifact.alias}=oci-layout://${artifact.alias}@${artifact.manifest_digest}`);
     }
-    args.push('--output', `type=oci,dest=${output}`);
+    args.push('--output', outputSpec);
   } else {
-    args.push('buildx', 'build', '--platform', node.platform, '--file', join(context.root, context.metadata.containerfile), '--output', `type=oci,dest=${output}`, '--progress=plain', '--provenance=false');
+    args.push('buildx', 'build', '--platform', node.platform, '--file', join(context.root, context.metadata.containerfile), '--output', outputSpec, '--progress=plain', '--provenance=false');
     if (builder) args.push('--builder', builder);
     for (const [name, value] of Object.entries(context.args.build_args).sort(([a], [b]) => a.localeCompare(b))) args.push('--build-arg', `${name}=${value}`);
+    if (sourceDateEpoch !== null && sourceDateEpoch !== undefined) args.push('--build-arg', `SOURCE_DATE_EPOCH=${sourceDateEpoch}`);
     for (const artifact of dependencyRecords) args.push('--build-context', `${artifact.alias}=oci-layout://${encodeURI(artifact.layout_directory)}@${artifact.manifest_digest}`);
     args.push(context.root);
   }

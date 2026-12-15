@@ -2,6 +2,7 @@
   "schema_version": 1,
   "upstream_version": "1.4",
   "recipe_revision": 1,
+  "source_date_epoch": 1793853130,
   "source": {
     "kind": "archive",
     "url": "https://www.zlib.net/zlib-1.4.tar.gz",

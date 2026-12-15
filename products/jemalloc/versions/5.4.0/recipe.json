@@ -2,6 +2,7 @@
   "schema_version": 1,
   "upstream_version": "5.4.0",
   "recipe_revision": 1,
+  "source_date_epoch": 1789596063,
   "source": {
     "kind": "archive",
     "url": "https://github.com/jemalloc/jemalloc/releases/download/5.4.0/jemalloc-5.4.0.tar.bz2",

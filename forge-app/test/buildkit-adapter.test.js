@@ -50,6 +50,30 @@ test('prepares Docker Buildx OCI export and optional builder selection', async (
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
 
+test('pins SOURCE_DATE_EPOCH and rewrites OCI layer timestamps for both BuildKit drivers', async () => {
+  const data = await fixture();
+  try {
+    const node = { ...data.node, source_date_epoch: 1700000000 };
+    const plan = { ...data.plan, build_order: [node] };
+    const buildx = await createBuildKitInvocation({ plan, node, contextDirectory: data.context, outputFile: data.output, driver: 'buildx' });
+    const output = buildx.args[buildx.args.indexOf('--output') + 1];
+    assert.equal(output, 'type=oci,dest=' + data.output + ',rewrite-timestamp=true');
+    assert.ok(buildx.args.includes('SOURCE_DATE_EPOCH=1700000000'));
+    const buildctl = await createBuildKitInvocation({ plan, node, contextDirectory: data.context, outputFile: data.output, driver: 'buildctl' });
+    assert.ok(buildctl.args.includes('build-arg:SOURCE_DATE_EPOCH=1700000000'));
+    assert.ok(buildctl.args.includes('type=oci,dest=' + data.output + ',rewrite-timestamp=true'));
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('rejects invalid source date epochs before invoking BuildKit', async () => {
+  const data = await fixture();
+  try {
+    const node = { ...data.node, source_date_epoch: -1 };
+    const plan = { ...data.plan, build_order: [node] };
+    await assert.rejects(createBuildKitInvocation({ plan, node, contextDirectory: data.context, outputFile: data.output }), /source_date_epoch/);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
 test('rejects provisional plans, mismatched build nodes and unsupported artifact kinds', async () => {
   const data = await fixture();
   try {

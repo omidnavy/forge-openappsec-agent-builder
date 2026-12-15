@@ -42,7 +42,8 @@
         "driver": { "type": "string", "enum": ["buildctl", "buildx"] },
         "builder": { "type": ["string", "null"] },
         "build_context": { "type": ["object", "null"] },
-        "containerfile_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" }
+        "containerfile_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "source_date_epoch": { "type": ["integer", "null"], "minimum": 0 }
       }
     },
     "dependencies": {

@@ -195,6 +195,18 @@ test('creates a deterministic ready plan for a standalone product', () => {
   assert.match(first.build_order[0].build_identity, /^[a-f0-9]{64}$/);
 });
 
+test('includes the recipe source date epoch in the plan and build identity', () => {
+  const data = catalogue([product('solo', ['generic'], { upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [] })]);
+  const recipe = data.products[0].versions[0].data;
+  recipe.source_date_epoch = 1700000000;
+  const input = { catalogue: data, product: 'solo', platform: 'linux/amd64', cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15', compilerReport: reportFor(['generic']) };
+  const first = createBuildPlan(input);
+  assert.equal(first.build_order[0].source_date_epoch, 1700000000);
+  const identity = first.build_order[0].build_identity;
+  recipe.source_date_epoch = 1700000001;
+  assert.notEqual(createBuildPlan(input).build_order[0].build_identity, identity);
+});
+
 test('rejects unsupported product and recipe platforms', () => {
   const data = catalogue([product('solo', ['generic'], {
     upstream_version: '1.0', cpu_profiles: ['generic'], dependencies: [],

@@ -29,7 +29,7 @@ function fixture() {
       requirements: { valid: true, headers: [{ header: 'zlib.h', present: true }], sonames: [] },
     }] },
   };
-  return { node, recipe: { source: { kind: 'archive', url: 'https://example.invalid/src.tar.gz', sha256: digest('c') } }, result, dependency };
+  return { node, recipe: { source: { kind: 'archive', url: 'https://example.invalid/src.tar.gz', sha256: digest('c') }, source_date_epoch: 1700000000 }, result, dependency };
 }
 
 test('creates a deterministic Factory handoff manifest with actual dependency and OCI digests', () => {
@@ -42,6 +42,7 @@ test('creates a deterministic Factory handoff manifest with actual dependency an
   assert.equal(first.source.sha256, digest('c'));
   assert.equal(first.target.cpu_profile, 'generic');
   assert.equal(first.build.identity, digest('7'));
+  assert.equal(first.build.source_date_epoch, 1700000000);
   assert.equal(first.dependencies[0].manifest_digest, 'sha256:' + digest('4'));
   assert.equal(first.artifact.sha256, digest('b'));
   assert.equal(first.validation.status, 'passed');

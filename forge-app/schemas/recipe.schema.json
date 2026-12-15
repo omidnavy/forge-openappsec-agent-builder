@@ -23,6 +23,10 @@
       "type": "integer",
       "minimum": 1
     },
+    "source_date_epoch": {
+      "type": "integer",
+      "minimum": 0
+    },
     "source": {
       "type": "object",
       "additionalProperties": false,

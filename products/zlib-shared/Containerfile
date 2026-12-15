@@ -3,6 +3,7 @@ FROM ${BUILD_BASE_IMAGE} AS builder
 ARG BUILD_BASE_IMAGE
 ARG DEBIAN_SNAPSHOT=20261209T000000Z
 ARG CPU_TARGET=generic
+ARG CPU_CFLAGS=
 ARG BUILD_JOBS=4
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
@@ -14,7 +15,8 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 COPY source.lock /usr/share/forge/source.lock
 RUN set -eux; \
-    case "${CPU_TARGET}" in generic) cpu_flags="-march=x86-64 -mtune=generic" ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
+    test -n "${CPU_CFLAGS}" || { echo "CPU_CFLAGS must be supplied by Forge" >&2; exit 64; }; \
+    cpu_flags="${CPU_CFLAGS}"; \
     case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
     test "${BUILD_JOBS}" -gt 0; \
     source_sha="$(jq -er '.source.archiveSha256' /usr/share/forge/source.lock)"; \

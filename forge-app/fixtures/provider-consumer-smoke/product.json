@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "forge-provider-consumer-smoke",
+  "name": "Forge real provider consumer smoke test",
+  "description": "CI-only consumer fixture that links and executes against the real zlib and jemalloc provider artifacts.",
+  "artifact_kinds": ["oci-image"],
+  "default_version": "1.0.0",
+  "supported_platforms": ["linux/amd64"],
+  "cpu_profiles": ["generic"],
+  "tags": ["forge-validation", "provider-handoff"]
+}

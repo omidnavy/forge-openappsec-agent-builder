@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "upstream_version": "1.0.0",
+  "recipe_revision": 1,
+  "source": {
+    "kind": "git",
+    "url": "https://github.com/omidnavy/forge",
+    "revision": "provider-consumer-smoke-fixture"
+  },
+  "dependencies": [
+    {
+      "product": "zlib-shared",
+      "version": "1.4",
+      "role": "build",
+      "linkage": "shared",
+      "cpu_compatibility": "same-profile",
+      "build_context": "zlib_provider",
+      "interface": {
+        "kind": "c-library",
+        "name": "zlib",
+        "version": "1.4",
+        "abi": "1",
+        "linkage": "shared",
+        "headers": ["zlib.h"],
+        "libraries": [{"name": "z", "soname": "libz.so.1"}]
+      }
+    },
+    {
+      "product": "jemalloc",
+      "version": "5.4.0",
+      "role": "build",
+      "linkage": "shared",
+      "cpu_compatibility": "same-profile",
+      "build_context": "jemalloc_provider",
+      "interface": {
+        "kind": "c-library",
+        "name": "jemalloc",
+        "version": "5.4.0",
+        "abi": "2",
+        "linkage": "shared",
+        "headers": ["jemalloc/jemalloc.h"],
+        "libraries": [{"name": "jemalloc", "soname": "libjemalloc.so.2"}]
+      }
+    }
+  ],
+  "artifact": {
+    "kind": "oci-image",
+    "name": "forge-provider-consumer-smoke",
+    "platforms": ["linux/amd64"]
+  },
+  "cpu_profiles": ["generic"],
+  "validation": [
+    "link a C consumer against both real provider artifacts",
+    "execute zlib compression/decompression and jemalloc allocation smoke tests"
+  ],
+  "build_context": {
+    "containerfile": "Containerfile",
+    "context": ".",
+    "include": ["Containerfile", "provider-smoke.c"],
+    "build_arguments": {
+      "toolchains": ["gcc"],
+      "cpu_profile": "CPU_TARGET"
+    }
+  }
+}

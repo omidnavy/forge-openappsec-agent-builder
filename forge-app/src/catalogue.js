@@ -3,7 +3,9 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_PRODUCTS_ROOT = resolve(APP_ROOT, '..', 'products');
+const DEFAULT_PRODUCTS_ROOT = process.env.FORGE_PRODUCTS_ROOT
+  ? resolve(process.env.FORGE_PRODUCTS_ROOT)
+  : resolve(APP_ROOT, '..', 'products');
 const SCHEMA_ROOT = join(APP_ROOT, 'schemas');
 
 const schemas = {

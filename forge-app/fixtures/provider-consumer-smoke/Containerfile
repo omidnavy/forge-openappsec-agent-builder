@@ -1,0 +1,29 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS build
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG CPU_TARGET=generic
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends build-essential; \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=zlib_provider /opt/forge/artifacts/development/usr/local/openresty/zlib/include/ /usr/local/include/
+COPY --from=zlib_provider /opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/ /usr/local/lib/
+COPY --from=jemalloc_provider /opt/forge/artifacts/development/usr/include/jemalloc/ /usr/local/include/jemalloc/
+COPY --from=jemalloc_provider /opt/forge/artifacts/development/usr/lib/x86_64-linux-gnu/libjemalloc.so /usr/local/lib/
+COPY --from=jemalloc_provider /opt/forge/artifacts/runtime/usr/lib/x86_64-linux-gnu/ /usr/local/lib/
+COPY provider-smoke.c /tmp/provider-smoke.c
+RUN set -eux; \
+    cc -O2 -Wall -Wextra -Werror -I/usr/local/include /tmp/provider-smoke.c \
+      -L/usr/local/lib -Wl,-rpath,/usr/local/lib -lz -ljemalloc -o /usr/local/bin/provider-smoke; \
+    LD_LIBRARY_PATH=/usr/local/lib /usr/local/bin/provider-smoke; \
+    printf 'zlib 1.4 + jemalloc 5.4.0 linked and executed successfully\n' > /opt-provider-consumer-smoke.txt
+FROM scratch AS artifact
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="Forge real provider consumer smoke test" \
+      org.opencontainers.image.version="1.0.0" \
+      io.system-atlas-factory.product="forge-provider-consumer-smoke" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=build /opt-provider-consumer-smoke.txt /opt/forge/provider-consumer-smoke.txt

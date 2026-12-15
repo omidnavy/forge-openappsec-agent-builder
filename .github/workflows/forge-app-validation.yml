@@ -56,11 +56,22 @@ jobs:
           gcc_version="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; const report = JSON.parse(readFileSync('compiler-capabilities.json', 'utf8')); process.stdout.write(report.summary.gcc.compiler_version)")"
           node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-zlib-result.json"
           node forge-app/src/cli.js build --product jemalloc --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-jemalloc-result.json"
+          FORGE_PROVIDER_SMOKE_OUTPUT="$RUNNER_TEMP/forge-provider-consumer-smoke" \
+          FORGE_PROVIDER_SMOKE_BUILDER="$builder" \
+          FORGE_COMPILER_VERSION="$gcc_version" \
+            node forge-app/scripts/verify-real-provider-handoff.js
       - name: Upload real provider OCI artifacts
         uses: actions/upload-artifact@v7
         with:
           name: forge-zlib-jemalloc-provider-artifacts
           path: ${{ runner.temp }}/forge-provider-builds/artifacts
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload real provider consumer smoke artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-real-provider-consumer-smoke
+          path: ${{ runner.temp }}/forge-provider-consumer-smoke/artifacts
           if-no-files-found: error
           retention-days: 7
       - name: Upload compiler capability matrix

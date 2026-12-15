@@ -404,3 +404,27 @@ test('carries declared provider interfaces into the planned artifact node', () =
   });
   assert.deepEqual(plan.build_order[0].artifact_interfaces, interfaces);
 });
+
+
+test('preserves explicit BuildKit named-context aliases on dependency edges', () => {
+  const data = catalogue([
+    product('app', ['generic'], {
+      upstream_version: '1.0', cpu_profiles: ['generic'],
+      dependencies: [{
+        product: 'zlib-shared', version: '1.4', role: 'both',
+        linkage: 'shared', build_context: 'zlib_provider', interface: cLibraryRequirement(),
+      }],
+    }),
+    product('zlib-shared', ['generic'], {
+      upstream_version: '1.4', cpu_profiles: ['generic'], dependencies: [],
+    }),
+  ]);
+  data.products[1].versions[0].data.artifact.interfaces = { provides: [cLibraryProvider()] };
+  const plan = createBuildPlan({
+    catalogue: data, product: 'app', platform: 'linux/amd64',
+    cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
+    compilerReport: reportFor(['generic']),
+  });
+  assert.equal(plan.build_order.at(-1).dependencies[0].build_context, 'zlib_provider');
+  assert.equal(plan.dependency_edges[0].build_context, 'zlib_provider');
+});

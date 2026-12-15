@@ -114,6 +114,7 @@ export function createBuildPlan({
   toolchain,
   compilerVersion,
   compilerReport,
+  buildContextDigests = new Map(),
   includeOptional = false,
 }) {
   if (typeof platform !== 'string' || !platform) throw new Error('A target platform is required');
@@ -123,7 +124,8 @@ export function createBuildPlan({
   if (typeof compilerVersion !== 'string' || !compilerVersion) {
     throw new Error('An exact compiler version is required');
   }
-  if (!compilerReport) throw new Error('A compiler capability report is required');\n  if (!(buildContextDigests instanceof Map)) throw new Error('buildContextDigests must be a Map keyed by exact product/version node IDs');
+  if (!compilerReport) throw new Error('A compiler capability report is required');
+  if (!(buildContextDigests instanceof Map)) throw new Error('buildContextDigests must be a Map keyed by exact product/version node IDs');\n  if (!(buildContextDigests instanceof Map)) throw new Error('buildContextDigests must be a Map keyed by exact product/version node IDs');
   const requestedProfile = resolveCpuProfile(cpuProfile || 'generic').id;
   if (cpuProfile && requestedProfile === 'generic' && cpuProfile !== 'generic') {
     throw new Error(`Unknown CPU profile: ${cpuProfile}`);
@@ -233,6 +235,7 @@ export function createBuildPlan({
       cpu_profile: selectedProfile,
       toolchain,
       compiler_version: compilerVersion,
+      build_context: buildContextIdentity,
       dependencies,
     };
     const identity = buildIdentity(identityInput);
@@ -248,6 +251,7 @@ export function createBuildPlan({
       compiler_version: compilerVersion,
       compiler_target: capability.target,
       compiler_args: capability.args,
+      build_context: buildContextIdentity,
       dependencies,
       build_identity: identity,
     });

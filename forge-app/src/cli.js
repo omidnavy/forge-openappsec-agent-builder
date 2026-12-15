@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, listCpuProfiles } from './cpu-profiles.js';
-import { createBuildPlan } from './build-planner.js';\nimport { resolveDependencyGraph } from './dependency-resolver.js';\nimport { createBuildContextSnapshot, inspectBuildContext } from './containerfile-generator.js';
+import { createBuildPlan } from './build-planner.js';
+import { resolveDependencyGraph } from './dependency-resolver.js';
+import { createBuildContextSnapshot, inspectBuildContext } from './containerfile-generator.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -21,12 +23,14 @@ Usage:
   forge doctor
   forge catalogue [--json]
   forge profiles [--json]
+  forge context --product ID [--version VERSION] --output DIRECTORY
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
   doctor      Inspect the local Forge development environment
   catalogue   Inspect product manifests and legacy product directories
   profiles    List centrally defined CPU optimization profiles
+  context     Inspect or snapshot a declared product build context
   plan        Produce a non-executable, compatibility-checked build plan
 
 Build execution and artifact export are not implemented.
@@ -165,6 +169,22 @@ async function planCommand(argv) {
   const reportPath = resolve(options['--compiler-report']);
   const compilerReport = JSON.parse(await readFile(reportPath, 'utf8'));
   const catalogue = await loadProductCatalogue();
+  const includeOptional = options['--include-optional'] === true;
+  const graph = resolveDependencyGraph({ catalogue, product: options['--product'], version: options['--version'], includeOptional });
+  const buildContextDigests = new Map();
+  const productById = new Map(catalogue.products.map((item) => [item.id, item]));
+  for (const node of graph.nodes) {
+    const owner = productById.get(node.product);
+    const recipe = owner.versions.find((item) => item.version === node.version)?.data;
+    if (recipe?.build_context) {
+      const evidence = await inspectBuildContext({
+        productRoot: resolve(catalogue.root, owner.directory),
+        recipe,
+        productId: owner.id,
+      });
+      buildContextDigests.set(node.key, evidence);
+    }
+  }
   const plan = createBuildPlan({
     catalogue,
     product: options['--product'],
@@ -174,7 +194,8 @@ async function planCommand(argv) {
     toolchain: options['--toolchain'],
     compilerVersion: options['--compiler-version'],
     compilerReport,
-    includeOptional: options['--include-optional'] === true,
+    buildContextDigests,
+    includeOptional,
   });
   process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
   return plan.status === 'ready' ? 0 : 3;
@@ -191,7 +212,11 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (argv.length === 1 && argv[0] === 'doctor') return doctor();
   if (argv[0] === 'catalogue') return catalogueCommand(argv.slice(1));
-  if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));\n  if (argv[0] === 'context') {\n    try { return await contextCommand(argv.slice(1)); }\n    catch (error) { process.stderr.write(`Forge context error: ${error.message}\\n`); return 1; }\n  }
+  if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));
+  if (argv[0] === 'context') {
+    try { return await contextCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write(`Forge context error: ${error.message}\n`); return 1; }
+  }
   if (argv[0] === 'plan') {
     try { return await planCommand(argv.slice(1)); }
     catch (error) {

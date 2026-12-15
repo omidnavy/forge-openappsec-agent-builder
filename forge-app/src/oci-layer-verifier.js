@@ -232,7 +232,7 @@ function inspectRequirements(rootfs, { requiredPaths = [], requiredHeaders = [],
 }
 
 /** Verify DiffIDs and build the merged rootfs index from the actual layer TAR streams. */
-export async function inspectOciRootfsFile(filePath, requirements = {}) {
+export async function inspectOciRootfsFile(filePath, requirements = {}, options = {}) {
   await inspectOciArchiveFile(filePath);
   const handle = await open(filePath, 'r');
   try {

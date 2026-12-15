@@ -222,6 +222,7 @@ export function createBuildPlan({
         linkage: edge.linkage || null,
         cpu_compatibility: edge.cpu_compatibility || 'same-profile',
         interface: resolvedInterfaces.get(edge),
+        build_context: edge.build_context || null,
         optional: edge.optional === true,
         build_identity: identityByKey.get(edge.to),
       }))
@@ -284,6 +285,7 @@ export function createBuildPlan({
       cpu_compatibility: edge.cpu_compatibility || 'same-profile',
       optional: edge.optional === true,
       interface: resolvedInterfaces.get(edge),
+      build_context: edge.build_context || null,
     })),
     limitations: provisional
       ? ['One or more dependency edges have no declared artifact interface contract; this plan is provisional and must not be executed.']

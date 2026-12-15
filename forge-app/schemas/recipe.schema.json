@@ -90,6 +90,10 @@
           "optional": {
             "type": "boolean"
           },
+          "build_context": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+          },
           "cpu_compatibility": {
             "enum": [
               "same-profile",

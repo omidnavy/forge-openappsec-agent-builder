@@ -141,7 +141,10 @@ export function inspectOciArchiveBytes(archive) {
 
 // File-backed verifier: TAR payloads are indexed by offset and hashed in bounded
 // chunks; only small OCI JSON documents are materialized in memory.
-import { open as openFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { lstat, mkdir, open as openFile, readdir, readFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 const STREAM_BLOCK = 512;
 const STREAM_JSON_LIMIT = 16 * 1024 * 1024;
@@ -337,4 +340,141 @@ export async function inspectOciArchiveFile(filePath) {
   } finally {
     await handle.close();
   }
+}
+
+
+async function collectImageManifestDigests(handle, entries, descriptor, seenIndexes, manifests, fileSize) {
+  if (descriptor.mediaType === MANIFEST) {
+    manifests.add(descriptor.digest);
+    return;
+  }
+  if (descriptor.mediaType !== INDEX) fail('unsupported OCI index mediaType during layout materialization');
+  if (seenIndexes.has(descriptor.digest)) return;
+  seenIndexes.add(descriptor.digest);
+  const index = await streamJsonBlob(handle, entries, descriptor, 'nested image index', fileSize);
+  for (const child of index.manifests || []) await collectImageManifestDigests(handle, entries, child, seenIndexes, manifests, fileSize);
+}
+
+/**
+ * Materialize a previously verified OCI archive as a local OCI image layout.
+ * The outer TAR is indexed first and only regular files are copied; links,
+ * traversal paths and special entries have already been rejected by the
+ * archive verifier. Blob payloads are copied as streams.
+ */
+export async function materializeOciLayoutArchive(filePath, outputDirectory) {
+  const inspection = await inspectOciArchiveFile(filePath);
+  const handle = await openFile(filePath, 'r');
+  const output = resolve(outputDirectory);
+  let outputCreated = false;
+  try {
+    const stat = await handle.stat();
+    const entries = await indexTarFile(handle, stat.size);
+    const indexEntry = entries.get('index.json');
+    if (!indexEntry || indexEntry.size > STREAM_JSON_LIMIT) fail('missing or oversized index.json');
+    const index = JSON.parse((await readSmallRange(handle, indexEntry.offset, indexEntry.size, stat.size, 'index.json')).toString('utf8'));
+    const manifests = new Set(), seenIndexes = new Set();
+    for (const descriptor of index.manifests) {
+      await collectImageManifestDigests(handle, entries, descriptor, seenIndexes, manifests, stat.size);
+    }
+    if (manifests.size !== 1) fail('dependency handoff requires an OCI layout containing exactly one image manifest');
+    await mkdir(output);
+    outputCreated = true;
+    const inventory = [];
+    for (const [path, entry] of [...entries.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const destination = join(output, ...path.split('/'));
+      const parent = dirname(destination);
+      await mkdir(parent, { recursive: true });
+      const parentInfo = await lstat(parent);
+      if (!parentInfo.isDirectory() || parentInfo.isSymbolicLink()) fail('unsafe OCI layout extraction parent');
+      if (entry.size === 0) {
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(destination, Buffer.alloc(0), { flag: 'wx', mode: 0o644 });
+      } else {
+        await pipeline(
+          handle.createReadStream({ start: entry.offset, end: entry.offset + entry.size - 1, autoClose: false }),
+          createWriteStream(destination, { flags: 'wx', mode: 0o644 })
+        );
+      }
+      inventory.push({ path, size: entry.size, sha256: await hashRange(handle, entry.offset, entry.size, stat.size) });
+    }
+    const layoutDigest = createHash('sha256').update(JSON.stringify(inventory)).digest('hex');
+    return {
+      layout_directory: output,
+      manifest_digest: [...manifests][0],
+      layout_digest: layoutDigest,
+      file_count: inventory.length,
+      archive_sha256: inspection.archive_sha256
+    };
+  } catch (error) {
+    if (outputCreated) {
+      const { rm } = await import('node:fs/promises');
+      await rm(output, { recursive: true, force: true });
+    }
+    throw error;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Re-hash a materialized OCI layout before exposing it as a BuildKit context. */
+export async function verifyOciLayoutDirectory(layoutDirectory, { manifestDigest, layoutDigest }) {
+  const root = resolve(layoutDirectory);
+  const rootInfo = await lstat(root);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) fail('OCI layout root must be a real directory');
+  const inventory = [];
+  async function visit(directory) {
+    const children = await readdir(directory, { withFileTypes: true });
+    children.sort((a, b) => a.name.localeCompare(b.name));
+    for (const child of children) {
+      const fullPath = join(directory, child.name);
+      const info = await lstat(fullPath);
+      if (info.isSymbolicLink()) fail('symlinks are forbidden in materialized OCI layouts');
+      if (info.isDirectory()) {
+        await visit(fullPath);
+      } else if (info.isFile()) {
+        const path = relative(root, fullPath).split(sep).join('/');
+        const hash = createHash('sha256');
+        let size = 0;
+        for await (const chunk of createReadStream(fullPath)) {
+          hash.update(chunk);
+          size += chunk.length;
+        }
+        inventory.push({ path, size, sha256: hash.digest('hex') });
+      } else {
+        fail('special filesystem entry in materialized OCI layout');
+      }
+    }
+  }
+  await visit(root);
+  inventory.sort((a, b) => a.path.localeCompare(b.path));
+  const actualLayoutDigest = createHash('sha256').update(JSON.stringify(inventory)).digest('hex');
+  if (actualLayoutDigest !== layoutDigest) fail('materialized OCI layout digest mismatch');
+  const byPath = new Map(inventory.map((entry) => [entry.path, entry]));
+  const layoutEntry = byPath.get('oci-layout');
+  const indexEntry = byPath.get('index.json');
+  if (!layoutEntry || !indexEntry || layoutEntry.size > STREAM_JSON_LIMIT || indexEntry.size > STREAM_JSON_LIMIT) fail('materialized OCI layout metadata missing or oversized');
+  const layout = JSON.parse(await readFile(join(root, 'oci-layout'), 'utf8'));
+  const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'));
+  if (layout.imageLayoutVersion !== '1.0.0' || index.schemaVersion !== 2 || !Array.isArray(index.manifests)) fail('invalid materialized OCI layout metadata');
+  if (!/^sha256:[a-f0-9]{64}$/.test(manifestDigest || '')) fail('invalid expected OCI manifest digest');
+  const seen = new Set(), manifests = new Set();
+  async function collect(descriptor) {
+    if (descriptor.mediaType === MANIFEST) {
+      manifests.add(descriptor.digest);
+      return;
+    }
+    if (descriptor.mediaType !== INDEX || seen.has(descriptor.digest)) return;
+    seen.add(descriptor.digest);
+    const blobPath = 'blobs/sha256/' + descriptor.digest.slice(7);
+    const blobEntry = byPath.get(blobPath);
+    if (!blobEntry || blobEntry.size > STREAM_JSON_LIMIT || blobEntry.sha256 !== descriptor.digest.slice(7)) fail('invalid nested OCI index blob');
+    const nested = JSON.parse(await readFile(join(root, ...blobPath.split('/')), 'utf8'));
+    for (const child of nested.manifests || []) await collect(child);
+  }
+  for (const descriptor of index.manifests) await collect(descriptor);
+  if (!manifests.has(manifestDigest)) fail('expected OCI manifest is not referenced by the layout index');
+  const manifestPath = 'blobs/sha256/' + manifestDigest.slice(7);
+  const manifestEntry = byPath.get(manifestPath);
+  if (!manifestEntry || manifestEntry.sha256 !== manifestDigest.slice(7)) fail('OCI manifest blob digest mismatch');
+  return { layout_directory: root, manifest_digest: manifestDigest, layout_digest: actualLayoutDigest, file_count: inventory.length };
 }

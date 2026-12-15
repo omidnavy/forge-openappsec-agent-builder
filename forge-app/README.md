@@ -17,6 +17,8 @@ node forge-app/src/cli.js catalogue
 node forge-app/src/cli.js profiles --json
 node forge-app/src/cli.js context --product zlib-shared --output ./generated/zlib-1.4
 node forge-app/src/cli.js render --product jemalloc --cpu-profile generic --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --output ./generated/jemalloc-5.4.0
+node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --driver buildctl --output ./generated/builds
+node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --driver buildctl --output ./generated/builds --execute
 ```
 
 The `context` command creates a deterministic, byte-preserving snapshot of a recipe's declared build context. It writes the Containerfile and included files plus `forge-build-context.json` with per-file hashes and a context digest. It rejects symlinks, unsafe paths and output directories inside the source product. The `render` command additionally validates exact compiler capability evidence and emits `forge-build-args.json` containing only recipe-mapped Containerfile ARG values. Every mapped ARG must exist in the inspected Containerfile; unsupported toolchains are rejected, optimized profiles require an explicit compiler-flags ARG mapping, and the original Containerfile is never rewritten.
@@ -64,4 +66,6 @@ Implemented: deterministic, byte-preserving build-context snapshots with SHA-256
 
 Implemented: explicit profile/toolchain-to-Containerfile ARG mapping and deterministic build-argument rendering. The zlib recipe maps only its generic CPU target because its Containerfile owns the conservative flags; jemalloc maps GCC compiler flags to `CPU_CFLAGS`. Both recipes currently support GCC only.
 
-Not yet implemented: builder adapters, build execution, artifact inspection/export, signing/provenance, runtime CPU/OS-state enforcement, and HTTP API.
+Implemented: an initial BuildKit adapter for standalone `oci-image` and `provider` products. `forge build` prepares a `buildctl` or Docker Buildx OCI-export invocation by default; actual execution requires the explicit `--execute` flag. It verifies the byte-preserving context snapshot and exact rendered build-argument document before preparing the command. The first adapter deliberately rejects dependency graphs with more than one node until provider artifact handoff is implemented.
+
+Not yet implemented: dependency artifact handoff, Buildah adapter, artifact inspection/validation and export metadata, signing/provenance, runtime CPU/OS-state enforcement, and HTTP API.

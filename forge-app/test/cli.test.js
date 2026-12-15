@@ -21,6 +21,7 @@ test('prints help without requiring a product catalogue migration', () => {
   assert.match(result.stdout, /doctor/);
   assert.match(result.stdout, /profiles/);
   assert.match(result.stdout, /render/);
+  assert.match(result.stdout, /build/);
 });
 
 test('prints the application version', () => {
@@ -70,6 +71,12 @@ test('profiles command emits machine-readable JSON', () => {
 
 test('render command requires explicit product and compiler evidence', () => {
   const result = run('render');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing required option: --product/);
+});
+
+test('build command requires explicit product and compiler inputs', () => {
+  const result = run('build');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing required option: --product/);
 });

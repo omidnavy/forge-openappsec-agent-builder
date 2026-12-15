@@ -3,11 +3,13 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
 import { createBuildPlan } from './build-planner.js';
+import { createBuildKitInvocation, executeBuildKitInvocation } from './buildkit-adapter.js';
 import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
@@ -26,6 +28,7 @@ Usage:
   forge profiles [--json]
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
+  forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--execute]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -34,9 +37,10 @@ Commands:
   profiles    List centrally defined CPU optimization profiles
   context     Inspect or snapshot a declared product build context
   render      Snapshot a context and render validated Containerfile ARG values
+  build       Prepare a BuildKit OCI build; execute only with --execute
   plan        Produce a non-executable, compatibility-checked build plan
 
-Build execution and artifact export are not implemented.
+BuildKit OCI export is supported for standalone products; use --execute to run it.
 `;
 
 function commandVersion(command) {
@@ -127,7 +131,7 @@ async function catalogueCommand(argv) {
 
 function parseOptions(argv) {
   const options = {};
-  const flags = new Set(['--include-optional']);
+  const flags = new Set(['--include-optional', '--execute']);
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
     if (flags.has(key)) { options[key] = true; continue; }
@@ -185,6 +189,50 @@ async function renderCommand(argv) {
   const snapshot = await createBuildContextSnapshot({ productRoot, recipe: recipeEntry.data, productId: owner.id, outputDirectory: resolve(options['--output']) });
   await writeFile(join(snapshot.output_directory, 'forge-build-args.json'), JSON.stringify(rendered, null, 2) + String.fromCharCode(10), { flag: 'wx' });
   process.stdout.write(JSON.stringify({ ...rendered, output_directory: snapshot.output_directory }, null, 2) + String.fromCharCode(10));
+  return 0;
+}
+async function buildCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--product', '--version', '--platform', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--include-optional', '--driver', '--builder', '--output', '--execute']);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error(`Unknown build option: ${key}`);
+  for (const key of ['--product', '--platform', '--toolchain', '--compiler-version', '--compiler-report', '--output']) if (!options[key]) throw new Error(`Missing required option: ${key}`);
+  const driver = options['--driver'] || 'buildctl';
+  if (!['buildctl', 'buildx'].includes(driver)) throw new Error(`Unsupported BuildKit driver: ${driver}`);
+  if (options['--builder'] && driver !== 'buildx') throw new Error('--builder is supported only with --driver buildx');
+  const compilerReport = JSON.parse(await readFile(resolve(options['--compiler-report']), 'utf8'));
+  const catalogue = await loadProductCatalogue();
+  const includeOptional = options['--include-optional'] === true;
+  const graph = resolveDependencyGraph({ catalogue, product: options['--product'], version: options['--version'], includeOptional });
+  const buildContextDigests = new Map();
+  const productById = new Map(catalogue.products.map((item) => [item.id, item]));
+  for (const item of graph.nodes) {
+    const owner = productById.get(item.product);
+    const recipe = owner.versions.find((entry) => entry.version === item.version)?.data;
+    if (recipe?.build_context) buildContextDigests.set(item.key, await inspectBuildContext({ productRoot: resolve(catalogue.root, owner.directory), recipe, productId: owner.id }));
+  }
+  const plan = createBuildPlan({ catalogue, product: options['--product'], version: options['--version'], platform: options['--platform'], cpuProfile: options['--cpu-profile'], toolchain: options['--toolchain'], compilerVersion: options['--compiler-version'], compilerReport, buildContextDigests, includeOptional });
+  if (plan.status !== 'ready') throw new Error('Build plan is provisional; refusing to prepare a builder invocation');
+  if (plan.build_order.length !== 1) throw new Error('The initial BuildKit adapter supports standalone products only; dependency artifact handoff is not implemented yet');
+  const node = plan.build_order[0];
+  if (!node.build_context || !node.build_arguments) throw new Error(`Product ${node.product}@${node.upstream_version} does not yet declare a renderable build context`);
+  if (!['oci-image', 'provider'].includes(node.artifact_kind)) throw new Error(`BuildKit OCI export does not yet support artifact kind: ${node.artifact_kind}`);
+  const owner = productById.get(node.product);
+  const recipe = owner.versions.find((entry) => entry.version === node.upstream_version)?.data;
+  const outputRoot = resolve(options['--output']);
+  const contextParent = join(outputRoot, 'contexts');
+  const artifactDirectory = join(outputRoot, 'artifacts');
+  await mkdir(contextParent, { recursive: true });
+  await mkdir(artifactDirectory, { recursive: true });
+  const snapshot = await createBuildContextSnapshot({ productRoot: resolve(catalogue.root, owner.directory), recipe, productId: owner.id, outputDirectory: join(contextParent, `${node.product}-${node.build_identity}`) });
+  await writeFile(join(snapshot.output_directory, 'forge-build-args.json'), JSON.stringify(node.build_arguments, null, 2) + String.fromCharCode(10), { flag: 'wx' });
+  const outputFile = join(artifactDirectory, `${node.product}-${node.build_identity}.oci.tar`);
+  const invocation = await createBuildKitInvocation({ plan, node, contextDirectory: snapshot.output_directory, outputFile, driver, builder: options['--builder'] });
+  if (options['--execute'] === true) {
+    const result = await executeBuildKitInvocation(invocation);
+    process.stdout.write(JSON.stringify({ status: 'built', build_identity: node.build_identity, artifact: result }, null, 2) + String.fromCharCode(10));
+  } else {
+    process.stdout.write(JSON.stringify({ status: 'prepared', build_identity: node.build_identity, driver, command: invocation.command, args: invocation.args, context_directory: invocation.contextDirectory, output_file: invocation.outputFile, execute_hint: 'Add --execute to run this BuildKit invocation.' }, null, 2) + String.fromCharCode(10));
+  }
   return 0;
 }
 async function planCommand(argv) {
@@ -248,6 +296,10 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (argv[0] === 'render') {
     try { return await renderCommand(argv.slice(1)); }
     catch (error) { process.stderr.write(`Forge render error: ${error.message}` + String.fromCharCode(10)); return 1; }
+  }
+  if (argv[0] === 'build') {
+    try { return await buildCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write(`Forge build error: ${error.message}` + String.fromCharCode(10)); return 1; }
   }
   if (argv[0] === 'plan') {
     try { return await planCommand(argv.slice(1)); }

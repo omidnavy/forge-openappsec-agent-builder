@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
@@ -28,7 +27,7 @@ Usage:
   forge profiles [--json]
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
-  forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--execute]
+  forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--execute]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -85,7 +84,7 @@ async function doctor() {
     const marker = check.status === 'ok' ? 'PASS' : check.status === 'fail' ? 'FAIL' : 'INFO';
     process.stdout.write(`${marker.padEnd(5)} ${check.name}: ${check.detail}\n`);
   }
-  process.stdout.write(`\nForge ${VERSION}: application foundation only; build adapters are not wired yet.\n`);
+  process.stdout.write(`\nForge ${VERSION}: application foundation with an initial BuildKit adapter; dependency artifact handoff and other builders remain outstanding.\n`);
   process.stdout.write(`Detected build engines: ${availableBuilders}\n`);
   return checks.some((check) => check.status === 'fail') ? 1 : 0;
 }

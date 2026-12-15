@@ -71,7 +71,7 @@ export async function createBuildKitInvocation({ plan, node, contextDirectory, o
   if (!plan || plan.status !== 'ready') throw new Error('BuildKit requires a ready build plan');
   if (!Array.isArray(plan.build_order) || plan.build_order.length !== 1) throw new Error('BuildKit adapter currently supports standalone products only');
   const planned = plan.build_order[0];
-  if (!node || node.build_identity !== planned.build_identity || node.product !== planned.product) throw new Error('Selected build node does not belong to the supplied build plan');
+  if (!node || canonicalJson(node) !== canonicalJson(planned)) throw new Error('Selected build node does not exactly match the supplied build plan');
   if (!['oci-image', 'provider'].includes(node.artifact_kind)) throw new Error(`BuildKit OCI exporter does not support artifact kind: ${node.artifact_kind}`);
   if (!['buildctl', 'buildx'].includes(driver)) throw new Error(`Unsupported BuildKit driver: ${driver}`);
   if (builder !== undefined && (driver !== 'buildx' || typeof builder !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(builder))) throw new Error('A valid --builder name is supported only with the buildx driver');

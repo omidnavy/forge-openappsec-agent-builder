@@ -40,7 +40,7 @@ test('doctor recognizes the existing reference corpus', () => {
   const result = run('doctor');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /PASS  Forge reference catalogue/);
-  assert.match(result.stdout, /application foundation only/);
+  assert.match(result.stdout, /initial BuildKit adapter/);
 });
 
 test('catalogue command lists manifest-backed and legacy products', () => {

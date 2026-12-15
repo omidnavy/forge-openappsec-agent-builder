@@ -105,7 +105,7 @@ test('inspects build-context digest without writing a snapshot', async () => {
 test('renders only declared ARG mappings and leaves the source Containerfile unchanged', async () => {
   const data = await fixture();
   try {
-    const original = 'ARG CPU_TARGET=generic\\nARG CPU_CFLAGS=\\nFROM scratch\\n';
+    const original = ['ARG CPU_TARGET=generic', 'ARG CPU_CFLAGS=', 'FROM scratch', ''].join(String.fromCharCode(10));
     await writeFile(join(data.productRoot, 'Containerfile'), original);
     const recipe = { ...data.recipe, build_context: { ...data.recipe.build_context, build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } } };
     const evidence = await inspectBuildContext({ ...data, recipe });
@@ -118,7 +118,7 @@ test('renders only declared ARG mappings and leaves the source Containerfile unc
 test('rejects undeclared ARG mappings and unsupported toolchains', async () => {
   const data = await fixture();
   try {
-    await writeFile(join(data.productRoot, 'Containerfile'), 'ARG CPU_TARGET=generic\\nFROM scratch\\n');
+    await writeFile(join(data.productRoot, 'Containerfile'), ['ARG CPU_TARGET=generic', 'FROM scratch', ''].join(String.fromCharCode(10)));
     const recipe = { ...data.recipe, build_context: { ...data.recipe.build_context, build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } } };
     const evidence = await inspectBuildContext({ ...data, recipe });
     assert.throws(() => renderBuildArguments({ recipe, profileId: 'generic', toolchain: 'gcc', compilerArgs: [], contextEvidence: evidence }), /not declared/);

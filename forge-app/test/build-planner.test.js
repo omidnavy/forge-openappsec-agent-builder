@@ -368,7 +368,7 @@ test('propagates a dependency build-context change into the consumer build ident
     cpuProfile: 'generic', toolchain: 'gcc', compilerVersion: 'gcc test 15',
     compilerReport: reportFor(['generic']),
   };
-  const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64) }]]) });
+  const first = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'a'.repeat(64), containerfile_sha256: 'b'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
   const changed = createBuildPlan({ ...input, buildContextDigests: new Map([[key, { context_digest: 'c'.repeat(64), containerfile_sha256: 'd'.repeat(64), declared_build_args: ['CPU_TARGET', 'CPU_CFLAGS'] }]]) });
   const firstApp = first.build_order.find((node) => node.product === 'app');
   const changedApp = changed.build_order.find((node) => node.product === 'app');

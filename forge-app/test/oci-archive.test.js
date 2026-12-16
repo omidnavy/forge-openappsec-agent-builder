@@ -8,12 +8,12 @@ function tar(files) {
   const out = [];
   const makeHeader = (name, size, type = '0') => {
     const h = Buffer.alloc(512);
-    h.write(name, 0, 100, 'utf8'); h.write('0000644\\0', 100, 8, 'ascii'); h.write('0000000\\0', 108, 8, 'ascii');
-    h.write('0000000\\0', 116, 8, 'ascii'); h.write(size.toString(8).padStart(11, '0') + '\\0', 124, 12, 'ascii');
-    h.write('00000000000\\0', 136, 12, 'ascii'); h.fill(32, 148, 156); h[156] = type.charCodeAt(0);
-    h.write('ustar\\0', 257, 6, 'ascii'); h.write('00', 263, 2, 'ascii');
+    h.write(name, 0, 100, 'utf8'); h.write('0000644\0', 100, 8, 'ascii'); h.write('0000000\0', 108, 8, 'ascii');
+    h.write('0000000\0', 116, 8, 'ascii'); h.write(size.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
+    h.write('00000000000\0', 136, 12, 'ascii'); h.fill(32, 148, 156); h[156] = type.charCodeAt(0);
+    h.write('ustar\0', 257, 6, 'ascii'); h.write('00', 263, 2, 'ascii');
     let sum = 0; for (const byte of h) sum += byte;
-    h.write(sum.toString(8).padStart(6, '0') + '\\0 ', 148, 8, 'ascii');
+    h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
     return h;
   };
   const pushEntry = (name, data, type = '0', headerSize = data.length) => {
@@ -23,7 +23,7 @@ function tar(files) {
   };
   for (const [name, data, type = '0', headerSize = data.length] of files) {
     if (headerSize !== data.length) {
-      const body = `size=${data.length}\\n`;
+      const body = `size=${data.length}\n`;
       let length = Buffer.byteLength(body) + 2;
       while (true) {
         const next = Buffer.byteLength(String(length)) + 1 + Buffer.byteLength(body);

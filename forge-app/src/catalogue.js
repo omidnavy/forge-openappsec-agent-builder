@@ -16,6 +16,11 @@ const schemas = {
   artifactManifest: JSON.parse(await readFile(join(SCHEMA_ROOT, 'artifact-manifest.schema.json'), 'utf8')),
 };
 
+export function validateManifest(value, kind) {
+  const schema = schemas[kind];
+  if (!schema) throw new Error('Unknown manifest kind: ' + kind);
+  return validateJsonSchema(value, schema);
+}
 
 const cpuProfileCatalogue = JSON.parse(await readFile(join(APP_ROOT, 'data', 'cpu-profiles.json'), 'utf8'));
 const cpuProfileValidation = validateManifest(cpuProfileCatalogue, 'cpuProfile');

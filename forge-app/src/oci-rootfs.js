@@ -171,8 +171,13 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
       const data = await reader.read(headerSize);
       await reader.skip((BLOCK - headerSize % BLOCK) % BLOCK);
       if (type === 'x') pax = parsePax(data);
-      else if (type === 'g') globalPax = { ...globalPax, ...parsePax(data) };
-      else if (type === 'L') longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
+      else if (type === 'g') {
+        // POSIX global PAX records with empty values delete prior global keywords.
+        for (const [key, value] of Object.entries(parsePax(data))) {
+          if (value === '') delete globalPax[key];
+          else globalPax[key] = value;
+        }
+      } else if (type === 'L') longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
       else longLink = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
       continue;
     }

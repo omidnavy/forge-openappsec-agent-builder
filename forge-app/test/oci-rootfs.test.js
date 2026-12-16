@@ -50,6 +50,18 @@ function tarWithPaxRecord(key, value, entry = {}) {
     tarHeader(name, data.length, type, link), ...pad(data), Buffer.alloc(1024),
   ]);
 }
+function tarWithGlobalPaxRecords(records, entries) {
+  const blocks = [];
+  for (const [key, value] of records) {
+    const pax = paxRecord(key, value);
+    blocks.push(tarHeader('GlobalHead.0/entry', pax.length, 'g'), ...pad(pax));
+  }
+  for (const entry of entries) {
+    const { name, type = '0', link = '', data = Buffer.alloc(0) } = entry;
+    blocks.push(tarHeader(name, data.length, type, link), ...pad(data));
+  }
+  return Buffer.concat([...blocks, Buffer.alloc(1024)]);
+}
 
 function tar(entries) {
   const blocks = [];
@@ -129,6 +141,22 @@ test('honors PAX size overrides when reading layer entries', async () => {
   const rootfs = await apply(bytes);
   assert.deepEqual(rootfs.get('usr/share/forge/pax-size.txt'), {
     type: 'file', size: data.length,
+  });
+});
+
+test('empty global PAX values remove previously set path and linkpath keywords', async () => {
+  const bytes = tarWithGlobalPaxRecords([
+    ['path', 'global-path'], ['path', ''],
+    ['linkpath', 'global-target'], ['linkpath', ''],
+  ], [
+    { name: 'header-file', data: Buffer.from('x') },
+    { name: 'header-symlink', type: '2', link: 'header-target' },
+  ]);
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('header-file')?.type, 'file');
+  assert.equal(rootfs.has('global-path'), false);
+  assert.deepEqual(rootfs.get('header-symlink'), {
+    type: 'symlink', size: 0, link: 'header-target',
   });
 });
 

@@ -227,19 +227,22 @@ test('the last duplicate keyword in a global PAX header takes precedence', async
 });
 
 test('later global PAX headers update only the keywords they provide', async () => {
-  const bytes = tarWithGlobalPaxRecords([
-    ['path', 'first/global-path'],
-    ['linkpath', 'global-target'],
-    ['path', 'last/global-path'],
-  ], [
-    { name: 'header-file', data: Buffer.from('x') },
-    { name: 'header-link', type: '2', link: 'header-target' },
+  const first = Buffer.concat([
+    paxRecord('path', 'first/global-path'),
+    paxRecord('linkpath', 'global-target'),
+  ]);
+  const second = paxRecord('path', 'last/global-path');
+  const bytes = Buffer.concat([
+    tarHeader('GlobalHead.0/entry', first.length, 'g'), ...pad(first),
+    tarHeader('header-file', 1), ...pad(Buffer.from('x')),
+    tarHeader('GlobalHead.0/entry', second.length, 'g'), ...pad(second),
+    tarHeader('header-link', 0, '2', 'header-target'),
+    Buffer.alloc(1024),
   ]);
   const rootfs = await apply(bytes);
-  assert.equal(rootfs.get('last/global-path')?.type, 'file');
-  assert.equal(rootfs.has('first/global-path'), false);
-  assert.deepEqual(rootfs.get('header-link'), {
-    type: 'symlink', size: 0, link: 'header-target',
+  assert.equal(rootfs.get('first/global-path')?.type, 'file');
+  assert.deepEqual(rootfs.get('last/global-path'), {
+    type: 'symlink', size: 0, link: 'last/global-target',
   });
 });
 

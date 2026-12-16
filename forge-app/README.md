@@ -15,6 +15,7 @@ node forge-app/src/cli.js --help
 node forge-app/src/cli.js doctor
 node forge-app/src/cli.js catalogue
 node forge-app/src/cli.js profiles --json
+node forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
 node forge-app/src/cli.js context --product zlib-shared --output ./generated/zlib-1.4
 node forge-app/src/cli.js render --product jemalloc --cpu-profile generic --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --output ./generated/jemalloc-5.4.0
 node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --driver buildctl --output ./generated/builds
@@ -44,6 +45,18 @@ The example illustrates the CLI shape; use an exact compiler version copied from
 
 Version recipes may declare `build_context` with a Containerfile path, context root, and explicit included files/directories. The core `createBuildContextSnapshot` service produces a byte-preserving standalone snapshot, preserves file modes, rejects symlinks and unsafe paths, and emits `forge-build-context.json` with per-file SHA-256 values and a deterministic context digest. It does not rewrite Containerfile instructions. The separate renderer emits structured JSON only for recipe-mapped ARGs verified against the inspected Containerfile.
 
+## Runtime CPU and OS-state compatibility
+
+The `cpu-check` command evaluates a native runtime capability report against one exact Forge CPU profile:
+
+```sh
+node forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
+```
+
+The version-1 report is JSON with `schema_version: 1`, `architecture: "x86_64"`, `coverage: "all-online-logical-cpus"`, and a `cpus` array. Every logical-CPU entry supplies its numeric `logical_id`, normalized `vendor` (`intel` or `amd`), complete CPUID feature-name array, and hexadecimal `xcr0` value. AMX profiles additionally require `amx_tile_permission: true` for every logical CPU. Forge checks every reported logical CPU, rejects vendor mismatches, verifies the profile's minimum feature set, and checks OS-enabled XCR0 state for AVX, AVX-512 and AMX. This deliberately catches heterogeneous-core systems where only some cores satisfy the selected profile.
+
+Exit codes: `0` compatible, `3` incompatible, `4` unknown/incomplete evidence, and `1` for malformed command input or unreadable JSON. Missing or partial evidence is never treated as compatible. The report must be produced by a trusted native probe that pins execution to each online logical CPU and records OS state; Forge's compiler-target probes do not generate this report and cannot substitute for runtime CPUID/XCR0 checks. Automatic native report collection and deployment-time enforcement remain future work.
+
 ## Provider interfaces
 
 A provider recipe declares the interfaces it exports under `artifact.interfaces.provides`. A consumer declares its required interface on the dependency edge. The current first interface contract is a C library:
@@ -54,7 +67,7 @@ A provider recipe declares the interfaces it exports under `artifact.interfaces.
 - public headers;
 - linker library name and SONAME.
 
-The planner compares the consumer requirement with the provider declaration. Missing declarations leave the plan provisional; version, ABI, linkage, header, or library mismatches fail planning. A matching declaration makes the dependency plan eligible for `ready`, but does not prove that a future built artifact actually contains those files. Builder-side artifact inspection and runtime compatibility checks are still required.
+The planner compares the consumer requirement with the provider declaration. Missing declarations leave the plan provisional; version, ABI, linkage, header, or library mismatches fail planning. A matching declaration makes the dependency plan eligible for `ready`, but does not prove that a future built artifact actually contains those files. Builder-side artifact inspection and runtime compatibility checks are still required; the `cpu-check` assessor now validates complete per-logical-CPU CPUID feature and XCR0 evidence, including hybrid-core differences and AMX tile permission.
 
 The initial manifest-backed examples now declare shared C-library interfaces for `zlib-shared` 1.4 and `jemalloc` 5.4.0.
 
@@ -72,4 +85,4 @@ Implemented: explicit profile/toolchain-to-Containerfile ARG mapping and determi
 
 Implemented: a BuildKit adapter for `oci-image` and `provider` products, including dependency graphs. `forge build` prepares a standalone `buildctl` or Docker Buildx OCI-export invocation by default; actual execution requires the explicit `--execute` flag. For a dependency graph, dry-run emits the dependency-first execution sequence; explicit execution builds each provider, verifies its OCI archive and declared filesystem interface, materializes a verified OCI layout, and passes that layout to the consumer through a digest-pinned BuildKit named context. Every dependency edge must declare a safe `build_context` alias, and the consuming Containerfile must reference that alias. Before use, Forge re-hashes the materialized layout and checks the exact manifest digest. The final consumer artifact identity incorporates the actual provider manifest and layout digests, not only planned dependency identities. BuildKit daemon/client version capture and builder settings in the final artifact identity are not complete yet. The public validation workflow also creates a real BuildKit OCI image from a minimal scratch context and runs the disk-backed verifier against the resulting archive; this exercises actual BuildKit TAR/PAX/compression output rather than relying only on synthetic unit-test archives. After a successful builder exit, Forge verifies the exported OCI tar directly from disk. It indexes TAR entry offsets, hashes referenced config and layer blobs incrementally in bounded 1 MiB chunks, and materializes only bounded JSON metadata (16 MiB maximum per OCI JSON document). It requires an OCI image layout and index, traverses referenced OCI indexes and image manifests, and verifies each referenced blob's size and SHA-256 digest. It also checks image OS/architecture against index platform descriptors, validates the OCI config's rootfs layer count and DiffID syntax, and accepts only recognized OCI layer media types. A second streaming pass now decompresses uncompressed and gzip layers and recomputes each uncompressed DiffID against the image config; zstd layer inspection is explicitly rejected until a decoder is added. The layer payload is never buffered in full. The `inspectOciRootfsFile()` pass also streams each decompressed layer TAR, indexes regular files and links without retaining file payloads, applies OCI whiteouts/opaque whiteouts, and builds the merged path index with directory replacement semantics. It safely resolves in-root absolute and relative symlink targets and hardlink chains, rejecting traversal, dangling links and cycles. Optional required-path, header and SONAME checks can be evaluated against the merged filesystem; requirements must resolve to regular files. The BuildKit adapter now carries each planned product's declared provider interfaces into post-build inspection: every declared public header and library SONAME must be present in the exported OCI rootfs or the build is rejected. The verified rootfs report is included in the build result. This is filesystem/interface presence evidence, not ABI or runtime behavior proof. zstd layer inspection is still unsupported; product-specific validation, runtime compatibility, signing and provenance remain separate.
 
-Not yet implemented: Buildah adapter, broader artifact inspection/validation and export metadata, signing/provenance, runtime CPU/OS-state enforcement, and HTTP API.
+Not yet implemented: Buildah adapter, broader artifact inspection/validation and export metadata, signing/provenance, automatic native CPU probing and deployment-time CPU/OS-state enforcement, and HTTP API. The new `cpu-check` command assesses externally collected, complete runtime reports but does not collect CPUID/XCR0 data itself.

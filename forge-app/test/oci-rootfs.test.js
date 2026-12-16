@@ -6,19 +6,19 @@ import { applyOciLayerTarStream, resolveOciRootfsPath } from '../src/oci-rootfs.
 function tarHeader(name, size, type = '0', link = '') {
   const header = Buffer.alloc(512);
   header.write(name, 0, 100, 'utf8');
-  header.write('0000644\\0', 100, 8, 'ascii');
-  header.write('0000000\\0', 108, 8, 'ascii');
-  header.write('0000000\\0', 116, 8, 'ascii');
-  header.write(size.toString(8).padStart(11, '0') + '\\0', 124, 12, 'ascii');
-  header.write('00000000000\\0', 136, 12, 'ascii');
+  header.write('0000644\0', 100, 8, 'ascii');
+  header.write('0000000\0', 108, 8, 'ascii');
+  header.write('0000000\0', 116, 8, 'ascii');
+  header.write(size.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
+  header.write('00000000000\0', 136, 12, 'ascii');
   header.fill(32, 148, 156);
   header[156] = type.charCodeAt(0);
   header.write(link, 157, 100, 'utf8');
-  header.write('ustar\\0', 257, 6, 'ascii');
+  header.write('ustar\0', 257, 6, 'ascii');
   header.write('00', 263, 2, 'ascii');
   let checksum = 0;
   for (const byte of header) checksum += byte;
-  header.write(checksum.toString(8).padStart(6, '0') + '\\0 ', 148, 8, 'ascii');
+  header.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
   return header;
 }
 function pad(data) {
@@ -26,7 +26,7 @@ function pad(data) {
   return padding ? [data, Buffer.alloc(padding)] : [data];
 }
 function paxRecord(key, value) {
-  const body = `${key}=${value}\\n`;
+  const body = `${key}=${value}\n`;
   let length = Buffer.byteLength(body) + 2;
   while (true) {
     const next = Buffer.byteLength(String(length)) + 1 + Buffer.byteLength(body);

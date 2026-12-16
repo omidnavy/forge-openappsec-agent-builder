@@ -45,8 +45,23 @@ function safePath(value, allowRoot = false) {
   if (parts.some((part) => !part || part === '.' || part === '..')) fail('unsafe tar path: ' + value);
   return parts.join('/');
 }
+function registerTarPath(index, path, isDirectory) {
+  if (index.explicit.has(path)) fail('duplicate tar path: ' + path);
+  if (index.explicit.size >= 1000000) fail('tar contains too many entries');
+  let parent = path;
+  while (parent.includes('/')) {
+    parent = parent.slice(0, parent.lastIndexOf('/'));
+    if (index.files.has(parent)) fail('tar path has a non-directory parent: ' + parent);
+    index.directories.add(parent);
+  }
+  if (!isDirectory && index.directories.has(path)) fail('tar file path conflicts with a directory: ' + path);
+  index.explicit.add(path);
+  if (isDirectory) index.directories.add(path);
+  else index.files.add(path);
+}
 function readTar(archive) {
   const files = new Map();
+  const pathIndex = { explicit: new Set(), files: new Set(), directories: new Set() };
   let offset = 0, zeros = 0, pax = {}, globalPax = {}, longName = null;
   while (offset + BLOCK <= archive.length) {
     const h = archive.subarray(offset, offset + BLOCK); offset += BLOCK;
@@ -81,9 +96,13 @@ function readTar(archive) {
     if (!Number.isSafeInteger(padded) || offset + padded > archive.length) fail('truncated tar entry');
     const data = archive.subarray(offset, offset + size); offset += padded;
     const path = safePath(meta.path || longName || headerName, type === '5'); longName = null;
-    if (type === '5') { if (size) fail('directory entry has data'); continue; }
+    if (type === '5') {
+      if (size) fail('directory entry has data');
+      registerTarPath(pathIndex, path, true);
+      continue;
+    }
     if (type !== '0' && type !== '7') fail('links and special tar entries are forbidden');
-    if (files.has(path)) fail('duplicate tar path: ' + path);
+    registerTarPath(pathIndex, path, false);
     files.set(path, Buffer.from(data));
   }
   if (zeros < 2) fail('tar end marker missing');
@@ -206,6 +225,7 @@ async function readSmallRange(handle, position, length, fileSize, label) {
 
 async function indexTarFile(handle, fileSize) {
   const entries = new Map();
+  const pathIndex = { explicit: new Set(), files: new Set(), directories: new Set() };
   let offset = 0, zeroBlocks = 0, pax = {}, globalPax = {}, longName = null;
   while (offset + STREAM_BLOCK <= fileSize) {
     const header = await readAt(handle, offset, STREAM_BLOCK, fileSize);
@@ -249,12 +269,12 @@ async function indexTarFile(handle, fileSize) {
     longName = null;
     if (type === '5') {
       if (size) fail('directory entry has data');
+      registerTarPath(pathIndex, path, true);
       offset += padded;
       continue;
     }
     if (type !== '0' && type !== '7') fail('links and special tar entries are forbidden');
-    if (entries.has(path)) fail('duplicate tar path: ' + path);
-    if (entries.size >= 1000000) fail('tar contains too many entries');
+    registerTarPath(pathIndex, path, false);
     entries.set(path, { offset: dataOffset, size });
     offset += padded;
   }

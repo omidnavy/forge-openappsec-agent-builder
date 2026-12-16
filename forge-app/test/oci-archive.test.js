@@ -37,7 +37,7 @@ function tar(files) {
   }
   out.push(Buffer.alloc(1024)); return Buffer.concat(out);
 }
-function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false, paxSizeOverride = false, dotPaths = false } = {}) {
+function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false, paxSizeOverride = false, dotPaths = false, extraEntries = [] } = {}) {
   const layer = Buffer.from('small layer');
   const diffId = 'sha256:' + sha(layer);
   const config = Buffer.from(JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers', diff_ids: badDiffIds ? [] : [diffId] }, config: {} }));
@@ -49,6 +49,7 @@ function archive({ tamper = false, omitLayer = false, badDiffIds = false, platfo
     files.unshift(['./', Buffer.alloc(0), '5']);
     for (const entry of files.slice(1)) entry[0] = './' + entry[0];
   }
+  files.push(...extraEntries);
   return tar(files);
 }
 test('supports POSIX PAX size overrides in buffered and streaming OCI archive readers', async () => {
@@ -78,6 +79,39 @@ test('accepts conventional leading ./ paths and a root directory entry', async (
   try {
     await writeFile(file, bytes);
     assert.deepEqual(await inspectOciArchiveFile(file), inspectOciArchiveBytes(bytes));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+test('accepts explicit directory entries for existing and future children', async () => {
+  const bytes = archive({ extraEntries: [
+    ['blobs/', Buffer.alloc(0), '5'],
+    ['blobs/sha256/', Buffer.alloc(0), '5'],
+    ['future/', Buffer.alloc(0), '5'],
+    ['future/child', Buffer.from('child')]
+  ] });
+  assert.equal(inspectOciArchiveBytes(bytes).manifest_count, 1);
+});
+
+test('rejects duplicate normalized paths and file-directory collisions in both readers', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { inspectOciArchiveFile } = await import('../src/oci-archive.js');
+  const invalid = [
+    archive({ extraEntries: [['./oci-layout', Buffer.from('duplicate')]] }),
+    archive({ extraEntries: [['conflict', Buffer.from('file')], ['conflict/child', Buffer.from('child')]] }),
+    archive({ extraEntries: [['conflict/child', Buffer.from('child')], ['conflict', Buffer.from('file')]] }),
+    archive({ extraEntries: [['same-path/', Buffer.alloc(0), '5'], ['same-path', Buffer.from('file')]] }),
+    archive({ extraEntries: [['same-path', Buffer.from('file')], ['same-path/', Buffer.alloc(0), '5']] })
+  ];
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-path-collision-'));
+  try {
+    for (let i = 0; i < invalid.length; i++) {
+      const bytes = invalid[i];
+      assert.throws(() => inspectOciArchiveBytes(bytes), /duplicate tar path|non-directory parent|conflicts with a directory/);
+      const file = join(directory, `invalid-${i}.oci.tar`);
+      await writeFile(file, bytes);
+      await assert.rejects(() => inspectOciArchiveFile(file), /duplicate tar path|non-directory parent|conflicts with a directory/);
+    }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

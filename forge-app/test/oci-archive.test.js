@@ -17,7 +17,7 @@ function tar(files) {
   const out = [];
   const makeHeader = (name, size, type = '0') => {
     const h = Buffer.alloc(512);
-    h.write(name, 0, 100, 'utf8'); h.write('0000644\0', 100, 8, 'ascii'); h.write('0000000\0', 108, 8, 'ascii');
+    if (Buffer.isBuffer(name)) name.copy(h, 0, 0, 100); else h.write(name, 0, 100, 'utf8'); h.write('0000644\0', 100, 8, 'ascii'); h.write('0000000\0', 108, 8, 'ascii');
     h.write('0000000\0', 116, 8, 'ascii');
     if (Buffer.isBuffer(size)) size.copy(h, 124, 0, 12);
     else h.write(size.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
@@ -47,6 +47,16 @@ function tar(files) {
     pushEntry(name, data, type, headerSize);
   }
   out.push(Buffer.alloc(1024)); return Buffer.concat(out);
+}
+function paxRecord(key, value) {
+  const body = Buffer.concat([Buffer.from(key + '='), Buffer.isBuffer(value) ? value : Buffer.from(String(value)), Buffer.from('\n')]);
+  let length = body.length + 2;
+  while (true) {
+    const next = Buffer.byteLength(String(length)) + 1 + body.length;
+    if (next === length) break;
+    length = next;
+  }
+  return Buffer.concat([Buffer.from(length + ' '), body]);
 }
 function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false, paxSizeOverride = false, base256LayerSize = false, dotPaths = false, extraEntries = [] } = {}) {
   const layer = Buffer.from('small layer');
@@ -212,4 +222,79 @@ test('streaming file verifier rejects same-size blob digest corruption', async (
 test('validates image config layer diff IDs and platform against the OCI index', () => {
   assert.throws(() => inspectOciArchiveBytes(archive({ badDiffIds: true })), /rootfs diff_ids/);
   assert.throws(() => inspectOciArchiveBytes(archive({ platformMismatch: true })), /platform does not match/);
+});
+
+test('validates PAX UTF-8, path safety, charset and metadata precedence in both archive readers', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { inspectOciArchiveFile } = await import('../src/oci-archive.js');
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-pax-parity-'));
+  let counter = 0;
+  async function both(bytes, expected) {
+    if (expected) assert.throws(() => inspectOciArchiveBytes(bytes), expected);
+    else assert.equal(inspectOciArchiveBytes(bytes).manifest_count, 1);
+    const file = join(directory, `case-${counter++}.oci.tar`);
+    await writeFile(file, bytes);
+    if (expected) await assert.rejects(() => inspectOciArchiveFile(file), expected);
+    else assert.equal((await inspectOciArchiveFile(file)).manifest_count, 1);
+  }
+  try {
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/bad', paxRecord('path', Buffer.from([0xff])), 'x'],
+      ['extra', Buffer.from('x')]
+    ] }), /invalid UTF-8 PAX metadata/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/empty', paxRecord('path', ''), 'x'],
+      ['extra', Buffer.from('x')]
+    ] }), /unsafe tar path/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/nul', paxRecord('path', Buffer.from([0x61, 0x00, 0x62])), 'x'],
+      ['extra', Buffer.from('x')]
+    ] }), /unsafe tar path/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/charset', paxRecord('hdrcharset', 'BINARY'), 'x'],
+      ['extra', Buffer.from('x')]
+    ] }), /unsupported PAX hdrcharset/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/charset', paxRecord('hdrcharset', 'ISO-IR 10646 2000 UTF-8'), 'x'],
+      ['extra', Buffer.from('x')]
+    ] }));
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/global', paxRecord('path', 'oci-layout'), 'g'],
+      ['PaxHeaders/global-clear', paxRecord('path', ''), 'g'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }));
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/first', paxRecord('path', 'somewhere'), 'x'],
+      ['PaxHeaders/second', paxRecord('path', 'oci-layout'), 'x'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }), /duplicate tar path/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/local', paxRecord('path', 'oci-layout'), 'x'],
+      ['PaxHeaders/local-merge', paxRecord('hdrcharset', 'ISO-IR 10646 2000 UTF-8'), 'x'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }), /duplicate tar path/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/local', paxRecord('path', 'oci-layout'), 'x'],
+      ['PaxHeaders/gnu', Buffer.from('gnu-name\0'), 'L'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }), /duplicate tar path/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/local-empty', paxRecord('path', 'oci-layout'), 'x'],
+      ['PaxHeaders/local-empty-override', paxRecord('path', ''), 'x'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }), /unsafe tar path/);
+    await both(archive({ extraEntries: [
+      [Buffer.from([0xff]), Buffer.from('x')]
+    ] }), /invalid UTF-8 TAR field/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/gnu-bad', Buffer.from([0xff]), 'L'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }), /invalid UTF-8 GNU long name/);
+    await both(archive({ extraEntries: [
+      ['PaxHeaders/gnu-link-bad', Buffer.from([0xff]), 'K'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }), /invalid UTF-8 GNU long link/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

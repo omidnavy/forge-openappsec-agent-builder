@@ -62,6 +62,15 @@ function tarWithGlobalPaxRecords(records, entries) {
   }
   return Buffer.concat([...blocks, Buffer.alloc(1024)]);
 }
+function tarWithSingleGlobalPaxHeader(records, entries) {
+  const data = Buffer.concat(records.map(([key, value]) => paxRecord(key, value)));
+  const blocks = [tarHeader('GlobalHead.0/entry', data.length, 'g'), ...pad(data)];
+  for (const entry of entries) {
+    const { name, type = '0', link = '', data: payload = Buffer.alloc(0) } = entry;
+    blocks.push(tarHeader(name, payload.length, type, link), ...pad(payload));
+  }
+  return Buffer.concat([...blocks, Buffer.alloc(1024)]);
+}
 
 function tarWithPaxAndGnuLongName({ global = [], local = [], longName = null, longLink = null, entry }) {
   const blocks = [];
@@ -193,6 +202,45 @@ test('rejects empty PAX path and linkpath overrides instead of falling back to T
   await assert.rejects(apply(tarWithPaxRecord('linkpath', '', {
     name: 'link', type: '1', link: 'fallback-target',
   })), /unsafe path/);
+});
+
+test('the last duplicate keyword in a local PAX header takes precedence', async () => {
+  const bytes = tarWithPaxAndGnuLongName({
+    local: [['path', 'first/path'], ['path', 'last/path']],
+    entry: { name: 'header/path', data: Buffer.from('x') },
+  });
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('last/path')?.type, 'file');
+  assert.equal(rootfs.has('first/path'), false);
+  assert.equal(rootfs.has('header/path'), false);
+});
+
+test('the last duplicate keyword in a global PAX header takes precedence', async () => {
+  const bytes = tarWithSingleGlobalPaxHeader([
+    ['path', 'first/global-path'],
+    ['path', 'last/global-path'],
+  ], [{ name: 'header/path', data: Buffer.from('x') }]);
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('last/global-path')?.type, 'file');
+  assert.equal(rootfs.has('first/global-path'), false);
+  assert.equal(rootfs.has('header/path'), false);
+});
+
+test('later global PAX headers update only the keywords they provide', async () => {
+  const bytes = tarWithGlobalPaxRecords([
+    ['path', 'first/global-path'],
+    ['linkpath', 'global-target'],
+    ['path', 'last/global-path'],
+  ], [
+    { name: 'header-file', data: Buffer.from('x') },
+    { name: 'header-link', type: '2', link: 'header-target' },
+  ]);
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('last/global-path')?.type, 'file');
+  assert.equal(rootfs.has('first/global-path'), false);
+  assert.deepEqual(rootfs.get('header-link'), {
+    type: 'symlink', size: 0, link: 'header-target',
+  });
 });
 
 test('local PAX path and linkpath override inherited global values', async () => {

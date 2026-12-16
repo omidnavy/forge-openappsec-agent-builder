@@ -49,18 +49,29 @@ function readTar(archive) {
     if (sum !== expected) fail('tar header checksum mismatch');
     const name = field(h.subarray(0, 100)), prefix = field(h.subarray(345, 500));
     const headerName = prefix ? prefix + '/' + name : name;
-    const size = octal(h.subarray(124, 136), 'entry size');
+    const headerSize = octal(h.subarray(124, 136), 'entry size');
     const type = h[156] === 0 ? '0' : String.fromCharCode(h[156]);
-    const padded = Math.ceil(size / BLOCK) * BLOCK;
-    if (offset + padded > archive.length) fail('truncated tar entry');
-    const data = archive.subarray(offset, offset + size); offset += padded;
-    if (type === 'x') { pax = paxRecords(data); continue; }
-    if (type === 'g') { globalPax = { ...globalPax, ...paxRecords(data) }; continue; }
-    if (type === 'L') { longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, ''); continue; }
+    if (type === 'x' || type === 'g' || type === 'L') {
+      const paddedMetadata = Math.ceil(headerSize / BLOCK) * BLOCK;
+      if (offset + paddedMetadata > archive.length) fail('truncated tar metadata');
+      const metadata = archive.subarray(offset, offset + headerSize); offset += paddedMetadata;
+      if (type === 'x') pax = paxRecords(metadata);
+      else if (type === 'g') globalPax = { ...globalPax, ...paxRecords(metadata) };
+      else longName = metadata.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
+      continue;
+    }
     const meta = { ...globalPax, ...pax };
     pax = {};
+    let size = headerSize;
+    if (meta.size !== undefined) {
+      if (!/^(0|[1-9][0-9]*)$/.test(meta.size)) fail('invalid PAX size');
+      size = Number(meta.size);
+      if (!Number.isSafeInteger(size)) fail('PAX size exceeds safe integer range');
+    }
+    const padded = Math.ceil(size / BLOCK) * BLOCK;
+    if (!Number.isSafeInteger(padded) || offset + padded > archive.length) fail('truncated tar entry');
+    const data = archive.subarray(offset, offset + size); offset += padded;
     const path = safePath(meta.path || longName || headerName); longName = null;
-    if (meta.size !== undefined && (!/^(0|[1-9][0-9]*)$/.test(meta.size) || Number(meta.size) !== size)) fail('PAX size mismatch');
     if (type === '5') { if (size) fail('directory entry has data'); continue; }
     if (type !== '0' && type !== '7') fail('links and special tar entries are forbidden');
     if (files.has(path)) fail('duplicate tar path: ' + path);
@@ -201,24 +212,32 @@ async function indexTarFile(handle, fileSize) {
     if (sum !== expected) fail('tar header checksum mismatch');
     const name = field(header.subarray(0, 100)), prefix = field(header.subarray(345, 500));
     const headerName = prefix ? prefix + '/' + name : name;
-    const size = octal(header.subarray(124, 136), 'entry size');
+    const headerSize = octal(header.subarray(124, 136), 'entry size');
     const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
-    const dataOffset = offset, padded = Math.ceil(size / STREAM_BLOCK) * STREAM_BLOCK;
-    if (!Number.isSafeInteger(padded) || offset + padded > fileSize) fail('truncated tar entry');
+    const dataOffset = offset;
     if (type === 'x' || type === 'g' || type === 'L') {
-      if (size > 1024 * 1024) fail('tar metadata entry exceeds size limit');
-      const data = await readAt(handle, dataOffset, size, fileSize);
+      const paddedMetadata = Math.ceil(headerSize / STREAM_BLOCK) * STREAM_BLOCK;
+      if (headerSize > 1024 * 1024) fail('tar metadata entry exceeds size limit');
+      if (!Number.isSafeInteger(paddedMetadata) || offset + paddedMetadata > fileSize) fail('truncated tar metadata');
+      const data = await readAt(handle, dataOffset, headerSize, fileSize);
       if (type === 'x') pax = paxRecords(data);
       else if (type === 'g') globalPax = { ...globalPax, ...paxRecords(data) };
       else longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
-      offset += padded;
+      offset += paddedMetadata;
       continue;
     }
     const meta = { ...globalPax, ...pax };
     pax = {};
+    let size = headerSize;
+    if (meta.size !== undefined) {
+      if (!/^(0|[1-9][0-9]*)$/.test(meta.size)) fail('invalid PAX size');
+      size = Number(meta.size);
+      if (!Number.isSafeInteger(size)) fail('PAX size exceeds safe integer range');
+    }
+    const padded = Math.ceil(size / STREAM_BLOCK) * STREAM_BLOCK;
+    if (!Number.isSafeInteger(padded) || offset + padded > fileSize) fail('truncated tar entry');
     const path = safePath(meta.path || longName || headerName);
     longName = null;
-    if (meta.size !== undefined && (!/^(0|[1-9][0-9]*)$/.test(meta.size) || Number(meta.size) !== size)) fail('PAX size mismatch');
     if (type === '5') {
       if (size) fail('directory entry has data');
       offset += padded;

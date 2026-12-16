@@ -6,28 +6,62 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
 const desc = (b, mediaType) => ({ mediaType, digest: 'sha256:' + sha(b), size: b.length });
 function tar(files) {
   const out = [];
-  for (const [name, data, type = '0'] of files) {
+  const makeHeader = (name, size, type = '0') => {
     const h = Buffer.alloc(512);
-    h.write(name, 0, 100, 'utf8'); h.write('0000644\0', 100, 8, 'ascii'); h.write('0000000\0', 108, 8, 'ascii');
-    h.write('0000000\0', 116, 8, 'ascii'); h.write(data.length.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
-    h.write('00000000000\0', 136, 12, 'ascii'); h.fill(32, 148, 156); h[156] = type.charCodeAt(0);
-    h.write('ustar\0', 257, 6, 'ascii'); h.write('00', 263, 2, 'ascii');
+    h.write(name, 0, 100, 'utf8'); h.write('0000644\\0', 100, 8, 'ascii'); h.write('0000000\\0', 108, 8, 'ascii');
+    h.write('0000000\\0', 116, 8, 'ascii'); h.write(size.toString(8).padStart(11, '0') + '\\0', 124, 12, 'ascii');
+    h.write('00000000000\\0', 136, 12, 'ascii'); h.fill(32, 148, 156); h[156] = type.charCodeAt(0);
+    h.write('ustar\\0', 257, 6, 'ascii'); h.write('00', 263, 2, 'ascii');
     let sum = 0; for (const byte of h) sum += byte;
-    h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
-    out.push(h, data); const pad = (512 - data.length % 512) % 512; if (pad) out.push(Buffer.alloc(pad));
+    h.write(sum.toString(8).padStart(6, '0') + '\\0 ', 148, 8, 'ascii');
+    return h;
+  };
+  const pushEntry = (name, data, type = '0', headerSize = data.length) => {
+    out.push(makeHeader(name, headerSize, type), data);
+    const padding = (512 - data.length % 512) % 512;
+    if (padding) out.push(Buffer.alloc(padding));
+  };
+  for (const [name, data, type = '0', headerSize = data.length] of files) {
+    if (headerSize !== data.length) {
+      const body = `size=${data.length}\\n`;
+      let length = Buffer.byteLength(body) + 2;
+      while (true) {
+        const next = Buffer.byteLength(String(length)) + 1 + Buffer.byteLength(body);
+        if (next === length) break;
+        length = next;
+      }
+      const pax = Buffer.from(`${length} ${body}`);
+      pushEntry('PaxHeaders.0/entry', pax, 'x');
+    }
+    pushEntry(name, data, type, headerSize);
   }
   out.push(Buffer.alloc(1024)); return Buffer.concat(out);
 }
-function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false } = {}) {
+function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false, paxSizeOverride = false } = {}) {
   const layer = Buffer.from('small layer');
   const diffId = 'sha256:' + sha(layer);
   const config = Buffer.from(JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers', diff_ids: badDiffIds ? [] : [diffId] }, config: {} }));
   const manifest = Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json', config: desc(config, 'application/vnd.oci.image.config.v1+json'), layers: [desc(layer, 'application/vnd.oci.image.layer.v1.tar')] }));
   const index = Buffer.from(JSON.stringify({ schemaVersion: 2, manifests: [{ ...desc(manifest, 'application/vnd.oci.image.manifest.v1+json'), platform: { os: 'linux', architecture: platformMismatch ? 'arm64' : 'amd64' } }] }));
-  const files = [['oci-layout', Buffer.from('{"imageLayoutVersion":"1.0.0"}')], ['index.json', index], ['blobs/sha256/' + sha(manifest), manifest], ['blobs/sha256/' + sha(config), config]];
+  const files = [['oci-layout', Buffer.from('{"imageLayoutVersion":"1.0.0"}')], ['index.json', index, '0', paxSizeOverride ? 1 : index.length], ['blobs/sha256/' + sha(manifest), manifest], ['blobs/sha256/' + sha(config), config]];
   if (!omitLayer) files.push(['blobs/sha256/' + sha(layer), tamper ? Buffer.from('tampered!!!') : layer]);
   return tar(files);
 }
+test('supports POSIX PAX size overrides in buffered and streaming OCI archive readers', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { inspectOciArchiveFile } = await import('../src/oci-archive.js');
+  const bytes = archive({ paxSizeOverride: true });
+  assert.equal(inspectOciArchiveBytes(bytes).manifest_count, 1);
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-pax-'));
+  const file = join(directory, 'image.oci.tar');
+  try {
+    await writeFile(file, bytes);
+    assert.deepEqual(await inspectOciArchiveFile(file), inspectOciArchiveBytes(bytes));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('validates OCI layout, manifest, config and layer digests', () => {
   const result = inspectOciArchiveBytes(archive());
   assert.equal(result.format, 'oci-image-layout'); assert.equal(result.manifest_count, 1); assert.match(result.archive_sha256, /^[a-f0-9]{64}$/);

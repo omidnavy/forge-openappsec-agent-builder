@@ -422,7 +422,11 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (argv.length === 1 && argv[0] === 'doctor') return doctor();
   if (argv[0] === 'catalogue') return catalogueCommand(argv.slice(1));
-  if (argv[0] === 'cpu-probe') {\n    try { return await cpuProbeCommand(argv.slice(1)); }\n    catch (error) { process.stderr.write(`Forge cpu-probe error: ${error.message}` + String.fromCharCode(10)); return 1; }\n  }\n  if (argv[0] === 'cpu-check') {
+  if (argv[0] === 'cpu-probe') {
+    try { return await cpuProbeCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write(`Forge cpu-probe error: ${error.message}` + String.fromCharCode(10)); return 1; }
+  }
+  if (argv[0] === 'cpu-check') {
     try { return await cpuCheckCommand(argv.slice(1)); }
     catch (error) { process.stderr.write(`Forge cpu-check error: ${error.message}` + String.fromCharCode(10)); return 1; }
   }

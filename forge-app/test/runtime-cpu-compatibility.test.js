@@ -50,7 +50,7 @@ test('rejects Intel-specific profiles on AMD hardware and vice versa', () => {
   assert.equal(amdOnIntel.status, 'incompatible');
 });
 
-test('checks every online logical CPU, including heterogeneous hybrid cores', () => {
+test('checks every process-available logical CPU, including heterogeneous hybrid cores', () => {
   const report = reportFor('alderlake');
   report.available_cpu_ids.push(1);
   report.cpus.push({

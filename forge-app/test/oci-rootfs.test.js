@@ -74,6 +74,29 @@ test('resolves safe symlink and hardlink chains to regular files', async () => {
 });
 
 
+
+test('resolves files through absolute and relative symlinked parent directories', async () => {
+  const rootfs = await apply(tar([
+    { name: 'usr/lib/libz.so.1.4', data: Buffer.from('library') },
+    { name: 'lib', type: '2', link: 'usr/lib' },
+    { name: 'var/lib', type: '2', link: '../../usr/lib' },
+    { name: 'usr/local/lib64', type: '2', link: '../lib' },
+  ]));
+  assert.equal(resolveOciRootfsPath(rootfs, '/lib/libz.so.1.4').path, 'usr/lib/libz.so.1.4');
+  assert.equal(resolveOciRootfsPath(rootfs, 'var/lib/libz.so.1.4').path, 'usr/lib/libz.so.1.4');
+  assert.equal(resolveOciRootfsPath(rootfs, '/usr/local/lib64/libz.so.1.4').path, 'usr/lib/libz.so.1.4');
+});
+
+test('rejects cycles and non-directory parents encountered during path traversal', async () => {
+  const cyclic = await apply(tar([
+    { name: 'a', type: '2', link: 'b' },
+    { name: 'b', type: '2', link: 'a' },
+  ]));
+  assert.throws(() => resolveOciRootfsPath(cyclic, 'a/file'), /link cycle/);
+  const blocked = await apply(tar([{ name: 'regular', data: Buffer.from('x') }]));
+  assert.throws(() => resolveOciRootfsPath(blocked, 'regular/child'), /parent is not a directory/);
+});
+
 test('replaces lower-layer directory trees with files and files with directories', async () => {
   const rootfs = await apply(tar([
     { name: 'etc', type: '5' },

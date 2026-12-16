@@ -218,24 +218,49 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
   return rootfs;
 }
 
-/** Resolve a rootfs path through symlink/hardlink chains, rejecting loops/dangling links. */
+/** Resolve a rootfs path through symlinked parent directories and link chains. */
 export function resolveOciRootfsPath(rootfs, requestedPath) {
   // Container paths are conventionally absolute; rootfs index keys are archive-relative.
   const archivePath = typeof requestedPath === 'string' && requestedPath.startsWith('/')
     ? requestedPath.slice(1)
     : requestedPath;
   const path = normalizeArchivePath(archivePath);
-  const visited = new Set();
-  let current = path;
-  for (let depth = 0; depth < 64; depth++) {
-    if (visited.has(current)) fail('link cycle while resolving ' + requestedPath);
-    visited.add(current);
-    const entry = rootfs.get(current);
-    if (!entry) fail('missing rootfs path: ' + requestedPath);
-    if (entry.type === 'file') return { path: current, entry };
-    if (entry.type === 'directory') fail('rootfs path is a directory, not a regular file: ' + requestedPath);
-    if (entry.type !== 'symlink' && entry.type !== 'hardlink') fail('unsupported rootfs entry type');
-    current = entry.link;
+  const visitedLinks = new Set();
+  let pending = path.split('/');
+  let linksFollowed = 0;
+
+  // Restart from the root whenever a symlink or hardlink is encountered. This
+  // models path traversal through links in any component, not just the leaf.
+  while (pending.length) {
+    const resolved = [];
+    let restart = false;
+    for (let index = 0; index < pending.length; index++) {
+      const component = pending[index];
+      const candidate = [...resolved, component].join('/');
+      const entry = rootfs.get(candidate);
+      if (!entry) fail('missing rootfs path: ' + requestedPath);
+
+      if (entry.type === 'symlink' || entry.type === 'hardlink') {
+        if (visitedLinks.has(candidate)) fail('link cycle while resolving ' + requestedPath);
+        if (++linksFollowed > 64) fail('link chain too deep while resolving ' + requestedPath);
+        visitedLinks.add(candidate);
+        const target = entry.link ? entry.link.split('/') : [];
+        pending = [...target, ...pending.slice(index + 1)];
+        restart = true;
+        break;
+      }
+      if (entry.type === 'directory') {
+        if (index === pending.length - 1) fail('rootfs path is a directory, not a regular file: ' + requestedPath);
+        resolved.push(component);
+        continue;
+      }
+      if (entry.type === 'file') {
+        if (index !== pending.length - 1) fail('rootfs path parent is not a directory: ' + requestedPath);
+        return { path: candidate, entry };
+      }
+      fail('unsupported rootfs entry type');
+    }
+    if (!restart) break;
   }
-  fail('link chain too deep while resolving ' + requestedPath);
+  fail('rootfs path is a directory, not a regular file: ' + requestedPath);
 }

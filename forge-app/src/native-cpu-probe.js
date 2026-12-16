@@ -24,6 +24,17 @@ const KERNEL_FLAG_ALIASES = new Map([
   ['avx_ne_convert', 'avxneconvert'],
 ]);
 
+export function normalizeLinuxCpuFeatures(flagText) {
+  if (typeof flagText !== 'string') {
+    throw new TypeError('Linux CPU feature flags must be a string');
+  }
+  const features = new Set(flagText.trim().split(/\s+/).filter(Boolean));
+  for (const [kernelName, forgeName] of KERNEL_FLAG_ALIASES) {
+    if (features.has(kernelName)) features.add(forgeName);
+  }
+  return [...features].sort();
+}
+
 function parseProcCpuInfo(source) {
   const records = new Map();
   for (const block of source.trim().split(/\n\s*\n/)) {
@@ -41,11 +52,7 @@ function parseProcCpuInfo(source) {
       throw new Error(`CPU ${id} has an unsupported vendor or missing kernel feature flags`);
     }
     if (records.has(id)) throw new Error(`Duplicate /proc/cpuinfo record for logical CPU ${id}`);
-    const features = new Set(flagText.trim().split(/\s+/).filter(Boolean));
-    for (const [kernelName, forgeName] of KERNEL_FLAG_ALIASES) {
-      if (features.has(kernelName)) features.add(forgeName);
-    }
-    records.set(id, { logical_id: id, vendor, features: [...features] });
+    records.set(id, { logical_id: id, vendor, features: normalizeLinuxCpuFeatures(flagText) });
   }
   return records;
 }

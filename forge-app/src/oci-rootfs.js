@@ -170,7 +170,7 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
       if (headerSize > MAX_METADATA) fail('TAR metadata exceeds limit');
       const data = await reader.read(headerSize);
       await reader.skip((BLOCK - headerSize % BLOCK) % BLOCK);
-      if (type === 'x') pax = parsePax(data);
+      if (type === 'x') pax = { ...pax, ...parsePax(data) };
       else if (type === 'g') {
         // POSIX global PAX records with empty values delete prior global keywords.
         for (const [key, value] of Object.entries(parsePax(data))) {

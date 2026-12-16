@@ -72,6 +72,17 @@ function tarWithSingleGlobalPaxHeader(records, entries) {
   return Buffer.concat([...blocks, Buffer.alloc(1024)]);
 }
 
+function tarWithMultipleLocalPaxHeaders(headers, entry) {
+  const blocks = [];
+  for (const records of headers) {
+    const data = Buffer.concat(records.map(([key, value]) => paxRecord(key, value)));
+    blocks.push(tarHeader('PaxHeaders.0/entry', data.length, 'x'), ...pad(data));
+  }
+  const { name, type = '0', link = '', data = Buffer.alloc(0) } = entry;
+  blocks.push(tarHeader(name, data.length, type, link), ...pad(data), Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+
 function tarWithPaxAndGnuLongName({ global = [], local = [], longName = null, longLink = null, entry }) {
   const blocks = [];
   for (const [key, value] of global) {
@@ -244,6 +255,37 @@ test('later global PAX headers update only the keywords they provide', async () 
   assert.deepEqual(rootfs.get('last/global-path'), {
     type: 'symlink', size: 0, link: 'last/global-target',
   });
+});
+
+test('consecutive local PAX headers retain non-conflicting earlier keywords', async () => {
+  const bytes = tarWithMultipleLocalPaxHeaders([
+    [['path', 'local/file']],
+    [['linkpath', 'local-target']],
+  ], { name: 'header-file', type: '2', link: 'header-target' });
+  const rootfs = await apply(bytes);
+  assert.deepEqual(rootfs.get('local/file'), {
+    type: 'symlink', size: 0, link: 'local/local-target',
+  });
+  assert.equal(rootfs.has('header-file'), false);
+});
+
+test('the last conflicting value across consecutive local PAX headers wins', async () => {
+  const bytes = tarWithMultipleLocalPaxHeaders([
+    [['path', 'first/path']],
+    [['path', 'last/path']],
+  ], { name: 'header/path', data: Buffer.from('x') });
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('last/path')?.type, 'file');
+  assert.equal(rootfs.has('first/path'), false);
+  assert.equal(rootfs.has('header/path'), false);
+});
+
+test('an empty local PAX value remains authoritative across consecutive headers', async () => {
+  const bytes = tarWithMultipleLocalPaxHeaders([
+    [['path', 'first/path']],
+    [['path', '']],
+  ], { name: 'header/path', data: Buffer.from('x') });
+  await assert.rejects(apply(bytes), /unsafe path/);
 });
 
 test('local PAX path and linkpath override inherited global values', async () => {

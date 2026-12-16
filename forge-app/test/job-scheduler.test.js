@@ -123,3 +123,25 @@ test('rejects invalid concurrency and closes admission during shutdown', async (
     await assert.rejects(scheduler.submit(identity(1)), /closed/);
   } finally { await f.cleanup(); }
 });
+
+
+test('shutdown stops new admission but drains already queued work by default', async () => {
+  const f = await fixture();
+  try {
+    const gate = deferred();
+    const starts = [];
+    const scheduler = createJobScheduler({
+      storeDirectory: f.directory, concurrency: 1,
+      runJob: async (job) => { starts.push(job.product); await gate.promise; return result; },
+    });
+    const first = await scheduler.submit(identity(1));
+    await waitUntil(() => starts.length === 1);
+    const second = await scheduler.submit(identity(2));
+    const stopping = scheduler.shutdown();
+    gate.resolve();
+    await stopping;
+    assert.deepEqual(starts, ['forge-test-1', 'forge-test-2']);
+    assert.equal((await getJob({ storeDirectory: f.directory, jobId: first.id })).state, 'succeeded');
+    assert.equal((await getJob({ storeDirectory: f.directory, jobId: second.id })).state, 'succeeded');
+  } finally { await f.cleanup(); }
+});

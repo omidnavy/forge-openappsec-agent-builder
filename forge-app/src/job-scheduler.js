@@ -36,7 +36,7 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
   }
 
   function schedule() {
-    while (!closed && active.size < concurrency && queue.length > 0) {
+    while (active.size < concurrency && queue.length > 0) {
       const entry = queue.shift();
       active.set(entry.job.id, entry);
       void execute(entry);

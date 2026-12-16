@@ -1,8 +1,10 @@
 import { Buffer } from 'node:buffer';
+import { TextDecoder } from 'node:util';
 
 const BLOCK = 512;
 const ZERO = Buffer.alloc(BLOCK);
 const MAX_METADATA = 1024 * 1024;
+const PAX_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 function fail(message) { throw new Error('Invalid OCI rootfs layer: ' + message); }
 function field(bytes) {
   const end = bytes.indexOf(0);
@@ -38,7 +40,12 @@ function parsePax(bytes) {
     if (!/^[1-9][0-9]*$/.test(raw)) fail('invalid PAX record length');
     const length = Number(raw), end = offset + length;
     if (!Number.isSafeInteger(length) || end > bytes.length || bytes[end - 1] !== 10) fail('truncated PAX record');
-    const record = bytes.subarray(space + 1, end - 1).toString('utf8');
+    let record;
+    try {
+      record = PAX_UTF8_DECODER.decode(bytes.subarray(space + 1, end - 1));
+    } catch {
+      fail('invalid UTF-8 PAX metadata');
+    }
     const equal = record.indexOf('=');
     if (equal < 1) fail('invalid PAX key/value');
     result[record.slice(0, equal)] = record.slice(equal + 1);
@@ -183,6 +190,9 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     }
     const meta = { ...globalPax, ...pax };
     pax = {};
+    if (meta.hdrcharset !== undefined && meta.hdrcharset !== 'ISO-IR 10646 2000 UTF-8') {
+      fail('unsupported PAX hdrcharset: ' + meta.hdrcharset);
+    }
     const pathValue = Object.hasOwn(meta, 'path')
       ? meta.path
       : longName !== null ? longName : headerPath;

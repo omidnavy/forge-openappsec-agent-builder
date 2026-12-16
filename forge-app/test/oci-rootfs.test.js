@@ -34,6 +34,23 @@ function paxRecord(key, value) {
     length = next;
   }
 }
+function paxRawRecord(key, value) {
+  const body = Buffer.concat([Buffer.from(key + '='), value, Buffer.from('\n')]);
+  let length = body.length + 2;
+  while (true) {
+    const next = Buffer.byteLength(String(length)) + 1 + body.length;
+    if (next === length) return Buffer.concat([Buffer.from(length + ' '), body]);
+    length = next;
+  }
+}
+function tarWithRawPax(data, entry = {}) {
+  const { name = 'fallback', type = '0', link = '' } = entry;
+  const payload = entry.data ?? (type === '2' || type === '1' ? Buffer.alloc(0) : Buffer.from('x'));
+  return Buffer.concat([
+    tarHeader('PaxHeaders.0/entry', data.length, 'x'), ...pad(data),
+    tarHeader(name, payload.length, type, link), ...pad(payload), Buffer.alloc(1024),
+  ]);
+}
 function tarWithPaxSize(name, headerSize, data) {
   const pax = paxRecord('size', data.length);
   return Buffer.concat([
@@ -213,6 +230,28 @@ test('rejects empty PAX path and linkpath overrides instead of falling back to T
   await assert.rejects(apply(tarWithPaxRecord('linkpath', '', {
     name: 'link', type: '1', link: 'fallback-target',
   })), /unsafe path/);
+});
+
+test('rejects malformed UTF-8 in PAX metadata instead of replacing bytes', async () => {
+  const invalid = paxRawRecord('path', Buffer.from([0xc3, 0x28]));
+  await assert.rejects(apply(tarWithRawPax(invalid)), /invalid UTF-8 PAX metadata/);
+});
+
+test('rejects unsupported PAX hdrcharset values instead of mis-decoding paths', async () => {
+  const data = Buffer.concat([
+    paxRecord('hdrcharset', 'BINARY'),
+    paxRecord('path', 'encoded/path'),
+  ]);
+  await assert.rejects(apply(tarWithRawPax(data)), /unsupported PAX hdrcharset: BINARY/);
+});
+
+test('accepts the explicitly declared POSIX UTF-8 PAX character set', async () => {
+  const data = Buffer.concat([
+    paxRecord('hdrcharset', 'ISO-IR 10646 2000 UTF-8'),
+    paxRecord('path', 'encoded/path'),
+  ]);
+  const rootfs = await apply(tarWithRawPax(data));
+  assert.equal(rootfs.get('encoded/path')?.type, 'file');
 });
 
 test('the last duplicate keyword in a local PAX header takes precedence', async () => {

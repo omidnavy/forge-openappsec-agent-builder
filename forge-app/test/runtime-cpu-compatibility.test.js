@@ -8,8 +8,8 @@ function reportFor(profileId, overrides = {}) {
   return {
     schema_version: 1,
     architecture: 'x86_64',
-    coverage: 'all-online-logical-cpus',
-    online_cpu_ids: [0],
+    coverage: 'all-process-available-logical-cpus',
+    available_cpu_ids: [0],
     cpus: [{
       logical_id: 0,
       vendor: profile.vendor || 'intel',
@@ -52,7 +52,7 @@ test('rejects Intel-specific profiles on AMD hardware and vice versa', () => {
 
 test('checks every online logical CPU, including heterogeneous hybrid cores', () => {
   const report = reportFor('alderlake');
-  report.online_cpu_ids.push(1);
+  report.available_cpu_ids.push(1);
   report.cpus.push({
     ...report.cpus[0],
     logical_id: 1,
@@ -97,18 +97,18 @@ test('requires explicit complete-CPU coverage rather than accepting a partial sa
   assert.equal(assessRuntimeCpuCompatibility({ profileId: 'generic', report }).status, 'unknown');
 });
 
-test('requires the declared online CPU ID set to exactly match every observed CPU record', () => {
+test('requires the declared process-available CPU ID set to exactly match every observed CPU record', () => {
   const missing = reportFor('generic');
-  missing.online_cpu_ids = [0, 1];
+  missing.available_cpu_ids = [0, 1];
   assert.equal(assessRuntimeCpuCompatibility({ profileId: 'generic', report: missing }).status, 'unknown');
 
   const extra = reportFor('generic');
-  extra.online_cpu_ids = [0, 1];
+  extra.available_cpu_ids = [0, 1];
   extra.cpus.push({ ...extra.cpus[0], logical_id: 1 });
   assert.equal(assessRuntimeCpuCompatibility({ profileId: 'generic', report: extra }).status, 'compatible');
 
   const duplicate = reportFor('generic');
-  duplicate.online_cpu_ids = [0, 0];
+  duplicate.available_cpu_ids = [0, 0];
   assert.equal(assessRuntimeCpuCompatibility({ profileId: 'generic', report: duplicate }).status, 'unknown');
 });
 

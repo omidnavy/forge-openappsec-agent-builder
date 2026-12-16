@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
 import { assessRuntimeCpuCompatibility } from './runtime-cpu-compatibility.js';
+import { collectRuntimeCpuReport } from './native-cpu-probe.js';
 import { createBuildPlan } from './build-planner.js';
 import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from './buildkit-adapter.js';
 import { createArtifactManifest } from './artifact-manifest.js';
@@ -28,6 +29,7 @@ Usage:
   forge doctor
   forge catalogue [--json]
   forge profiles [--json]
+  forge cpu-probe --output FILE
   forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
@@ -38,6 +40,7 @@ Commands:
   doctor      Inspect the local Forge development environment
   catalogue   Inspect product manifests and legacy product directories
   profiles    List centrally defined CPU optimization profiles
+  cpu-probe   Collect per-CPU CPUID flags and XCR0/AMX OS state on Linux x86-64
   cpu-check   Check a complete runtime CPU/OS-state report against a profile
   context     Inspect or snapshot a declared product build context
   render      Snapshot a context and render validated Containerfile ARG values
@@ -107,6 +110,23 @@ async function profilesCommand(argv) {
   process.stdout.write(`Forge CPU profiles (${profiles.length})\n`);
   for (const profile of profiles) process.stdout.write(`${profile.id.padEnd(12)} ${profile.label}\n`);
   process.stdout.write('Compiler target probe APIs are available for GCC, Clang and Rust; builders must run them before use. No native-host target is permitted.\n');
+  return 0;
+}
+
+async function cpuProbeCommand(argv) {
+  const options = parseOptions(argv);
+  for (const key of Object.keys(options)) if (key !== '--output') throw new Error(`Unknown cpu-probe option: ${key}`);
+  if (!options['--output']) throw new Error('Missing required cpu-probe option: --output');
+  const report = await collectRuntimeCpuReport({ repositoryRoot: REPOSITORY_ROOT });
+  const output = resolve(options['--output']);
+  await writeFile(output, JSON.stringify(report, null, 2) + String.fromCharCode(10), { flag: 'wx' });
+  process.stdout.write(JSON.stringify({
+    status: 'collected',
+    architecture: report.architecture,
+    coverage: report.coverage,
+    logical_cpus: report.available_cpu_ids.length,
+    output,
+  }, null, 2) + String.fromCharCode(10));
   return 0;
 }
 
@@ -402,7 +422,7 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (argv.length === 1 && argv[0] === 'doctor') return doctor();
   if (argv[0] === 'catalogue') return catalogueCommand(argv.slice(1));
-  if (argv[0] === 'cpu-check') {
+  if (argv[0] === 'cpu-probe') {\n    try { return await cpuProbeCommand(argv.slice(1)); }\n    catch (error) { process.stderr.write(`Forge cpu-probe error: ${error.message}` + String.fromCharCode(10)); return 1; }\n  }\n  if (argv[0] === 'cpu-check') {
     try { return await cpuCheckCommand(argv.slice(1)); }
     catch (error) { process.stderr.write(`Forge cpu-check error: ${error.message}` + String.fromCharCode(10)); return 1; }
   }

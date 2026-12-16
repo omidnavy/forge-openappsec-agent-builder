@@ -40,14 +40,14 @@ export function assessRuntimeCpuCompatibility({ profileId, report }) {
   if (!schemaValidation.valid) {
     return unknown(`Invalid runtime CPU report: ${schemaValidation.errors.join('; ')}`);
   }
-  if (report.coverage !== 'all-online-logical-cpus') {
-    return unknown('The report must cover every online logical CPU');
+  if (report.coverage !== 'all-process-available-logical-cpus') {
+    return unknown('The report must cover every process-available logical CPU');
   }
-  const declaredIds = [...report.online_cpu_ids].sort((a, b) => a - b);
+  const declaredIds = [...report.available_cpu_ids].sort((a, b) => a - b);
   const observedIds = report.cpus.map((cpu) => cpu.logical_id).sort((a, b) => a - b);
   if (declaredIds.length !== observedIds.length ||
       declaredIds.some((id, index) => id !== observedIds[index])) {
-    return unknown('The report CPU records do not exactly match the declared online logical CPU set');
+    return unknown('The report CPU records do not exactly match the declared process-available logical CPU set');
   }
 
   const failures = [];

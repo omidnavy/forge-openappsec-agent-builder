@@ -43,7 +43,8 @@ function tarWithPaxSize(name, headerSize, data) {
 }
 function tarWithPaxRecord(key, value, entry = {}) {
   const pax = paxRecord(key, value);
-  const { name = 'fallback', data = Buffer.from('x'), type = '0', link = '' } = entry;
+  const { name = 'fallback', type = '0', link = '' } = entry;
+  const data = entry.data ?? (type === '2' || type === '1' ? Buffer.alloc(0) : Buffer.from('x'));
   return Buffer.concat([
     tarHeader('PaxHeaders.0/entry', pax.length, 'x'), ...pad(pax),
     tarHeader(name, data.length, type, link), ...pad(data), Buffer.alloc(1024),

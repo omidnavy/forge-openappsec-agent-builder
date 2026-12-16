@@ -30,7 +30,7 @@ function parseProcCpuInfo(source) {
     const fields = new Map();
     for (const line of block.split('\n')) {
       const match = line.match(/^\s*([^:]+)\s*:\s*(.*?)\s*$/);
-      if (match) fields.set(match[1], match[2]);
+      if (match) fields.set(match[1].trim(), match[2]);
     }
     const id = Number(fields.get('processor'));
     if (!Number.isSafeInteger(id) || id < 0) continue;

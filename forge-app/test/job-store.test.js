@@ -41,6 +41,7 @@ test('enforces legal transitions and records ordered durable event history', asy
     const preparing = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'preparing', stage: 'snapshot' });
     const running = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'running', expectedState: 'preparing', stage: 'build' });
     const verifying = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'verifying', stage: 'oci_verify' });
+    await assert.rejects(transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'succeeded', result: { manifest_digest: 'sha256:' + 'b'.repeat(64), secret: 'must-not-persist' } }), /Unsupported Forge job result field/);
     const succeeded = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'succeeded', result: { manifest_digest: 'sha256:' + 'b'.repeat(64) } });
     assert.equal(preparing.events.length, 2);
     assert.equal(running.events.length, 3);

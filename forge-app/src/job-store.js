@@ -34,15 +34,36 @@ function validateIdentity({ product, version, buildIdentity }) {
   if (typeof version !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/.test(version)) throw new Error('Invalid Forge job upstream version');
   if (typeof buildIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(buildIdentity)) throw new Error('Invalid Forge job build identity');
 }
+function validateResult(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Forge job result must be an object');
+  const allowed = new Set(['manifest_digest', 'layout_digest', 'archive_sha256', 'artifact_kind']);
+  for (const [key, value] of Object.entries(result)) {
+    if (!allowed.has(key)) throw new Error('Unsupported Forge job result field: ' + key);
+    if (key === 'manifest_digest' && (typeof value !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value))) throw new Error('Invalid Forge job result manifest digest');
+    if (key === 'layout_digest' && (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) throw new Error('Invalid Forge job result layout digest');
+    if (key === 'archive_sha256' && (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) throw new Error('Invalid Forge job result archive digest');
+    if (key === 'artifact_kind' && !['oci-image', 'shared-provider', 'host-bundle', 'attachment'].includes(value)) throw new Error('Invalid Forge job result artifact kind');
+  }
+  if (!Object.hasOwn(result, 'manifest_digest')) throw new Error('Forge job result requires a manifest digest');
+  return result;
+}
 function validateRecord(record, expectedId) {
   if (!record || record.schema_version !== 1 || record.id !== expectedId || !ID_PATTERN.test(record.id) ||
-      !JOB_STATES.includes(record.state) || typeof record.product !== 'string' || typeof record.version !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(record.build_identity || '') || typeof record.created_at !== 'string' ||
-      typeof record.updated_at !== 'string' || !Array.isArray(record.events) || record.events.length < 1 || record.events.length > 16) {
+      !JOB_STATES.includes(record.state) || typeof record.product !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(record.product) ||
+      typeof record.version !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/.test(record.version) ||
+      !/^[a-f0-9]{64}$/.test(record.build_identity || '') ||
+      typeof record.created_at !== 'string' || Number.isNaN(Date.parse(record.created_at)) ||
+      typeof record.updated_at !== 'string' || Number.isNaN(Date.parse(record.updated_at)) ||
+      !Array.isArray(record.events) || record.events.length < 1 || record.events.length > 16) {
     throw new Error('Invalid or unsupported Forge job record');
   }
-  if (record.state === 'succeeded' && (!record.result || typeof record.result !== 'object')) throw new Error('Succeeded Forge job is missing its result');
-  if (record.state === 'failed' && (!record.failure || typeof record.failure !== 'object')) throw new Error('Failed Forge job is missing structured failure evidence');
+  for (const event of record.events) {
+    if (!event || typeof event !== 'object' || Number.isNaN(Date.parse(event.at)) ||
+        !['created', 'state_changed'].includes(event.type)) throw new Error('Invalid Forge job event history');
+  }
+  if (record.events[0].type !== 'created' || record.events[0].state !== 'queued') throw new Error('Invalid Forge job creation event');
+  if (record.state === 'succeeded') validateResult(record.result);
+  if (record.state === 'failed' && (!record.failure || typeof record.failure !== 'object' || typeof record.failure.code !== 'string')) throw new Error('Failed Forge job is missing structured failure evidence');
   return record;
 }
 async function readRecord(root, id) {
@@ -118,8 +139,7 @@ export async function transitionJob({ storeDirectory, jobId, nextState, expected
     if (result !== undefined) {
       const encoded = JSON.stringify(result);
       if (!encoded || Buffer.byteLength(encoded) > 65536) throw new Error('Forge job result must be JSON data no larger than 64 KiB');
-      safeResult = JSON.parse(encoded);
-      if (!safeResult || typeof safeResult !== 'object' || Array.isArray(safeResult)) throw new Error('Forge job result must be a JSON object');
+      safeResult = validateResult(JSON.parse(encoded));
     }
     let safeFailure = null;
     if (failure !== undefined) {

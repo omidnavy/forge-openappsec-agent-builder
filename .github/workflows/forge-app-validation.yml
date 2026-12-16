@@ -41,6 +41,11 @@ jobs:
       - name: Run syntax checks and complete test suite
         working-directory: forge-app
         run: npm run check
+      - name: Collect and assess runtime CPU capabilities
+        run: |
+          report="$RUNNER_TEMP/forge-runtime-cpu-report.json"
+          node forge-app/src/cli.js cpu-probe --output "$report"
+          node forge-app/src/cli.js cpu-check --profile generic --report "$report"
       - name: Build and verify a real OCI archive with BuildKit
         run: node forge-app/scripts/verify-buildkit-oci.js
       - name: Probe all declared CPU targets with GCC, Clang and Rust

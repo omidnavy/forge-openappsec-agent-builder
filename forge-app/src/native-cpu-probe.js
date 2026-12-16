@@ -41,7 +41,11 @@ function parseProcCpuInfo(source) {
       throw new Error(`CPU ${id} has an unsupported vendor or missing kernel feature flags`);
     }
     if (records.has(id)) throw new Error(`Duplicate /proc/cpuinfo record for logical CPU ${id}`);
-    records.set(id, { logical_id: id, vendor, features: [...new Set(flagText.trim().split(/\s+/).filter(Boolean))] });
+    const features = new Set(flagText.trim().split(/\s+/).filter(Boolean));
+    for (const [kernelName, forgeName] of KERNEL_FLAG_ALIASES) {
+      if (features.has(kernelName)) features.add(forgeName);
+    }
+    records.set(id, { logical_id: id, vendor, features: [...features] });
   }
   return records;
 }

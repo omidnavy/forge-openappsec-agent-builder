@@ -50,6 +50,7 @@ Version recipes may declare `build_context` with a Containerfile path, context r
 The `cpu-check` command evaluates a native runtime capability report against one exact Forge CPU profile:
 
 ```sh
+node forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json
 node forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
 ```
 

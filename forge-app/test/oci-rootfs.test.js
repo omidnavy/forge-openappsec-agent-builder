@@ -31,6 +31,23 @@ function tar(entries) {
 }
 const apply = (bytes, rootfs = new Map(), options = {}) => applyOciLayerTarStream(Readable.from([bytes]), rootfs, options);
 
+test('accepts harmless leading ./ TAR paths and the root directory entry', async () => {
+  const rootfs = await apply(tar([
+    { name: './', type: '5' },
+    { name: './usr/', type: '5' },
+    { name: './usr/include/zlib.h', data: Buffer.from('header') },
+  ]));
+  assert.equal(rootfs.get('usr').type, 'directory');
+  assert.deepEqual(rootfs.get('usr/include/zlib.h'), { type: 'file', size: 6 });
+  assert.throws(() => resolveOciRootfsPath(rootfs, './usr/include/zlib.h'), /unsafe path/);
+});
+
+test('continues rejecting embedded dot components and traversal after a leading ./', async () => {
+  await assert.rejects(apply(tar([{ name: './usr/../escape', data: Buffer.from('x') }])), /unsafe path/);
+  await assert.rejects(apply(tar([{ name: 'usr/./include/header.h', data: Buffer.from('x') }])), /unsafe path/);
+  await assert.rejects(apply(tar([{ name: './', data: Buffer.from('x') }])), /root path may only be represented by a directory entry/);
+});
+
 test('indexes regular files without retaining their payload bytes', async () => {
   const rootfs = await apply(tar([{ name: 'usr/include/zlib.h', data: Buffer.from('header') }]));
   assert.deepEqual(rootfs.get('usr/include/zlib.h'), { type: 'file', size: 6 });

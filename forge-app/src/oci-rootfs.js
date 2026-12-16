@@ -18,7 +18,13 @@ function number(bytes, label) {
 }
 function normalizeArchivePath(value) {
   if (typeof value !== 'string' || !value || value.startsWith('/') || value.includes('\\')) fail('unsafe path');
-  const parts = value.replace(/\/+$/, '').split('/');
+  // TAR producers commonly prefix every entry with "./". Strip only harmless
+  // leading prefixes; embedded dot components and all parent traversal remain invalid.
+  let normalized = value;
+  while (normalized.startsWith('./')) normalized = normalized.slice(2);
+  normalized = normalized.replace(/\/+$/, '');
+  if (!normalized) return '';
+  const parts = normalized.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..')) fail('unsafe path: ' + value);
   return parts.join('/');
 }
@@ -162,11 +168,15 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     if (!Number.isSafeInteger(padded)) fail('TAR entry size overflow');
     if (type === '5') {
       if (size) fail('directory entry contains data');
-      if (additions.has(path)) fail('duplicate path within layer: ' + path);
-      additions.set(path, { type: 'directory', size: 0 });
+      // "./" denotes the root directory itself; it is already implicit.
+      if (path) {
+        if (additions.has(path)) fail('duplicate path within layer: ' + path);
+        additions.set(path, { type: 'directory', size: 0 });
+      }
       await reader.skip(padded);
       continue;
     }
+    if (!path) fail('root path may only be represented by a directory entry');
     if (type === '0' || type === '7') {
       const base = path.split('/').at(-1), dir = path.split('/').slice(0, -1).join('/');
       if (base.startsWith('.wh.')) {

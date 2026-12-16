@@ -223,20 +223,64 @@ export async function createBuildKitInvocation({
 }
 
 /** Execute only an invocation explicitly requested by the caller. */
-export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn, inspectArchiveImpl = inspectOciArchiveFile, inspectRootfsImpl = inspectOciRootfsFile, materializeLayoutImpl = materializeOciLayoutArchive } = {}) {
+export async function executeBuildKitInvocation(invocation, {
+  spawnImpl = spawn,
+  inspectArchiveImpl = inspectOciArchiveFile,
+  inspectRootfsImpl = inspectOciRootfsFile,
+  materializeLayoutImpl = materializeOciLayoutArchive,
+  signal,
+  terminationGraceMs = 5000,
+  killProcessGroupImpl = (pid, processSignal) => process.kill(-pid, processSignal),
+} = {}) {
   if (!invocation || !['buildctl', 'docker'].includes(invocation.command) || !Array.isArray(invocation.args)) throw new Error('Invalid BuildKit invocation');
   if (!invocation.builderEvidence || invocation.builderEvidence.schema_version !== 1 ||
       !['buildctl', 'buildx'].includes(invocation.builderEvidence.driver) ||
       !/^[a-f0-9]{64}$/.test(invocation.builderEvidence.worker_configuration_sha256 || '')) {
     throw new Error('Verified BuildKit builder evidence is required before execution');
   }
+  if (signal?.aborted) throw Object.assign(new Error('BuildKit command was cancelled'), { name: 'AbortError' });
+  if (signal !== undefined && (typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function')) throw new Error('BuildKit cancellation signal must be an AbortSignal');
+  if (!Number.isInteger(terminationGraceMs) || terminationGraceMs < 0 || terminationGraceMs > 60000) throw new Error('Invalid BuildKit termination grace period');
   await new Promise((resolvePromise, rejectPromise) => {
-    const child = spawnImpl(invocation.command, invocation.args, { cwd: invocation.contextDirectory, stdio: 'inherit', shell: false, windowsHide: true });
-    child.once('error', rejectPromise);
-    child.once('close', (code, signal) => {
-      if (code === 0) resolvePromise();
-      else rejectPromise(new Error('BuildKit command failed' + (signal ? ' with signal ' + signal : ' with exit code ' + code)));
+    const child = spawnImpl(invocation.command, invocation.args, {
+      cwd: invocation.contextDirectory, stdio: 'inherit', shell: false, windowsHide: true,
+      detached: process.platform !== 'win32',
     });
+    let aborted = false;
+    let timer;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+    };
+    const finish = (callback, value) => { cleanup(); callback(value); };
+    const terminate = (processSignal) => {
+      if (process.platform !== 'win32' && Number.isInteger(child.pid)) killProcessGroupImpl(child.pid, processSignal);
+      else if (typeof child.kill === 'function') child.kill(processSignal);
+      else throw new Error('Cannot signal the BuildKit client process');
+    };
+    const onAbort = () => {
+      if (aborted) return;
+      aborted = true;
+      try { terminate('SIGTERM'); }
+      catch (error) {
+        if (error.code !== 'ESRCH') { finish(rejectPromise, error); return; }
+      }
+      timer = setTimeout(() => {
+        try { terminate('SIGKILL'); }
+        catch (error) { if (error.code !== 'ESRCH') finish(rejectPromise, error); }
+      }, terminationGraceMs);
+      timer.unref?.();
+    };
+    child.once('error', (error) => finish(rejectPromise, error));
+    child.once('close', (code, processSignal) => {
+      if (aborted) finish(rejectPromise, Object.assign(new Error('BuildKit command was cancelled'), { name: 'AbortError' }));
+      else if (code === 0) finish(resolvePromise);
+      else finish(rejectPromise, new Error('BuildKit command failed' + (processSignal ? ' with signal ' + processSignal : ' with exit code ' + code)));
+    });
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) onAbort();
+    }
   });
   let info;
   try { info = await lstat(invocation.outputFile); }

@@ -396,3 +396,45 @@ test('refuses to execute a BuildKit invocation without verified builder evidence
     );
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
+
+
+test('cancels only the isolated BuildKit client process group and reports cancellation', async () => {
+  const data = await fixture();
+  try {
+    const invocation = { command: 'buildctl', args: ['build'], contextDirectory: data.context, outputFile: data.output, buildIdentity: data.node.build_identity, artifactKind: data.node.artifact_kind, builderEvidence };
+    const controller = new AbortController();
+    const signals = [];
+    let child;
+    const pending = executeBuildKitInvocation(invocation, {
+      signal: controller.signal,
+      spawnImpl: () => {
+        child = new EventEmitter();
+        child.pid = 43210;
+        return child;
+      },
+      killProcessGroupImpl: (pid, processSignal) => {
+        assert.equal(pid, 43210);
+        signals.push(processSignal);
+        queueMicrotask(() => child.emit('close', null, processSignal));
+      },
+    });
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError', message: 'BuildKit command was cancelled' });
+    assert.deepEqual(signals, ['SIGTERM']);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('does not spawn a BuildKit client when cancellation was already requested', async () => {
+  const data = await fixture();
+  try {
+    const invocation = { command: 'buildctl', args: ['build'], contextDirectory: data.context, outputFile: data.output, buildIdentity: data.node.build_identity, artifactKind: data.node.artifact_kind, builderEvidence };
+    const controller = new AbortController();
+    controller.abort();
+    let spawned = false;
+    await assert.rejects(executeBuildKitInvocation(invocation, {
+      signal: controller.signal,
+      spawnImpl: () => { spawned = true; throw new Error('must not spawn'); },
+    }), { name: 'AbortError' });
+    assert.equal(spawned, false);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});

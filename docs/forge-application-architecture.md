@@ -131,9 +131,12 @@ The CLI and API call the same core services. The API is authenticated and must n
 3. CPU profile catalogue and compiler adapters, with executable compiler capability probes and version/mapping-scoped capability assessment.
 4. Dependency resolver and compatibility-aware dry-run build planner (implemented; initial C-library interface contract is checked, broader artifact/ABI contracts remain outstanding).
 5. Deterministic build-context snapshots and hashes, plus profile-aware Containerfile argument rendering (implemented with tests).
-6. Local BuildKit/buildx adapter with digest-pinned OCI dependency artifact handoff (implemented for OCI/provider graphs); Buildah adapter, job state, bounded concurrency and logs remain.
+6. Local BuildKit/buildx adapter with digest-pinned OCI dependency artifact handoff (implemented for OCI/provider graphs); Buildah adapter, CLI/API integration, cross-process coordination, restart recovery and structured logs remain. A bounded FIFO in-process scheduler and BuildKit client cancellation primitive are implemented but not yet integrated into the build command.
 7. Artifact validation, OCI/host-bundle export, checksums and provenance.
 8. HTTP API over the same core services.
 9. Product-by-product migration and validation of the complete catalogue.
 
 The current `forge build` command is an initial local execution path, not a production build pipeline: broader artifact inspection and product validation, signed provenance, runtime compatibility enforcement and full artifact-kind support must land before production use.
+
+
+The first scheduler primitive is implemented in `forge-app/src/job-scheduler.js`. It bounds in-process concurrency, admits jobs FIFO, persists lifecycle transitions through the job store, and supports queued/running cancellation. It does not yet schedule dependency graphs in parallel or recover queued/running work after process restart. The runner callback is responsible for propagating the provided AbortSignal to active work.

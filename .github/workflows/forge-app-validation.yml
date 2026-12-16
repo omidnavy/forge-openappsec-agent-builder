@@ -58,7 +58,8 @@ jobs:
           gcc_version="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; const report = JSON.parse(readFileSync('compiler-capabilities.json', 'utf8')); process.stdout.write(report.summary.gcc.compiler_version)")"
           node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-zlib-result.json"
           node forge-app/src/cli.js build --product jemalloc --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-jemalloc-result.json"
-          FORGE_REPRO_FIRST_RESULTS="$FORGE_OUTPUT-zlib-result.json" \\
+          FORGE_REPRO_FIRST_ZLIB="$FORGE_OUTPUT-zlib-result.json" \\
+          FORGE_REPRO_FIRST_JEMALLOC="$FORGE_OUTPUT-jemalloc-result.json" \\
           FORGE_REPRO_OUTPUT="$RUNNER_TEMP/forge-provider-repro-builds" \\
           FORGE_REPRO_BUILDER="$repro_builder" \\
           FORGE_COMPILER_VERSION="$gcc_version" \\

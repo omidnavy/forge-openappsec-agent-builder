@@ -24,6 +24,8 @@ jobs:
     name: Forge Node.js 26 tests and compiler probes
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      DOCKER_CONFIG: ${{ runner.temp }}/forge-docker-config
     steps:
       - name: Check out validation snapshot
         uses: actions/checkout@v7
@@ -34,6 +36,8 @@ jobs:
           package-manager-cache: false
       - name: Confirm runtime
         run: node --version
+      - name: Prepare isolated Docker client configuration
+        run: mkdir -p "$DOCKER_CONFIG"
       - name: Install compiler toolchains
         run: |
           sudo apt-get update

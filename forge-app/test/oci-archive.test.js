@@ -37,7 +37,7 @@ function tar(files) {
   }
   out.push(Buffer.alloc(1024)); return Buffer.concat(out);
 }
-function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false, paxSizeOverride = false } = {}) {
+function archive({ tamper = false, omitLayer = false, badDiffIds = false, platformMismatch = false, paxSizeOverride = false, dotPaths = false } = {}) {
   const layer = Buffer.from('small layer');
   const diffId = 'sha256:' + sha(layer);
   const config = Buffer.from(JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers', diff_ids: badDiffIds ? [] : [diffId] }, config: {} }));
@@ -45,6 +45,10 @@ function archive({ tamper = false, omitLayer = false, badDiffIds = false, platfo
   const index = Buffer.from(JSON.stringify({ schemaVersion: 2, manifests: [{ ...desc(manifest, 'application/vnd.oci.image.manifest.v1+json'), platform: { os: 'linux', architecture: platformMismatch ? 'arm64' : 'amd64' } }] }));
   const files = [['oci-layout', Buffer.from('{"imageLayoutVersion":"1.0.0"}')], ['index.json', index, '0', paxSizeOverride ? 1 : index.length], ['blobs/sha256/' + sha(manifest), manifest], ['blobs/sha256/' + sha(config), config]];
   if (!omitLayer) files.push(['blobs/sha256/' + sha(layer), tamper ? Buffer.from('tampered!!!') : layer]);
+  if (dotPaths) {
+    files.unshift(['./', Buffer.alloc(0), '5']);
+    for (const entry of files.slice(1)) entry[0] = './' + entry[0];
+  }
   return tar(files);
 }
 test('supports POSIX PAX size overrides in buffered and streaming OCI archive readers', async () => {
@@ -55,6 +59,21 @@ test('supports POSIX PAX size overrides in buffered and streaming OCI archive re
   const bytes = archive({ paxSizeOverride: true });
   assert.equal(inspectOciArchiveBytes(bytes).manifest_count, 1);
   const directory = await mkdtemp(join(tmpdir(), 'forge-oci-pax-'));
+  const file = join(directory, 'image.oci.tar');
+  try {
+    await writeFile(file, bytes);
+    assert.deepEqual(await inspectOciArchiveFile(file), inspectOciArchiveBytes(bytes));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('accepts conventional leading ./ paths and a root directory entry', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { inspectOciArchiveFile } = await import('../src/oci-archive.js');
+  const bytes = archive({ dotPaths: true });
+  assert.equal(inspectOciArchiveBytes(bytes).manifest_count, 1);
+  const directory = await mkdtemp(join(tmpdir(), 'forge-oci-dotpath-'));
   const file = join(directory, 'image.oci.tar');
   try {
     await writeFile(file, bytes);

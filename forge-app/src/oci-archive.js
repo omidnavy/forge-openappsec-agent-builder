@@ -30,9 +30,18 @@ function paxRecords(b) {
   }
   return result;
 }
-function safePath(value) {
-  if (typeof value !== 'string' || !value || value.includes('\\') || value.startsWith('/')) fail('unsafe tar path');
-  const parts = value.replace(/\/+$/, '').split('/');
+function safePath(value, allowRoot = false) {
+  if (typeof value !== 'string' || !value || value.includes('\\\\') || value.startsWith('/')) fail('unsafe tar path');
+  let normalized = value;
+  // Common TAR producers prefix every member with "./". Strip only leading
+  // dot-directory prefixes; embedded dot components and parent traversal stay forbidden.
+  while (normalized.startsWith('./')) normalized = normalized.slice(2);
+  normalized = normalized.replace(/\\/+$/, '');
+  if (!normalized) {
+    if (allowRoot) return '';
+    fail('unsafe tar path: ' + value);
+  }
+  const parts = normalized.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..')) fail('unsafe tar path: ' + value);
   return parts.join('/');
 }
@@ -71,7 +80,7 @@ function readTar(archive) {
     const padded = Math.ceil(size / BLOCK) * BLOCK;
     if (!Number.isSafeInteger(padded) || offset + padded > archive.length) fail('truncated tar entry');
     const data = archive.subarray(offset, offset + size); offset += padded;
-    const path = safePath(meta.path || longName || headerName); longName = null;
+    const path = safePath(meta.path || longName || headerName, type === '5'); longName = null;
     if (type === '5') { if (size) fail('directory entry has data'); continue; }
     if (type !== '0' && type !== '7') fail('links and special tar entries are forbidden');
     if (files.has(path)) fail('duplicate tar path: ' + path);

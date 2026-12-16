@@ -19,7 +19,7 @@ test('normalizes Linux kernel CPU flag aliases to Forge feature identifiers', ()
     'avx512_vp2intersect', 'avx512vp2intersect',
     'avx_vnni_int8', 'avxvnniint8', 'avx_vnni_int16', 'avxvnniint16',
     'avx_ifma', 'avxifma', 'avx_ne_convert', 'avxneconvert',
-  ]) assert.ok(features.includes(feature), \`missing normalized feature: \${feature}\`);
+  ]) assert.ok(features.includes(feature), 'missing normalized feature: ' + feature);
   assert.deepEqual(features, [...new Set(features)].sort());
 });
 

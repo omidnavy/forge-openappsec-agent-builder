@@ -178,8 +178,13 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     }
     const meta = { ...globalPax, ...pax };
     pax = {};
-    const path = normalizeArchivePath(meta.path || longName || headerPath);
-    const link = meta.linkpath || longLink || linkHeader;
+    const pathValue = Object.hasOwn(meta, 'path')
+      ? meta.path
+      : longName !== null ? longName : headerPath;
+    const path = normalizeArchivePath(pathValue);
+    const link = Object.hasOwn(meta, 'linkpath')
+      ? meta.linkpath
+      : longLink !== null ? longLink : linkHeader;
     longName = null; longLink = null;
     let size = headerSize;
     if (meta.size !== undefined) {

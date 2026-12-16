@@ -41,6 +41,14 @@ function tarWithPaxSize(name, headerSize, data) {
     tarHeader(name, headerSize), ...pad(data), Buffer.alloc(1024),
   ]);
 }
+function tarWithPaxRecord(key, value, entry = {}) {
+  const pax = paxRecord(key, value);
+  const { name = 'fallback', data = Buffer.from('x'), type = '0', link = '' } = entry;
+  return Buffer.concat([
+    tarHeader('PaxHeaders.0/entry', pax.length, 'x'), ...pad(pax),
+    tarHeader(name, data.length, type, link), ...pad(data), Buffer.alloc(1024),
+  ]);
+}
 
 function tar(entries) {
   const blocks = [];
@@ -121,6 +129,18 @@ test('honors PAX size overrides when reading layer entries', async () => {
   assert.deepEqual(rootfs.get('usr/share/forge/pax-size.txt'), {
     type: 'file', size: data.length,
   });
+});
+
+test('rejects empty PAX path and linkpath overrides instead of falling back to TAR headers', async () => {
+  await assert.rejects(apply(tarWithPaxRecord('path', '', {
+    name: 'fallback/file', data: Buffer.from('x'),
+  })), /unsafe path/);
+  await assert.rejects(apply(tarWithPaxRecord('linkpath', '', {
+    name: 'link', type: '2', link: 'fallback-target',
+  })), /unsafe symlink target/);
+  await assert.rejects(apply(tarWithPaxRecord('linkpath', '', {
+    name: 'link', type: '1', link: 'fallback-target',
+  })), /unsafe path/);
 });
 
 test('indexes regular files without retaining their payload bytes', async () => {

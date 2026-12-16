@@ -9,10 +9,10 @@ const reportSchema = JSON.parse(readFileSync(new URL('../schemas/runtime-cpu-rep
 
 function parseProcCpuInfo(source) {
   const records = new Map();
-  for (const block of source.trim().split(/\\n\\s*\\n/)) {
+  for (const block of source.trim().split(/\n\s*\n/)) {
     const fields = new Map();
-    for (const line of block.split('\\n')) {
-      const match = line.match(/^\\s*([^:]+)\\s*:\\s*(.*?)\\s*$/);
+    for (const line of block.split('\n')) {
+      const match = line.match(/^\s*([^:]+)\s*:\s*(.*?)\s*$/);
       if (match) fields.set(match[1], match[2]);
     }
     const id = Number(fields.get('processor'));
@@ -24,7 +24,7 @@ function parseProcCpuInfo(source) {
       throw new Error(`CPU ${id} has an unsupported vendor or missing kernel feature flags`);
     }
     if (records.has(id)) throw new Error(`Duplicate /proc/cpuinfo record for logical CPU ${id}`);
-    records.set(id, { logical_id: id, vendor, features: [...new Set(flagText.trim().split(/\\s+/).filter(Boolean))] });
+    records.set(id, { logical_id: id, vendor, features: [...new Set(flagText.trim().split(/\s+/).filter(Boolean))] });
   }
   return records;
 }

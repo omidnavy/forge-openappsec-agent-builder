@@ -6,6 +6,14 @@ const ZERO = Buffer.alloc(BLOCK);
 const MAX_METADATA = 1024 * 1024;
 const PAX_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 function fail(message) { throw new Error('Invalid OCI rootfs layer: ' + message); }
+function decodeUtf8(bytes, label) {
+  try { return PAX_UTF8_DECODER.decode(bytes); }
+  catch { fail('invalid UTF-8 ' + label); }
+}
+function textField(bytes, label) {
+  const end = bytes.indexOf(0);
+  return decodeUtf8(bytes.subarray(0, end < 0 ? bytes.length : end), label);
+}
 function field(bytes) {
   const end = bytes.indexOf(0);
   return bytes.subarray(0, end < 0 ? bytes.length : end).toString('utf8');
@@ -166,13 +174,13 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     let checksum = 0;
     for (let i = 0; i < BLOCK; i++) checksum += i >= 148 && i < 156 ? 32 : header[i];
     if (checksum !== expected) fail('TAR header checksum mismatch');
-    const name = field(header.subarray(0, 100));
-    const prefix = field(header.subarray(345, 500));
+    const name = textField(header.subarray(0, 100), 'TAR entry name');
+    const prefix = textField(header.subarray(345, 500), 'TAR prefix');
     const headerPath = prefix ? prefix + '/' + name : name;
     if (++entryCount > 1000000) fail('layer contains too many TAR entries');
     const headerSize = number(header.subarray(124, 136), 'entry size');
     const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
-    const linkHeader = field(header.subarray(157, 257));
+    const linkHeader = textField(header.subarray(157, 257), 'TAR link target');
     if (['x', 'g', 'L', 'K'].includes(type)) {
       if (headerSize > MAX_METADATA) fail('TAR metadata exceeds limit');
       const data = await reader.read(headerSize);
@@ -184,8 +192,8 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
           if (value === '') delete globalPax[key];
           else globalPax[key] = value;
         }
-      } else if (type === 'L') longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
-      else longLink = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
+      } else if (type === 'L') longName = textField(data, 'GNU long name').replace(/\n$/, '');
+      else longLink = textField(data, 'GNU long link').replace(/\n$/, '');
       continue;
     }
     const meta = { ...globalPax, ...pax };

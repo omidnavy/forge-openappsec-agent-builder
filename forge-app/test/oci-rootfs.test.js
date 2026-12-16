@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { applyOciLayerTarStream, resolveOciRootfsPath } from '../src/oci-rootfs.js';
 
-function tarHeader(name, size, type = '0', link = '') {
+function tarHeader(name, size, type = '0', link = '', prefix = '') {
   const header = Buffer.alloc(512);
-  header.write(name, 0, 100, 'utf8');
+  if (Buffer.isBuffer(name)) name.copy(header, 0, 0, 100);
+  else header.write(name, 0, 100, 'utf8');
   header.write('0000644\0', 100, 8, 'ascii');
   header.write('0000000\0', 108, 8, 'ascii');
   header.write('0000000\0', 116, 8, 'ascii');
@@ -13,7 +14,10 @@ function tarHeader(name, size, type = '0', link = '') {
   header.write('00000000000\0', 136, 12, 'ascii');
   header.fill(32, 148, 156);
   header[156] = type.charCodeAt(0);
-  header.write(link, 157, 100, 'utf8');
+  if (Buffer.isBuffer(link)) link.copy(header, 157, 0, 100);
+  else header.write(link, 157, 100, 'utf8');
+  if (Buffer.isBuffer(prefix)) prefix.copy(header, 345, 0, 155);
+  else header.write(prefix, 345, 155, 'utf8');
   header.write('ustar\0', 257, 6, 'ascii');
   header.write('00', 263, 2, 'ascii');
   let checksum = 0;
@@ -478,6 +482,41 @@ test('rejects symlinks escaping root and dangling or cyclic links', async () => 
   assert.throws(() => resolveOciRootfsPath(dangling, 'lib/missing'), /missing rootfs path/);
   const cyclic = await apply(tar([{ name: 'lib/a', type: '2', link: 'b' }, { name: 'lib/b', type: '2', link: 'a' }]));
   assert.throws(() => resolveOciRootfsPath(cyclic, 'lib/a'), /link cycle/);
+});
+
+
+test('rejects malformed UTF-8 in TAR header names, prefixes, and link targets', async () => {
+  const invalid = Buffer.from([0xc3, 0x28]);
+  const badName = Buffer.concat([
+    tarHeader(invalid, 1), ...pad(Buffer.from('x')), Buffer.alloc(1024),
+  ]);
+  await assert.rejects(apply(badName), /invalid UTF-8 TAR entry name/);
+
+  const badPrefix = Buffer.concat([
+    tarHeader('file', 1, '0', '', invalid), ...pad(Buffer.from('x')), Buffer.alloc(1024),
+  ]);
+  await assert.rejects(apply(badPrefix), /invalid UTF-8 TAR prefix/);
+
+  const badLink = Buffer.concat([
+    tarHeader('link', 0, '2', invalid), Buffer.alloc(1024),
+  ]);
+  await assert.rejects(apply(badLink), /invalid UTF-8 TAR link target/);
+});
+
+test('rejects malformed UTF-8 in GNU long-name and long-link metadata', async () => {
+  const invalidName = Buffer.from([0xc3, 0x28, 0]);
+  const badName = Buffer.concat([
+    tarHeader('././@LongLink', invalidName.length, 'L'), ...pad(invalidName),
+    tarHeader('fallback', 1), ...pad(Buffer.from('x')), Buffer.alloc(1024),
+  ]);
+  await assert.rejects(apply(badName), /invalid UTF-8 GNU long name/);
+
+  const invalidLink = Buffer.from([0xc3, 0x28, 0]);
+  const badLink = Buffer.concat([
+    tarHeader('././@LongLink', invalidLink.length, 'K'), ...pad(invalidLink),
+    tarHeader('link', 0, '2', 'fallback'), Buffer.alloc(1024),
+  ]);
+  await assert.rejects(apply(badLink), /invalid UTF-8 GNU long link/);
 });
 
 test('rejects unsafe archive paths and unsupported special entries', async () => {

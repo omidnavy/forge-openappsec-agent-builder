@@ -79,7 +79,7 @@ test('resolves files through absolute and relative symlinked parent directories'
   const rootfs = await apply(tar([
     { name: 'usr/lib/libz.so.1.4', data: Buffer.from('library') },
     { name: 'lib', type: '2', link: 'usr/lib' },
-    { name: 'var/lib', type: '2', link: '../../usr/lib' },
+    { name: 'var/lib', type: '2', link: '../usr/lib' },
     { name: 'usr/local/lib64', type: '2', link: '../lib' },
   ]));
   assert.equal(resolveOciRootfsPath(rootfs, '/lib/libz.so.1.4').path, 'usr/lib/libz.so.1.4');

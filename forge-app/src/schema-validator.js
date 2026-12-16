@@ -12,13 +12,27 @@ function matchesType(value, type) {
   }
 }
 
+function jsonEqual(left, right) {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right)
+      && left.length === right.length
+      && left.every((item, index) => jsonEqual(item, right[index]));
+  }
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false;
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every((key) => Object.hasOwn(right, key) && jsonEqual(left[key], right[key]));
+}
+
 export function validateJsonSchema(value, schema) {
   const errors = [];
   function visit(current, rule, path) {
-    if (rule.const !== undefined && current !== rule.const) {
+    if (rule.const !== undefined && !jsonEqual(current, rule.const)) {
       errors.push(`${path}: must equal ${JSON.stringify(rule.const)}`);
     }
-    if (rule.enum && !rule.enum.includes(current)) {
+    if (rule.enum && !rule.enum.some((candidate) => jsonEqual(current, candidate))) {
       errors.push(`${path}: must be one of ${rule.enum.join(', ')}`);
     }
 
@@ -57,12 +71,12 @@ export function validateJsonSchema(value, schema) {
     }
     if (type === 'array') {
       if (rule.minItems !== undefined && current.length < rule.minItems) errors.push(`${path}: must contain at least ${rule.minItems} item(s)`);
-      if (rule.uniqueItems && new Set(current.map((item) => JSON.stringify(item))).size !== current.length) errors.push(`${path}: items must be unique`);
+      if (rule.uniqueItems && current.some((item, index) => current.slice(0, index).some((previous) => jsonEqual(previous, item)))) errors.push(`${path}: items must be unique`);
       if (rule.items) current.forEach((item, index) => visit(item, rule.items, `${path}[${index}]`));
       return;
     }
     if (type === 'string') {
-      if (rule.minLength !== undefined && current.length < rule.minLength) errors.push(`${path}: must not be empty`);
+      if (rule.minLength !== undefined && [...current].length < rule.minLength) errors.push(`${path}: must not be empty`);
       if (rule.pattern && !new RegExp(rule.pattern).test(current)) errors.push(`${path}: has an invalid format`);
       return;
     }

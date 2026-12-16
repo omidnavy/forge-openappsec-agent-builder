@@ -10,7 +10,8 @@ function tarHeader(name, size, type = '0', link = '', prefix = '') {
   header.write('0000644\0', 100, 8, 'ascii');
   header.write('0000000\0', 108, 8, 'ascii');
   header.write('0000000\0', 116, 8, 'ascii');
-  header.write(size.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
+  if (Buffer.isBuffer(size)) size.copy(header, 124, 0, 12);
+  else header.write(size.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
   header.write('00000000000\0', 136, 12, 'ascii');
   header.fill(32, 148, 156);
   header[156] = type.charCodeAt(0);
@@ -25,6 +26,20 @@ function tarHeader(name, size, type = '0', link = '', prefix = '') {
   header.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
   return header;
 }
+
+function base256(value, negative = false) {
+  let remaining = BigInt(value);
+  const bytes = Buffer.alloc(12);
+  for (let i = bytes.length - 1; i >= 0; i--) {
+    bytes[i] = Number(remaining & 0xffn);
+    remaining >>= 8n;
+  }
+  if (remaining !== 0n) throw new Error('test value does not fit base-256 field');
+  bytes[0] |= 0x80;
+  if (negative) bytes[0] |= 0x40;
+  return bytes;
+}
+
 function pad(data) {
   const padding = (512 - data.length % 512) % 512;
   return padding ? [data, Buffer.alloc(padding)] : [data];
@@ -154,6 +169,31 @@ function tar(entries) {
   return Buffer.concat(blocks);
 }
 const apply = (bytes, rootfs = new Map(), options = {}) => applyOciLayerTarStream(Readable.from([bytes]), rootfs, options);
+
+
+test('accepts positive base-256 TAR entry sizes and preserves stream alignment', async () => {
+  const payload = Buffer.alloc(513, 0x61);
+  const archive = Buffer.concat([
+    tarHeader('large.bin', base256(payload.length)), ...pad(payload),
+    tarHeader('after.bin', 1), ...pad(Buffer.from('x')),
+    Buffer.alloc(1024),
+  ]);
+  const rootfs = await apply(archive);
+  assert.deepEqual(rootfs.get('large.bin'), { type: 'file', size: 513 });
+  assert.deepEqual(rootfs.get('after.bin'), { type: 'file', size: 1 });
+});
+
+test('rejects negative and unsafe base-256 TAR entry sizes', async () => {
+  const negative = Buffer.concat([
+    tarHeader('negative.bin', base256(0, true)), Buffer.alloc(1024),
+  ]);
+  await assert.rejects(apply(negative), /negative TAR entry size/);
+
+  const unsafe = Buffer.concat([
+    tarHeader('unsafe.bin', base256(BigInt(Number.MAX_SAFE_INTEGER) + 1n)), Buffer.alloc(1024),
+  ]);
+  await assert.rejects(apply(unsafe), /TAR entry size exceeds safe integer range/);
+});
 
 test('accepts harmless leading ./ TAR paths and the root directory entry', async () => {
   const rootfs = await apply(tar([

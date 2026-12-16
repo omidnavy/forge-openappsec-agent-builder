@@ -18,7 +18,14 @@ function field(bytes) {
   const end = bytes.indexOf(0);
   return bytes.subarray(0, end < 0 ? bytes.length : end).toString('utf8');
 }
-function number(bytes, label) {
+function number(bytes, label, { allowBase256 = false } = {}) {
+  if (allowBase256 && (bytes[0] & 0x80)) {
+    if (bytes[0] & 0x40) fail('negative TAR ' + label);
+    let value = BigInt(bytes[0] & 0x7f);
+    for (let i = 1; i < bytes.length; i++) value = (value << 8n) | BigInt(bytes[i]);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) fail('TAR ' + label + ' exceeds safe integer range');
+    return Number(value);
+  }
   const raw = field(bytes).trim();
   if (!raw) return 0;
   if (!/^[0-7]+$/.test(raw)) fail('invalid TAR ' + label);
@@ -178,7 +185,7 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     const prefix = textField(header.subarray(345, 500), 'TAR prefix');
     const headerPath = prefix ? prefix + '/' + name : name;
     if (++entryCount > 1000000) fail('layer contains too many TAR entries');
-    const headerSize = number(header.subarray(124, 136), 'entry size');
+    const headerSize = number(header.subarray(124, 136), 'entry size', { allowBase256: true });
     const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
     const linkHeader = textField(header.subarray(157, 257), 'TAR link target');
     if (['x', 'g', 'L', 'K'].includes(type)) {

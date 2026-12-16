@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      DOCKER_CONFIG: ${{ runner.temp }}/forge-docker-config
+      DOCKER_CONFIG: /tmp/forge-docker-config
     steps:
       - name: Check out validation snapshot
         uses: actions/checkout@v7

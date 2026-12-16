@@ -32,7 +32,7 @@ await mkdir(outputRoot, { recursive: true });
 function fail(product, field, before, after) {
   throw new Error('Reproducibility mismatch for ' + product + ' (' + field + '): first=' + JSON.stringify(before) + ', second=' + JSON.stringify(after));
 }
-function compare(product, firstArtifact, secondArtifact) {
+async function compare(product, firstArtifact, secondArtifact) {
   const a = firstArtifact.artifact;
   const b = secondArtifact.artifact;
   for (const field of ['manifest_digest', 'layout_digest', 'archive_sha256']) {
@@ -95,7 +95,7 @@ for (const product of products) {
   catch { throw new Error('Second build did not return valid structured JSON for ' + product); }
   const secondArtifact = second.build_order?.find((item) => item.product === product);
   if (second.status !== 'built' || !secondArtifact) throw new Error('Second build result is incomplete for ' + product);
-  compare(product, original, secondArtifact);
+  await compare(product, original, secondArtifact);
   comparisons.push({
     product,
     version: original.upstream_version,

@@ -63,7 +63,7 @@ function tarWithGlobalPaxRecords(records, entries) {
   return Buffer.concat([...blocks, Buffer.alloc(1024)]);
 }
 
-function tarWithPaxAndGnuLongName({ global = [], local = [], longName = null, entry }) {
+function tarWithPaxAndGnuLongName({ global = [], local = [], longName = null, longLink = null, entry }) {
   const blocks = [];
   for (const [key, value] of global) {
     const data = paxRecord(key, value);
@@ -76,6 +76,10 @@ function tarWithPaxAndGnuLongName({ global = [], local = [], longName = null, en
   if (longName !== null) {
     const data = Buffer.from(longName + '\0');
     blocks.push(tarHeader('././@LongLink', data.length, 'L'), ...pad(data));
+  }
+  if (longLink !== null) {
+    const data = Buffer.from(longLink + '\0');
+    blocks.push(tarHeader('././@LongLink', data.length, 'K'), ...pad(data));
   }
   const { name, type = '0', link = '', data = Buffer.alloc(0) } = entry;
   blocks.push(tarHeader(name, data.length, type, link), ...pad(data), Buffer.alloc(1024));
@@ -223,6 +227,25 @@ test('GNU long-name metadata overrides the TAR header when PAX path is absent', 
   const rootfs = await apply(bytes);
   assert.equal(rootfs.get('gnu-selected/path')?.type, 'file');
   assert.equal(rootfs.has('header/path'), false);
+});
+
+test('PAX linkpath takes precedence over GNU long-link metadata', async () => {
+  const bytes = tarWithPaxAndGnuLongName({
+    local: [['linkpath', 'pax-target']],
+    longLink: 'gnu-target',
+    entry: { name: 'dir/link', type: '2', link: 'header-target' },
+  });
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('dir/link')?.link, 'dir/pax-target');
+});
+
+test('GNU long-link metadata overrides the TAR header when PAX linkpath is absent', async () => {
+  const bytes = tarWithPaxAndGnuLongName({
+    longLink: 'gnu-target',
+    entry: { name: 'dir/link', type: '2', link: 'header-target' },
+  });
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('dir/link')?.link, 'dir/gnu-target');
 });
 
 test('indexes regular files without retaining their payload bytes', async () => {

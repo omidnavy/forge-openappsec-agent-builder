@@ -427,12 +427,12 @@ test('PAX linkpath takes precedence over GNU long-link metadata', async () => {
 
 test('trims a trailing newline from GNU long-name metadata', async () => {
   const bytes = tarWithPaxAndGnuLongName({
-    longName: 'gnu-selected/path\\n',
+    longName: 'gnu-selected/path\n',
     entry: { name: 'header/path', data: Buffer.from('x') },
   });
   const rootfs = await apply(bytes);
   assert.equal(rootfs.get('gnu-selected/path')?.type, 'file');
-  assert.equal(rootfs.has('gnu-selected/path\\n'), false);
+  assert.equal(rootfs.has('gnu-selected/path\n'), false);
 });
 
 test('GNU long-link metadata overrides the TAR header when PAX linkpath is absent', async () => {
@@ -446,7 +446,7 @@ test('GNU long-link metadata overrides the TAR header when PAX linkpath is absen
 
 test('trims a trailing newline from GNU long-link metadata', async () => {
   const bytes = tarWithPaxAndGnuLongName({
-    longLink: 'gnu-target\\n',
+    longLink: 'gnu-target\n',
     entry: { name: 'dir/link', type: '2', link: 'header-target' },
   });
   const rootfs = await apply(bytes);

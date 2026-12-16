@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createArtifactManifest } from '../src/artifact-manifest.js';
+import { validateManifest } from '../src/catalogue.js';
 
 const digest = (character) => character.repeat(64);
 function fixture() {
@@ -66,4 +67,37 @@ test('supports standalone OCI results and does not invent provider-interface val
   assert.deepEqual(manifest.dependencies, []);
   assert.equal(manifest.validation.provider_interfaces, null);
   assert.equal(manifest.validation.oci_archive.verified_layer_count, null);
+});
+
+test('validates generated artifact manifests against the published schema', () => {
+  const data = fixture();
+  const manifest = createArtifactManifest({ ...data, driver: 'buildx', dependencies: [data.dependency] });
+  assert.equal(validateManifest(manifest, 'artifactManifest').valid, true);
+
+  const invalidToolchain = { ...data.node, toolchain: 'mystery-compiler' };
+  assert.throws(
+    () => createArtifactManifest({ ...data, node: invalidToolchain, driver: 'buildx', dependencies: [data.dependency] }),
+    /generated manifest failed schema validation:.*target.toolchain/
+  );
+});
+
+test('artifact schema accepts nullable build evidence and rejects unknown top-level fields', () => {
+  const data = fixture();
+  const manifest = createArtifactManifest({
+    ...data,
+    node: { ...data.node, build_context: null, dependencies: [] },
+    driver: 'buildctl',
+    builder: null,
+    dependencies: [],
+  });
+  assert.equal(manifest.build.builder, null);
+  assert.equal(manifest.build.build_context, null);
+  assert.equal(manifest.build.producer_toolchain, null);
+  assert.equal(manifest.build.source_date_epoch, 1700000000);
+  assert.equal(validateManifest(manifest, 'artifactManifest').valid, true);
+
+  const invalid = { ...manifest, unrecognized: true };
+  const result = validateManifest(invalid, 'artifactManifest');
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((error) => error.includes('unknown property')));
 });

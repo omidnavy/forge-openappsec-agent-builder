@@ -13,6 +13,6 @@
   "scripts": {
     "start": "node src/cli.js",
     "test": "node --test",
-    "check": "node --check src/cli.js && node --check src/catalogue.js && node --check src/cpu-profiles.js && node --check src/compiler-capabilities.js && node --check src/dependency-resolver.js && node --check src/build-planner.js && node --check src/containerfile-generator.js && node --check src/artifact-manifest.js && node --check src/buildkit-adapter.js && node --check src/oci-archive.js && node --check src/oci-layer-verifier.js && node --check src/oci-rootfs.js && node --check scripts/verify-buildkit-oci.js && node --test"
+    "check": "node --check src/cli.js && node --check src/schema-validator.js && node --check src/catalogue.js && node --check src/cpu-profiles.js && node --check src/compiler-capabilities.js && node --check src/dependency-resolver.js && node --check src/build-planner.js && node --check src/containerfile-generator.js && node --check src/artifact-manifest.js && node --check src/buildkit-adapter.js && node --check src/oci-archive.js && node --check src/oci-layer-verifier.js && node --check src/oci-rootfs.js && node --check scripts/verify-buildkit-oci.js && node --test"
   }
 }

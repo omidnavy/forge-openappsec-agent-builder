@@ -1,4 +1,8 @@
 import { basename } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { validateJsonSchema } from './schema-validator.js';
+
+const artifactManifestSchema = JSON.parse(await readFile(new URL('../schemas/artifact-manifest.schema.json', import.meta.url), 'utf8'));
 
 function assert(condition, message) {
   if (!condition) throw new Error('Cannot create Forge artifact manifest: ' + message);
@@ -41,7 +45,7 @@ export function createArtifactManifest({ node, recipe, result, driver, builder =
   }).sort((a, b) => a.product.localeCompare(b.product) || a.version.localeCompare(b.version));
 
   const rootfs = result.rootfs || null;
-  return {
+  const manifest = {
     schema_version: 1,
     product: { id: node.product, version: node.upstream_version, recipe_revision: node.recipe_revision, artifact_kind: node.artifact_kind },
     source: recipe.source,
@@ -75,4 +79,7 @@ export function createArtifactManifest({ node, recipe, result, driver, builder =
       } : null,
     },
   };
+  const validation = validateJsonSchema(manifest, artifactManifestSchema);
+  assert(validation.valid, 'generated manifest failed schema validation: ' + validation.errors.join('; '));
+  return manifest;
 }

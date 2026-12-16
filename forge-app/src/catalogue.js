@@ -1,6 +1,7 @@
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateJsonSchema } from './schema-validator.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PRODUCTS_ROOT = process.env.FORGE_PRODUCTS_ROOT
@@ -12,62 +13,9 @@ const schemas = {
   product: JSON.parse(await readFile(join(SCHEMA_ROOT, 'product.schema.json'), 'utf8')),
   recipe: JSON.parse(await readFile(join(SCHEMA_ROOT, 'recipe.schema.json'), 'utf8')),
   cpuProfile: JSON.parse(await readFile(join(SCHEMA_ROOT, 'cpu-profile.schema.json'), 'utf8')),
+  artifactManifest: JSON.parse(await readFile(join(SCHEMA_ROOT, 'artifact-manifest.schema.json'), 'utf8')),
 };
 
-function validateValue(value, schema, path, errors) {
-  if (schema.const !== undefined && value !== schema.const) errors.push(`${path}: must equal ${JSON.stringify(schema.const)}`);
-  if (schema.enum && !schema.enum.includes(value)) errors.push(`${path}: must be one of ${schema.enum.join(', ')}`);
-
-  if (schema.type === 'object') {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-      errors.push(`${path}: must be an object`);
-      return;
-    }
-    for (const key of schema.required || []) {
-      if (!Object.hasOwn(value, key)) errors.push(`${path}.${key}: is required`);
-    }
-    if (schema.additionalProperties === false) {
-      for (const key of Object.keys(value)) {
-        if (!Object.hasOwn(schema.properties || {}, key)) errors.push(`${path}.${key}: unknown property`);
-      }
-    }
-    for (const [key, childSchema] of Object.entries(schema.properties || {})) {
-      if (Object.hasOwn(value, key)) validateValue(value[key], childSchema, `${path}.${key}`, errors);
-    }
-    return;
-  }
-  if (schema.type === 'array') {
-    if (!Array.isArray(value)) {
-      errors.push(`${path}: must be an array`);
-      return;
-    }
-    if (schema.minItems !== undefined && value.length < schema.minItems) errors.push(`${path}: must contain at least ${schema.minItems} item(s)`);
-    if (schema.uniqueItems && new Set(value.map((item) => JSON.stringify(item))).size !== value.length) errors.push(`${path}: items must be unique`);
-    value.forEach((item, index) => validateValue(item, schema.items || {}, `${path}[${index}]`, errors));
-    return;
-  }
-  if (schema.type === 'string') {
-    if (typeof value !== 'string') { errors.push(`${path}: must be a string`); return; }
-    if (schema.minLength !== undefined && value.length < schema.minLength) errors.push(`${path}: must not be empty`);
-    if (schema.pattern && !new RegExp(schema.pattern).test(value)) errors.push(`${path}: has an invalid format`);
-    return;
-  }
-  if (schema.type === 'integer') {
-    if (!Number.isInteger(value)) { errors.push(`${path}: must be an integer`); return; }
-    if (schema.minimum !== undefined && value < schema.minimum) errors.push(`${path}: must be at least ${schema.minimum}`);
-    return;
-  }
-  if (schema.type === 'boolean' && typeof value !== 'boolean') errors.push(`${path}: must be a boolean`);
-}
-
-export function validateManifest(value, kind) {
-  const schema = schemas[kind];
-  if (!schema) throw new Error('Unknown manifest kind: ' + kind);
-  const errors = [];
-  const rootPath = String.fromCharCode(36);
-  validateValue(value, schema, rootPath, errors);
-  return { valid: errors.length === 0, errors };
-}
 
 const cpuProfileCatalogue = JSON.parse(await readFile(join(APP_ROOT, 'data', 'cpu-profiles.json'), 'utf8'));
 const cpuProfileValidation = validateManifest(cpuProfileCatalogue, 'cpuProfile');

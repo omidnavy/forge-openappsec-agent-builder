@@ -38,8 +38,17 @@ function compare(product, firstArtifact, secondArtifact) {
   for (const field of ['manifest_digest', 'layout_digest', 'archive_sha256']) {
     if (a.layout?.[field] !== b.layout?.[field]) fail(product, field, a.layout?.[field], b.layout?.[field]);
   }
-  if (a.artifact_manifest?.sha256 !== b.artifact_manifest?.sha256) {
-    fail(product, 'artifact_manifest_sha256', a.artifact_manifest?.sha256, b.artifact_manifest?.sha256);
+  if (!a.artifact_manifest?.path || !b.artifact_manifest?.path) {
+    throw new Error('Artifact manifest file path is missing for ' + product);
+  }
+  const firstManifest = JSON.parse(await readFile(a.artifact_manifest.path, 'utf8'));
+  const secondManifest = JSON.parse(await readFile(b.artifact_manifest.path, 'utf8'));
+  const normalizeBuilder = (manifest) => ({
+    ...manifest,
+    build: { ...manifest.build, builder: null },
+  });
+  if (JSON.stringify(normalizeBuilder(firstManifest)) !== JSON.stringify(normalizeBuilder(secondManifest))) {
+    fail(product, 'artifact_manifest_content_excluding_builder_identity', normalizeBuilder(firstManifest), normalizeBuilder(secondManifest));
   }
   if (JSON.stringify(a.producer_toolchain) !== JSON.stringify(b.producer_toolchain)) {
     fail(product, 'producer_toolchain', a.producer_toolchain, b.producer_toolchain);
@@ -93,7 +102,9 @@ for (const product of products) {
     manifest_digest: original.artifact.layout.manifest_digest,
     layout_digest: original.artifact.layout.layout_digest,
     archive_sha256: original.artifact.layout.archive_sha256,
-    artifact_manifest_sha256: original.artifact.artifact_manifest.sha256,
+    first_artifact_manifest_sha256: original.artifact.artifact_manifest.sha256,
+    second_artifact_manifest_sha256: secondArtifact.artifact.artifact_manifest.sha256,
+    artifact_manifest_equal_except_builder_identity: true,
     producer_toolchain: original.artifact.producer_toolchain,
     independent_build_match: true,
   });
@@ -102,5 +113,6 @@ for (const product of products) {
 process.stdout.write(JSON.stringify({
   status: 'reproducible',
   method: 'second BuildKit build using a fresh builder with an empty build cache',
+  artifact_manifest_comparison: 'all fields must match except build.builder, which records the intentionally different builder names',
   comparisons,
 }, null, 2) + '\n');

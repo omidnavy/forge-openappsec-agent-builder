@@ -145,13 +145,13 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     const prefix = field(header.subarray(345, 500));
     const headerPath = prefix ? prefix + '/' + name : name;
     if (++entryCount > 1000000) fail('layer contains too many TAR entries');
-    const size = number(header.subarray(124, 136), 'entry size');
+    const headerSize = number(header.subarray(124, 136), 'entry size');
     const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
     const linkHeader = field(header.subarray(157, 257));
     if (['x', 'g', 'L', 'K'].includes(type)) {
-      if (size > MAX_METADATA) fail('TAR metadata exceeds limit');
-      const data = await reader.read(size);
-      await reader.skip((BLOCK - size % BLOCK) % BLOCK);
+      if (headerSize > MAX_METADATA) fail('TAR metadata exceeds limit');
+      const data = await reader.read(headerSize);
+      await reader.skip((BLOCK - headerSize % BLOCK) % BLOCK);
       if (type === 'x') pax = parsePax(data);
       else if (type === 'g') globalPax = { ...globalPax, ...parsePax(data) };
       else if (type === 'L') longName = data.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
@@ -163,7 +163,12 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     const path = normalizeArchivePath(meta.path || longName || headerPath);
     const link = meta.linkpath || longLink || linkHeader;
     longName = null; longLink = null;
-    if (meta.size !== undefined && (!/^(0|[1-9][0-9]*)$/.test(meta.size) || Number(meta.size) !== size)) fail('PAX size mismatch');
+    let size = headerSize;
+    if (meta.size !== undefined) {
+      if (!/^(0|[1-9][0-9]*)$/.test(meta.size)) fail('invalid PAX size');
+      size = Number(meta.size);
+      if (!Number.isSafeInteger(size)) fail('PAX size exceeds safe integer range');
+    }
     const padded = Math.ceil(size / BLOCK) * BLOCK;
     if (!Number.isSafeInteger(padded)) fail('TAR entry size overflow');
     if (type === '5') {

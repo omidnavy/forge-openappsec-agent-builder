@@ -3,6 +3,45 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { applyOciLayerTarStream, resolveOciRootfsPath } from '../src/oci-rootfs.js';
 
+function tarHeader(name, size, type = '0', link = '') {
+  const header = Buffer.alloc(512);
+  header.write(name, 0, 100, 'utf8');
+  header.write('0000644\\0', 100, 8, 'ascii');
+  header.write('0000000\\0', 108, 8, 'ascii');
+  header.write('0000000\\0', 116, 8, 'ascii');
+  header.write(size.toString(8).padStart(11, '0') + '\\0', 124, 12, 'ascii');
+  header.write('00000000000\\0', 136, 12, 'ascii');
+  header.fill(32, 148, 156);
+  header[156] = type.charCodeAt(0);
+  header.write(link, 157, 100, 'utf8');
+  header.write('ustar\\0', 257, 6, 'ascii');
+  header.write('00', 263, 2, 'ascii');
+  let checksum = 0;
+  for (const byte of header) checksum += byte;
+  header.write(checksum.toString(8).padStart(6, '0') + '\\0 ', 148, 8, 'ascii');
+  return header;
+}
+function pad(data) {
+  const padding = (512 - data.length % 512) % 512;
+  return padding ? [data, Buffer.alloc(padding)] : [data];
+}
+function paxRecord(key, value) {
+  const body = `${key}=${value}\\n`;
+  let length = Buffer.byteLength(body) + 2;
+  while (true) {
+    const next = Buffer.byteLength(String(length)) + 1 + Buffer.byteLength(body);
+    if (next === length) return Buffer.from(`${length} ${body}`);
+    length = next;
+  }
+}
+function tarWithPaxSize(name, headerSize, data) {
+  const pax = paxRecord('size', data.length);
+  return Buffer.concat([
+    tarHeader('PaxHeaders.0/entry', pax.length, 'x'), ...pad(pax),
+    tarHeader(name, headerSize), ...pad(data), Buffer.alloc(1024),
+  ]);
+}
+
 function tar(entries) {
   const blocks = [];
   for (const entry of entries) {
@@ -46,6 +85,15 @@ test('continues rejecting embedded dot components and traversal after a leading 
   await assert.rejects(apply(tar([{ name: './usr/../escape', data: Buffer.from('x') }])), /unsafe path/);
   await assert.rejects(apply(tar([{ name: 'usr/./include/header.h', data: Buffer.from('x') }])), /unsafe path/);
   await assert.rejects(apply(tar([{ name: './', data: Buffer.from('x') }])), /root path may only be represented by a directory entry/);
+});
+
+test('honors PAX size overrides when reading layer entries', async () => {
+  const data = Buffer.from('payload-with-pax-size');
+  const bytes = tarWithPaxSize('usr/share/forge/pax-size.txt', 1, data);
+  const rootfs = await apply(bytes);
+  assert.deepEqual(rootfs.get('usr/share/forge/pax-size.txt'), {
+    type: 'file', size: data.length,
+  });
 });
 
 test('indexes regular files without retaining their payload bytes', async () => {

@@ -282,3 +282,81 @@ test('rejects missing built dependency artifacts and changes resolved identity w
     assert.notEqual(resolveArtifactBuildIdentity(node, first), resolveArtifactBuildIdentity(node, second));
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });
+
+
+test('captures and verifies actual producer compiler metadata against the Forge plan', async () => {
+  const data = await fixture();
+  try {
+    const expectedProducer = {
+      toolchain: 'gcc', cpu_profile: 'generic',
+      compiler_args: ['-march=x86-64', '-mtune=generic'],
+    };
+    const invocation = {
+      command: 'buildctl', args: ['build'], contextDirectory: data.context,
+      outputFile: data.output, buildIdentity: data.node.build_identity,
+      plannedBuildIdentity: data.node.build_identity, artifactKind: 'provider',
+      artifactInterfaces: { provides: [{ headers: [], libraries: [] }] },
+      expectedProducer,
+    };
+    const metadata = JSON.stringify({ forgeBuild: {
+      schemaVersion: 1, toolchain: 'gcc', compilerVersion: '14.2.0',
+      targetTriple: 'x86_64-linux-gnu', cpuProfile: 'generic',
+      cpuCompilerArgs: ['-march=x86-64', '-mtune=generic'],
+    } });
+    let captureOptions;
+    const spawnImpl = () => {
+      const child = new EventEmitter();
+      queueMicrotask(async () => { await writeFile(data.output, 'synthetic OCI archive'); child.emit('close', 0, null); });
+      return child;
+    };
+    const result = await executeBuildKitInvocation(invocation, {
+      spawnImpl,
+      inspectRootfsImpl: async (_file, _requirements, options) => {
+        captureOptions = options;
+        return { image_count: 1, verified_layer_count: 1, images: [{
+          requirements: { valid: true }, captured_files: { '/opt/forge/metadata.json': metadata },
+        }] };
+      },
+    });
+    assert.deepEqual(captureOptions, { captureFiles: { '/opt/forge/metadata.json': 65536 } });
+    assert.deepEqual(result.producer_toolchain, {
+      toolchain: 'gcc', compiler_version: '14.2.0',
+      target_triple: 'x86_64-linux-gnu', cpu_profile: 'generic',
+      cpu_compiler_args: ['-march=x86-64', '-mtune=generic'],
+    });
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('rejects producer metadata that differs from planned toolchain, profile or compiler flags', async () => {
+  const cases = [
+    { toolchain: 'clang', cpuProfile: 'generic', cpuCompilerArgs: ['-march=x86-64', '-mtune=generic'] },
+    { toolchain: 'gcc', cpuProfile: 'x86-64-v3', cpuCompilerArgs: ['-march=x86-64', '-mtune=generic'] },
+    { toolchain: 'gcc', cpuProfile: 'generic', cpuCompilerArgs: ['-march=x86-64'] },
+  ];
+  for (const change of cases) {
+    const data = await fixture();
+    try {
+      const invocation = {
+        command: 'buildctl', args: ['build'], contextDirectory: data.context,
+        outputFile: data.output, buildIdentity: data.node.build_identity,
+        artifactKind: 'provider', artifactInterfaces: { provides: [] },
+        expectedProducer: { toolchain: 'gcc', cpu_profile: 'generic', compiler_args: ['-march=x86-64', '-mtune=generic'] },
+      };
+      const metadata = JSON.stringify({ forgeBuild: {
+        schemaVersion: 1, ...change, compilerVersion: '14.2.0',
+        targetTriple: 'x86_64-linux-gnu',
+      } });
+      const spawnImpl = () => {
+        const child = new EventEmitter();
+        queueMicrotask(async () => { await writeFile(data.output, 'synthetic OCI archive'); child.emit('close', 0, null); });
+        return child;
+      };
+      await assert.rejects(executeBuildKitInvocation(invocation, {
+        spawnImpl,
+        inspectRootfsImpl: async () => ({ image_count: 1, verified_layer_count: 1, images: [{
+          requirements: { valid: true }, captured_files: { '/opt/forge/metadata.json': metadata },
+        }] }),
+      }), /does not match the Forge build plan/);
+    } finally { await rm(data.root, { recursive: true, force: true }); }
+  }
+});

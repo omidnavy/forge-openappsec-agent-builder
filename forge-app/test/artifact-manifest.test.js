@@ -64,7 +64,8 @@ test('rejects missing dependency artifacts and incomplete OCI digest evidence', 
 test('supports standalone OCI results and does not invent provider-interface validation', () => {
   const data = fixture();
   const node = { ...data.node, dependencies: [] };
-  const result = { ...data.result, oci: { manifest_count: 1, format: 'oci-image-layout' }, rootfs: undefined };
+  const result = { ...data.result, oci: { manifest_count: 1, format: 'oci-image-layout' }, rootfs: undefined,
+    builder_evidence: { ...data.result.builder_evidence, driver: 'buildctl', plugin_version: null, builder_driver: 'buildctl' } };
   const manifest = createArtifactManifest({ node, recipe: data.recipe, result, driver: 'buildctl', dependencies: [] });
   assert.deepEqual(manifest.dependencies, []);
   assert.equal(manifest.validation.provider_interfaces, null);
@@ -88,6 +89,7 @@ test('artifact schema accepts nullable build evidence and rejects unknown top-le
   const manifest = createArtifactManifest({
     ...data,
     node: { ...data.node, build_context: null, dependencies: [] },
+    result: { ...data.result, builder_evidence: { ...data.result.builder_evidence, driver: 'buildctl', plugin_version: null, builder_driver: 'buildctl' } },
     driver: 'buildctl',
     builder: null,
     dependencies: [],

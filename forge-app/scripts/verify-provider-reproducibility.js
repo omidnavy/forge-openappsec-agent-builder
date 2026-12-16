@@ -1,27 +1,23 @@
 #!/usr/bin/env node
 
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
-const required = ['FORGE_REPRO_FIRST_ZLIB', 'FORGE_REPRO_FIRST_JEMALLOC', 'FORGE_REPRO_OUTPUT', 'FORGE_REPRO_BUILDER', 'FORGE_COMPILER_VERSION'];
+const required = ['FORGE_REPRO_FIRST_RESULTS', 'FORGE_REPRO_OUTPUT', 'FORGE_REPRO_BUILDER', 'FORGE_COMPILER_VERSION'];
 for (const name of required) {
   if (!process.env[name]) throw new Error('Missing required environment variable: ' + name);
 }
 
-const firstByProduct = new Map();
-for (const [product, variable] of [['zlib-shared', 'FORGE_REPRO_FIRST_ZLIB'], ['jemalloc', 'FORGE_REPRO_FIRST_JEMALLOC']]) {
-  const result = JSON.parse(await readFile(resolve(process.env[variable]), 'utf8'));
-  const artifact = result.build_order?.find((item) => item.product === product);
-  if (result.status !== 'built' || !artifact?.artifact?.layout || !artifact.artifact.artifact_manifest) {
-    throw new Error('First build result is missing verified artifact evidence for ' + product);
-  }
-  firstByProduct.set(product, artifact);
+const first = JSON.parse(await readFile(resolve(process.env.FORGE_REPRO_FIRST_RESULTS), 'utf8'));
+if (first.status !== 'built' || !Array.isArray(first.build_order)) {
+  throw new Error('First provider build result is not a successful structured Forge build');
 }
-
+const products = ['zlib-shared', 'jemalloc'];
+const firstByProduct = new Map(first.build_order.map((item) => [item.product, item]));
 const outputRoot = resolve(process.env.FORGE_REPRO_OUTPUT);
 await mkdir(outputRoot, { recursive: true });
 
@@ -46,8 +42,11 @@ function compare(product, firstArtifact, secondArtifact) {
 }
 
 const comparisons = [];
-for (const product of ['zlib-shared', 'jemalloc']) {
+for (const product of products) {
   const original = firstByProduct.get(product);
+  if (!original?.artifact?.layout || !original.artifact.artifact_manifest) {
+    throw new Error('First build result is missing OCI or artifact-manifest evidence for ' + product);
+  }
   const output = join(outputRoot, product);
   const args = [
     join(APP_ROOT, 'src', 'cli.js'), 'build',
@@ -96,4 +95,4 @@ process.stdout.write(JSON.stringify({
   status: 'reproducible',
   method: 'second BuildKit build using a fresh builder with an empty build cache',
   comparisons,
-}, null, 2) + String.fromCharCode(10));
+}, null, 2) + '\\n');

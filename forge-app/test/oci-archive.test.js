@@ -281,6 +281,10 @@ test('validates PAX UTF-8, path safety, charset and metadata precedence in both 
       ['fresh-extra', Buffer.from('x')]
     ] }), /duplicate tar path/);
     await both(archive({ extraEntries: [
+      ['PaxHeaders/gnu-valid', Buffer.from('gnu-name\0'), 'L'],
+      ['fresh-extra', Buffer.from('x')]
+    ] }));
+    await both(archive({ extraEntries: [
       ['PaxHeaders/local-empty', paxRecord('path', 'oci-layout'), 'x'],
       ['PaxHeaders/local-empty-override', paxRecord('path', ''), 'x'],
       ['fresh-extra', Buffer.from('x')]
@@ -288,6 +292,13 @@ test('validates PAX UTF-8, path safety, charset and metadata precedence in both 
     await both(archive({ extraEntries: [
       [Buffer.from([0xff]), Buffer.from('x')]
     ] }), /invalid UTF-8 TAR field/);
+    const badPrefix = tar([['fresh-extra', Buffer.from('x')]]);
+    badPrefix[345] = 0xff;
+    badPrefix.fill(32, 148, 156);
+    let prefixChecksum = 0;
+    for (const byte of badPrefix.subarray(0, 512)) prefixChecksum += byte;
+    badPrefix.write(prefixChecksum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
+    await both(badPrefix, /invalid UTF-8 TAR field/);
     await both(archive({ extraEntries: [
       ['PaxHeaders/gnu-bad', Buffer.from([0xff]), 'L'],
       ['fresh-extra', Buffer.from('x')]

@@ -89,7 +89,7 @@ function containerfileReferencesContext(containerfileText, alias) {
  * are known. A plan identity captures declared inputs; this identity also
  * captures the exact provider outputs handed to BuildKit.
  */
-export function resolveArtifactBuildIdentity(node, dependencyArtifacts = {}) {
+export function resolveArtifactBuildIdentity(node, dependencyArtifacts = {}, builderEvidence = null) {
   const dependencies = node.dependencies || [];
   const resolved = dependencies.map((dependency) => {
     const alias = dependency.build_context;
@@ -116,17 +116,28 @@ export function resolveArtifactBuildIdentity(node, dependencyArtifacts = {}) {
   const supplied = Object.keys(dependencyArtifacts).sort();
   const expected = resolved.map((item) => item.alias).sort();
   if (canonicalJson(supplied) !== canonicalJson(expected)) throw new Error('Unexpected or duplicate dependency artifact contexts were supplied');
-  if (resolved.length === 0) return node.build_identity;
+  if (builderEvidence !== null && (!builderEvidence || builderEvidence.schema_version !== 1 ||
+      !['buildctl', 'buildx'].includes(builderEvidence.driver) ||
+      typeof builderEvidence.client_version !== 'string' || !builderEvidence.client_version ||
+      typeof builderEvidence.builder_driver !== 'string' || !builderEvidence.builder_driver ||
+      !Array.isArray(builderEvidence.buildkit_versions) || builderEvidence.buildkit_versions.length === 0 ||
+      !Number.isInteger(builderEvidence.worker_count) || builderEvidence.worker_count < 1 ||
+      !Array.isArray(builderEvidence.worker_platforms) || builderEvidence.worker_platforms.length === 0 ||
+      !/^[a-f0-9]{64}$/.test(builderEvidence.worker_configuration_sha256 || ''))) {
+    throw new Error('Invalid or incomplete BuildKit builder evidence for resolved build identity');
+  }
+  if (resolved.length === 0 && builderEvidence === null) return node.build_identity;
   return createHash('sha256').update(canonicalJson({
     planned_build_identity: node.build_identity,
     dependency_artifacts: resolved,
+    ...(builderEvidence ? { builder_evidence: builderEvidence } : {}),
   })).digest('hex');
 }
 
 /** Create a shell-free BuildKit invocation with digest-pinned OCI named contexts. */
 export async function createBuildKitInvocation({
   plan, node, contextDirectory, outputFile, driver = 'buildctl', builder,
-  dependencyArtifacts = {}, layoutDirectory,
+  dependencyArtifacts = {}, layoutDirectory, builderEvidence = null,
 }) {
   if (!plan || plan.status !== 'ready') throw new Error('BuildKit requires a ready build plan');
   if (!Array.isArray(plan.build_order) || plan.build_order.length === 0) throw new Error('BuildKit requires a non-empty build plan');
@@ -167,7 +178,7 @@ export async function createBuildKitInvocation({
     });
     dependencyRecords.push({ alias, ...artifact, ...verifiedLayout });
   }
-  const resolvedBuildIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts);
+  const resolvedBuildIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts, builderEvidence);
   if (layoutDirectory !== undefined) {
     const layout = resolve(layoutDirectory);
     if (layout.includes(',')) throw new Error('OCI layout output path must not contain a comma');
@@ -204,6 +215,7 @@ export async function createBuildKitInvocation({
     contextDirectory: context.root, outputFile: output,
     layoutDirectory: layoutDirectory ? resolve(layoutDirectory) : null,
     buildIdentity: resolvedBuildIdentity, plannedBuildIdentity: node.build_identity,
+    builderEvidence,
     artifactKind: node.artifact_kind, artifactInterfaces: node.artifact_interfaces || null,
     expectedProducer: node.artifact_interfaces ? { toolchain: node.toolchain, cpu_profile: node.cpu_profile, compiler_args: node.compiler_args } : null,
     dependencyArtifacts: dependencyRecords,
@@ -213,6 +225,11 @@ export async function createBuildKitInvocation({
 /** Execute only an invocation explicitly requested by the caller. */
 export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn, inspectArchiveImpl = inspectOciArchiveFile, inspectRootfsImpl = inspectOciRootfsFile, materializeLayoutImpl = materializeOciLayoutArchive } = {}) {
   if (!invocation || !['buildctl', 'docker'].includes(invocation.command) || !Array.isArray(invocation.args)) throw new Error('Invalid BuildKit invocation');
+  if (!invocation.builderEvidence || invocation.builderEvidence.schema_version !== 1 ||
+      !['buildctl', 'buildx'].includes(invocation.builderEvidence.driver) ||
+      !/^[a-f0-9]{64}$/.test(invocation.builderEvidence.worker_configuration_sha256 || '')) {
+    throw new Error('Verified BuildKit builder evidence is required before execution');
+  }
   await new Promise((resolvePromise, rejectPromise) => {
     const child = spawnImpl(invocation.command, invocation.args, { cwd: invocation.contextDirectory, stdio: 'inherit', shell: false, windowsHide: true });
     child.once('error', rejectPromise);
@@ -259,5 +276,5 @@ export async function executeBuildKitInvocation(invocation, { spawnImpl = spawn,
     inspection = await inspectArchiveImpl(invocation.outputFile);
   }
   const layout = invocation.layoutDirectory ? await materializeLayoutImpl(invocation.outputFile, invocation.layoutDirectory) : null;
-  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, planned_build_identity: invocation.plannedBuildIdentity || invocation.buildIdentity, artifact_kind: invocation.artifactKind, oci: inspection, ...(rootfs ? { rootfs } : {}), ...(producerToolchain ? { producer_toolchain: producerToolchain } : {}), ...(layout ? { layout } : {}) };
+  return { output_file: invocation.outputFile, size: info.size, build_identity: invocation.buildIdentity, planned_build_identity: invocation.plannedBuildIdentity || invocation.buildIdentity, builder_evidence: invocation.builderEvidence, artifact_kind: invocation.artifactKind, oci: inspection, ...(rootfs ? { rootfs } : {}), ...(producerToolchain ? { producer_toolchain: producerToolchain } : {}), ...(layout ? { layout } : {}) };
 }

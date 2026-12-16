@@ -12,6 +12,7 @@ import { assessRuntimeCpuCompatibility } from './runtime-cpu-compatibility.js';
 import { collectRuntimeCpuReport } from './native-cpu-probe.js';
 import { createBuildPlan } from './build-planner.js';
 import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from './buildkit-adapter.js';
+import { collectBuildkitBuilderEvidence } from './builder-evidence.js';
 import { createArtifactManifest } from './artifact-manifest.js';
 import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
@@ -247,6 +248,9 @@ async function buildCommand(argv) {
   }
   const plan = createBuildPlan({ catalogue, product: options['--product'], version: options['--version'], platform: options['--platform'], cpuProfile: options['--cpu-profile'], toolchain: options['--toolchain'], compilerVersion: options['--compiler-version'], compilerReport, buildContextDigests, includeOptional });
   if (plan.status !== 'ready') throw new Error('Build plan is provisional; refusing to prepare a builder invocation');
+  const builderEvidence = options['--execute'] === true
+    ? await collectBuildkitBuilderEvidence({ driver, builder: options['--builder'] })
+    : null;
   for (const node of plan.build_order) {
     if (!node.build_context || !node.build_arguments) throw new Error('Product ' + node.product + '@' + node.upstream_version + ' does not yet declare a renderable build context');
     if (!['oci-image', 'provider'].includes(node.artifact_kind)) throw new Error('BuildKit OCI export does not yet support artifact kind: ' + node.artifact_kind);
@@ -301,7 +305,7 @@ async function buildCommand(argv) {
       if (!artifact) throw new Error('Dependency artifact is not available yet: ' + dependency.product + '@' + dependency.version);
       dependencyArtifacts[dependency.build_context] = artifact;
     }
-    const resolvedIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts);
+    const resolvedIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts, builderEvidence);
     const snapshot = await createBuildContextSnapshot({
       productRoot: resolve(catalogue.root, owner.directory),
       recipe,
@@ -313,7 +317,7 @@ async function buildCommand(argv) {
     const layoutDirectory = join(artifactDirectory, node.product + '-' + resolvedIdentity + '.oci-layout');
     const invocation = await createBuildKitInvocation({
       plan, node, contextDirectory: snapshot.output_directory, outputFile,
-      layoutDirectory, dependencyArtifacts, driver, builder: options['--builder'],
+      layoutDirectory, dependencyArtifacts, driver, builder: options['--builder'], builderEvidence,
     });
     if (options['--execute'] !== true) {
       process.stdout.write(JSON.stringify({

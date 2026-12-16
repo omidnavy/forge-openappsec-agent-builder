@@ -27,6 +27,14 @@ export function createArtifactManifest({ node, recipe, result, driver, builder =
   assert(Number.isInteger(imageCount) && imageCount > 0, 'missing OCI image verification evidence');
   const verifiedLayerCount = Number.isInteger(result.oci.verified_layer_count) ? result.oci.verified_layer_count : null;
   assert(['buildctl', 'buildx'].includes(driver), 'unsupported BuildKit driver');
+  const builderEvidence = result.builder_evidence;
+  assert(builderEvidence && builderEvidence.schema_version === 1 && builderEvidence.driver === driver &&
+    typeof builderEvidence.client_version === 'string' && builderEvidence.client_version &&
+    typeof builderEvidence.builder_driver === 'string' && builderEvidence.builder_driver &&
+    Array.isArray(builderEvidence.buildkit_versions) && builderEvidence.buildkit_versions.length > 0 &&
+    Number.isInteger(builderEvidence.worker_count) && builderEvidence.worker_count > 0 &&
+    Array.isArray(builderEvidence.worker_platforms) && builderEvidence.worker_platforms.length > 0 &&
+    /^[a-f0-9]{64}$/.test(builderEvidence.worker_configuration_sha256 || ''), 'missing or invalid BuildKit builder evidence');
 
   const dependencyRecords = (node.dependencies || []).map((dependency) => {
     const artifact = dependencies.find((item) => item.product === dependency.product && item.upstream_version === dependency.version);
@@ -56,7 +64,7 @@ export function createArtifactManifest({ node, recipe, result, driver, builder =
     },
     build: {
       identity: result.build_identity, planned_identity: result.planned_build_identity,
-      driver, builder: builder || null, build_context: node.build_context,
+      driver, builder: builder || null, builder_evidence: builderEvidence, build_context: node.build_context,
       containerfile_sha256: node.build_context?.containerfile_sha256 || null,
       producer_toolchain: result.producer_toolchain || null,
       source_date_epoch: recipe.source_date_epoch ?? null,

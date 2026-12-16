@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from '../src/buildkit-adapter.js';
 
+const builderEvidence = { schema_version: 1, driver: 'buildx', client_version: 'Docker 29.0.0', plugin_version: 'buildx 0.30.0', builder_driver: 'docker-container', buildkit_versions: ['v0.20.2'], worker_count: 1, worker_platforms: ['linux/amd64'], worker_configuration_sha256: 'd'.repeat(64) };
+
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'forge-buildkit-'));
   const context = join(root, 'context');
@@ -105,7 +107,7 @@ test('rejects changed snapshot files, mismatched build arguments and output over
 test('rejects non-empty invalid OCI output even when BuildKit exits successfully', async () => {
   const data = await fixture();
   try {
-    const invocation = { command: 'buildctl', args: ['build'], contextDirectory: data.context, outputFile: data.output, buildIdentity: data.node.build_identity, artifactKind: data.node.artifact_kind };
+    const invocation = { command: 'buildctl', args: ['build'], contextDirectory: data.context, outputFile: data.output, buildIdentity: data.node.build_identity, artifactKind: data.node.artifact_kind, builderEvidence };
     await assert.rejects(executeBuildKitInvocation(invocation, { spawnImpl: () => {
       const child = new EventEmitter();
       queueMicrotask(async () => { await writeFile(data.output, 'not an OCI archive'); child.emit('close', 0, null); });
@@ -122,7 +124,7 @@ test('passes declared headers and SONAMEs to post-build rootfs verification and 
     const invocation = {
       command: 'buildctl', args: ['build'], contextDirectory: data.context,
       outputFile: data.output, buildIdentity: data.node.build_identity,
-      artifactKind: data.node.artifact_kind, artifactInterfaces: interfaces,
+      artifactKind: data.node.artifact_kind, artifactInterfaces: interfaces, builderEvidence,
     };
     let observed;
     const spawnImpl = () => {
@@ -147,7 +149,7 @@ test('returns rootfs evidence when declared provider files are present', async (
     const invocation = {
       command: 'buildctl', args: ['build'], contextDirectory: data.context,
       outputFile: data.output, buildIdentity: data.node.build_identity,
-      artifactKind: data.node.artifact_kind,
+      artifactKind: data.node.artifact_kind, builderEvidence,
       artifactInterfaces: { provides: [{ headers: ['jemalloc/jemalloc.h'], libraries: [{ name: 'jemalloc', soname: 'libjemalloc.so.2' }] }] },
     };
     const spawnImpl = () => {
@@ -294,7 +296,7 @@ test('captures and verifies actual producer compiler metadata against the Forge 
     const invocation = {
       command: 'buildctl', args: ['build'], contextDirectory: data.context,
       outputFile: data.output, buildIdentity: data.node.build_identity,
-      plannedBuildIdentity: data.node.build_identity, artifactKind: 'provider',
+      plannedBuildIdentity: data.node.build_identity, artifactKind: 'provider', builderEvidence,
       artifactInterfaces: { provides: [{ headers: [], libraries: [] }] },
       expectedProducer,
     };
@@ -339,7 +341,7 @@ test('rejects producer metadata that differs from planned toolchain, profile or 
       const invocation = {
         command: 'buildctl', args: ['build'], contextDirectory: data.context,
         outputFile: data.output, buildIdentity: data.node.build_identity,
-        artifactKind: 'provider', artifactInterfaces: { provides: [] },
+        artifactKind: 'provider', artifactInterfaces: { provides: [] }, builderEvidence,
         expectedProducer: { toolchain: 'gcc', cpu_profile: 'generic', compiler_args: ['-march=x86-64', '-mtune=generic'] },
       };
       const metadata = JSON.stringify({ forgeBuild: {
@@ -359,4 +361,38 @@ test('rejects producer metadata that differs from planned toolchain, profile or 
       }), /does not match the Forge build plan/);
     } finally { await rm(data.root, { recursive: true, force: true }); }
   }
+});
+
+
+test('includes BuildKit toolchain and worker configuration in the resolved artifact identity', async () => {
+  const data = await fixture();
+  try {
+    const first = resolveArtifactBuildIdentity(data.node, {}, builderEvidence);
+    const second = resolveArtifactBuildIdentity(data.node, {}, {
+      ...builderEvidence, worker_configuration_sha256: 'e'.repeat(64),
+    });
+    assert.notEqual(first, data.node.build_identity);
+    assert.notEqual(first, second);
+    const invocation = await createBuildKitInvocation({
+      plan: data.plan, node: data.node, contextDirectory: data.context,
+      outputFile: data.output, driver: 'buildx', builderEvidence,
+    });
+    assert.equal(invocation.buildIdentity, first);
+    assert.deepEqual(invocation.builderEvidence, builderEvidence);
+  } finally { await rm(data.root, { recursive: true, force: true }); }
+});
+
+test('refuses to execute a BuildKit invocation without verified builder evidence', async () => {
+  const data = await fixture();
+  try {
+    const invocation = {
+      command: 'buildctl', args: ['build'], contextDirectory: data.context,
+      outputFile: data.output, buildIdentity: data.node.build_identity,
+      artifactKind: data.node.artifact_kind,
+    };
+    await assert.rejects(
+      executeBuildKitInvocation(invocation),
+      /builder evidence is required before execution/
+    );
+  } finally { await rm(data.root, { recursive: true, force: true }); }
 });

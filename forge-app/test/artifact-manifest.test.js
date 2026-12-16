@@ -25,6 +25,7 @@ function fixture() {
     build_identity: digest('7'), planned_build_identity: digest('8'),
     layout: { manifest_digest: 'sha256:' + digest('9'), layout_digest: digest('a'), archive_sha256: digest('b') },
     oci: { image_count: 1, verified_layer_count: 2 },
+    builder_evidence: { schema_version: 1, driver: 'buildx', client_version: 'Docker 29.0.0', plugin_version: 'buildx 0.30.0', builder_driver: 'docker-container', buildkit_versions: ['v0.20.2'], worker_count: 1, worker_platforms: ['linux/amd64'], worker_configuration_sha256: digest('d') },
     rootfs: { images: [{
       os: 'linux', architecture: 'amd64',
       requirements: { valid: true, headers: [{ header: 'zlib.h', present: true }], sonames: [] },
@@ -43,6 +44,7 @@ test('creates a deterministic Factory handoff manifest with actual dependency an
   assert.equal(first.source.sha256, digest('c'));
   assert.equal(first.target.cpu_profile, 'generic');
   assert.equal(first.build.identity, digest('7'));
+  assert.equal(first.build.builder_evidence.worker_configuration_sha256, digest('d'));
   assert.equal(first.build.producer_toolchain, null);
   assert.equal(first.build.source_date_epoch, 1700000000);
   assert.equal(first.dependencies[0].manifest_digest, 'sha256:' + digest('4'));

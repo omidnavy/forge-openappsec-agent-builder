@@ -63,6 +63,25 @@ function tarWithGlobalPaxRecords(records, entries) {
   return Buffer.concat([...blocks, Buffer.alloc(1024)]);
 }
 
+function tarWithPaxAndGnuLongName({ global = [], local = [], longName = null, entry }) {
+  const blocks = [];
+  for (const [key, value] of global) {
+    const data = paxRecord(key, value);
+    blocks.push(tarHeader('GlobalHead.0/entry', data.length, 'g'), ...pad(data));
+  }
+  if (local.length) {
+    const data = Buffer.concat(local.map(([key, value]) => paxRecord(key, value)));
+    blocks.push(tarHeader('PaxHeaders.0/entry', data.length, 'x'), ...pad(data));
+  }
+  if (longName !== null) {
+    const data = Buffer.from(longName + '\0');
+    blocks.push(tarHeader('././@LongLink', data.length, 'L'), ...pad(data));
+  }
+  const { name, type = '0', link = '', data = Buffer.alloc(0) } = entry;
+  blocks.push(tarHeader(name, data.length, type, link), ...pad(data), Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+
 function tar(entries) {
   const blocks = [];
   for (const entry of entries) {
@@ -170,6 +189,40 @@ test('rejects empty PAX path and linkpath overrides instead of falling back to T
   await assert.rejects(apply(tarWithPaxRecord('linkpath', '', {
     name: 'link', type: '1', link: 'fallback-target',
   })), /unsafe path/);
+});
+
+test('local PAX path and linkpath override inherited global values', async () => {
+  const bytes = tarWithPaxAndGnuLongName({
+    global: [['path', 'global/file'], ['linkpath', 'global-target']],
+    local: [['path', 'local/file'], ['linkpath', 'local-target']],
+    entry: { name: 'header-file', type: '2', link: 'header-target' },
+  });
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.has('global/file'), false);
+  assert.equal(rootfs.get('local/file')?.type, 'symlink');
+  assert.equal(rootfs.get('local/file')?.link, 'local-target');
+});
+
+test('PAX path takes precedence over GNU long-name metadata', async () => {
+  const bytes = tarWithPaxAndGnuLongName({
+    local: [['path', 'pax-selected/path']],
+    longName: 'gnu-selected/path',
+    entry: { name: 'header/path', data: Buffer.from('x') },
+  });
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('pax-selected/path')?.type, 'file');
+  assert.equal(rootfs.has('gnu-selected/path'), false);
+  assert.equal(rootfs.has('header/path'), false);
+});
+
+test('GNU long-name metadata overrides the TAR header when PAX path is absent', async () => {
+  const bytes = tarWithPaxAndGnuLongName({
+    longName: 'gnu-selected/path',
+    entry: { name: 'header/path', data: Buffer.from('x') },
+  });
+  const rootfs = await apply(bytes);
+  assert.equal(rootfs.get('gnu-selected/path')?.type, 'file');
+  assert.equal(rootfs.has('header/path'), false);
 });
 
 test('indexes regular files without retaining their payload bytes', async () => {

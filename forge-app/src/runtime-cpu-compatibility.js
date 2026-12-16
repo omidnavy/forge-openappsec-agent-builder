@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { getCpuProfile } from './cpu-profiles.js';
+import { validateJsonSchema } from './schema-validator.js';
+
+const reportSchema = JSON.parse(readFileSync(new URL('../schemas/runtime-cpu-report.schema.json', import.meta.url), 'utf8'));
 
 const AVX_STATE_FEATURES = new Set([
   'avx', 'avx2', 'f16c', 'fma', 'avx_vnni', 'avxvnniint8',
@@ -32,25 +36,18 @@ function hasMask(value, mask) {
  */
 export function assessRuntimeCpuCompatibility({ profileId, report }) {
   const profile = getCpuProfile(profileId);
-  if (!report || typeof report !== 'object' || Array.isArray(report)) {
-    return unknown('A runtime CPU capability report is required');
+  const schemaValidation = validateJsonSchema(report, reportSchema);
+  if (!schemaValidation.valid) {
+    return unknown(`Invalid runtime CPU report: ${schemaValidation.errors.join('; ')}`);
   }
-  if (report.schema_version !== 1 || report.architecture !== 'x86_64') {
-    return unknown('Unsupported or missing runtime CPU report schema/architecture');
-  }
-  if (report.coverage !== 'all-online-logical-cpus' || !Array.isArray(report.cpus) || report.cpus.length === 0) {
+  if (report.coverage !== 'all-online-logical-cpus') {
     return unknown('The report must cover every online logical CPU');
   }
-
-  const seen = new Set();
-  for (const cpu of report.cpus) {
-    if (!cpu || !Number.isSafeInteger(cpu.logical_id) || cpu.logical_id < 0 ||
-        seen.has(cpu.logical_id) || !['intel', 'amd'].includes(cpu.vendor) ||
-        !Array.isArray(cpu.features) || cpu.features.some((feature) => typeof feature !== 'string' || !feature) ||
-        typeof cpu.xcr0 !== 'string' || !/^0x[0-9a-f]+$/i.test(cpu.xcr0)) {
-      return unknown('The report contains incomplete or malformed per-CPU CPUID/XCR0 evidence');
-    }
-    seen.add(cpu.logical_id);
+  const declaredIds = [...report.online_cpu_ids].sort((a, b) => a - b);
+  const observedIds = report.cpus.map((cpu) => cpu.logical_id).sort((a, b) => a - b);
+  if (declaredIds.length !== observedIds.length ||
+      declaredIds.some((id, index) => id !== observedIds[index])) {
+    return unknown('The report CPU records do not exactly match the declared online logical CPU set');
   }
 
   const failures = [];

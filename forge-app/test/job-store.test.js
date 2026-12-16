@@ -104,7 +104,8 @@ test('lists jobs stably and rejects symlinked or tampered records', async () => 
     const first = await createJob({ storeDirectory: data.store, ...identity });
     const second = await createJob({ storeDirectory: data.store, ...identity });
     const jobs = await listJobs({ storeDirectory: data.store });
-    assert.deepEqual(jobs.map((item) => item.id), [first.id, second.id].sort());
+    const expected = [first, second].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    assert.deepEqual(jobs.map((item) => item.id), expected.map((item) => item.id));
     await rm(join(data.store, second.id + '.json'));
     await symlink(join(data.root, 'outside.json'), join(data.store, second.id + '.json'));
     await writeFile(join(data.root, 'outside.json'), JSON.stringify(second));

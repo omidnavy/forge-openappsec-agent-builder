@@ -7,6 +7,23 @@ import { readFileSync } from 'node:fs';
 
 const reportSchema = JSON.parse(readFileSync(new URL('../schemas/runtime-cpu-report.schema.json', import.meta.url), 'utf8'));
 
+const KERNEL_FLAG_ALIASES = new Map([
+  ['pni', 'sse3'],
+  ['abm', 'lzcnt'],
+  ['sha_ni', 'sha'],
+  ['avx512_vnni', 'avx512vnni'],
+  ['avx512_bf16', 'avx512bf16'],
+  ['avx512_vbmi', 'avx512vbmi'],
+  ['avx512_vbmi2', 'avx512vbmi2'],
+  ['avx512_bitalg', 'avx512bitalg'],
+  ['avx512_vpopcntdq', 'avx512vpopcntdq'],
+  ['avx512_vp2intersect', 'avx512vp2intersect'],
+  ['avx_vnni_int8', 'avxvnniint8'],
+  ['avx_vnni_int16', 'avxvnniint16'],
+  ['avx_ifma', 'avxifma'],
+  ['avx_ne_convert', 'avxneconvert'],
+]);
+
 function parseProcCpuInfo(source) {
   const records = new Map();
   for (const block of source.trim().split(/\n\s*\n/)) {
@@ -66,7 +83,9 @@ export async function collectRuntimeCpuReport({ repositoryRoot, compiler = proce
           typeof native.amx_tile_permission !== 'boolean') {
         throw new Error(`Native CPU probe returned incomplete OS-state evidence for logical CPU ${native.logical_id}`);
       }
-      return { ...proc, xcr0: native.xcr0, amx_tile_permission: native.amx_tile_permission };
+      const features = new Set(proc.features);
+      if (BigInt(native.xcr0) !== 0n) features.add('osxsave');
+      return { ...proc, features: [...features], xcr0: native.xcr0, amx_tile_permission: native.amx_tile_permission };
     });
     const report = {
       schema_version: 1,

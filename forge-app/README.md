@@ -15,7 +15,7 @@ node forge-app/src/cli.js --help
 node forge-app/src/cli.js doctor
 node forge-app/src/cli.js catalogue
 node forge-app/src/cli.js profiles --json
-node forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json\nnode forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json\nnode forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
+node forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json\nnode forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json\nnode forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json\nnode forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
 node forge-app/src/cli.js context --product zlib-shared --output ./generated/zlib-1.4
 node forge-app/src/cli.js render --product jemalloc --cpu-profile generic --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --output ./generated/jemalloc-5.4.0
 node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --driver buildctl --output ./generated/builds

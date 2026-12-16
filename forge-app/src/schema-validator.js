@@ -27,7 +27,8 @@ export function validateJsonSchema(value, schema) {
     if (types.length) {
       type = types.find((candidate) => matchesType(current, candidate));
       if (!type) {
-        const expected = types.length === 1 ? types[0] : types.join(' or ');
+        const labels = { object: 'an object', array: 'an array', string: 'a string', integer: 'an integer', number: 'a number', boolean: 'a boolean', null: 'null' };
+        const expected = types.map((candidate) => labels[candidate] || candidate).join(' or ');
         errors.push(`${path}: must be ${expected}`);
         return;
       }

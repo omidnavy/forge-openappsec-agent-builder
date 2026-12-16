@@ -31,12 +31,12 @@ function paxRecords(b) {
   return result;
 }
 function safePath(value, allowRoot = false) {
-  if (typeof value !== 'string' || !value || value.includes('\\\\') || value.startsWith('/')) fail('unsafe tar path');
+  if (typeof value !== 'string' || !value || value.includes('\\') || value.startsWith('/')) fail('unsafe tar path');
   let normalized = value;
   // Common TAR producers prefix every member with "./". Strip only leading
   // dot-directory prefixes; embedded dot components and parent traversal stay forbidden.
   while (normalized.startsWith('./')) normalized = normalized.slice(2);
-  normalized = normalized.replace(/\\/+$/, '');
+  normalized = normalized.replace(/\/+$/, '');
   if (!normalized) {
     if (allowRoot) return '';
     fail('unsafe tar path: ' + value);

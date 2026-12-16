@@ -200,7 +200,7 @@ test('local PAX path and linkpath override inherited global values', async () =>
   const rootfs = await apply(bytes);
   assert.equal(rootfs.has('global/file'), false);
   assert.equal(rootfs.get('local/file')?.type, 'symlink');
-  assert.equal(rootfs.get('local/file')?.link, 'local-target');
+  assert.equal(rootfs.get('local/file')?.link, 'local/local-target');
 });
 
 test('PAX path takes precedence over GNU long-name metadata', async () => {

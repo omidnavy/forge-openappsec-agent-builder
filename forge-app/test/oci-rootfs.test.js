@@ -39,7 +39,7 @@ test('accepts harmless leading ./ TAR paths and the root directory entry', async
   ]));
   assert.equal(rootfs.get('usr').type, 'directory');
   assert.deepEqual(rootfs.get('usr/include/zlib.h'), { type: 'file', size: 6 });
-  assert.throws(() => resolveOciRootfsPath(rootfs, './usr/include/zlib.h'), /unsafe path/);
+  assert.equal(resolveOciRootfsPath(rootfs, './usr/include/zlib.h').path, 'usr/include/zlib.h');
 });
 
 test('continues rejecting embedded dot components and traversal after a leading ./', async () => {

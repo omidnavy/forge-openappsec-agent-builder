@@ -19,7 +19,8 @@ test('prints help without requiring a product catalogue migration', () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Forge — System Atlas Factory build engine/);
   assert.match(result.stdout, /doctor/);
-  assert.match(result.stdout, /profiles/);\n  assert.match(result.stdout, /cpu-probe/);
+  assert.match(result.stdout, /profiles/);
+  assert.match(result.stdout, /cpu-probe/);
   assert.match(result.stdout, /render/);
   assert.match(result.stdout, /build/);
 });

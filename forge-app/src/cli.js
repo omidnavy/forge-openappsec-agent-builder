@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
+import { assessRuntimeCpuCompatibility } from './runtime-cpu-compatibility.js';
 import { createBuildPlan } from './build-planner.js';
 import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from './buildkit-adapter.js';
 import { createArtifactManifest } from './artifact-manifest.js';
@@ -27,6 +28,7 @@ Usage:
   forge doctor
   forge catalogue [--json]
   forge profiles [--json]
+  forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--execute]
@@ -36,6 +38,7 @@ Commands:
   doctor      Inspect the local Forge development environment
   catalogue   Inspect product manifests and legacy product directories
   profiles    List centrally defined CPU optimization profiles
+  cpu-check   Check a complete runtime CPU/OS-state report against a profile
   context     Inspect or snapshot a declared product build context
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
@@ -105,6 +108,17 @@ async function profilesCommand(argv) {
   for (const profile of profiles) process.stdout.write(`${profile.id.padEnd(12)} ${profile.label}\n`);
   process.stdout.write('Compiler target probe APIs are available for GCC, Clang and Rust; builders must run them before use. No native-host target is permitted.\n');
   return 0;
+}
+
+async function cpuCheckCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--profile', '--report']);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error(`Unknown cpu-check option: ${key}`);
+  for (const key of ['--profile', '--report']) if (!options[key]) throw new Error('Missing required cpu-check option: ' + key);
+  const report = JSON.parse(await readFile(resolve(options['--report']), 'utf8'));
+  const result = assessRuntimeCpuCompatibility({ profileId: options['--profile'], report });
+  process.stdout.write(JSON.stringify(result, null, 2) + String.fromCharCode(10));
+  return result.status === 'compatible' ? 0 : result.status === 'incompatible' ? 3 : 4;
 }
 
 async function catalogueCommand(argv) {
@@ -388,6 +402,10 @@ export async function runCli(argv = process.argv.slice(2)) {
   }
   if (argv.length === 1 && argv[0] === 'doctor') return doctor();
   if (argv[0] === 'catalogue') return catalogueCommand(argv.slice(1));
+  if (argv[0] === 'cpu-check') {
+    try { return await cpuCheckCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write(`Forge cpu-check error: ${error.message}` + String.fromCharCode(10)); return 1; }
+  }
   if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));
   if (argv[0] === 'context') {
     try { return await contextCommand(argv.slice(1)); }

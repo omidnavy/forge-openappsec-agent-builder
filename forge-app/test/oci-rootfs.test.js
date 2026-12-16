@@ -87,6 +87,33 @@ test('continues rejecting embedded dot components and traversal after a leading 
   await assert.rejects(apply(tar([{ name: './', data: Buffer.from('x') }])), /root path may only be represented by a directory entry/);
 });
 
+test('accepts explicit directories before or after their children', async () => {
+  const rootfs = await apply(tar([
+    { name: 'before/', type: '5' },
+    { name: 'before/child', data: Buffer.from('x') },
+    { name: 'after/child', data: Buffer.from('y') },
+    { name: 'after/', type: '5' },
+  ]));
+  assert.equal(rootfs.get('before').type, 'directory');
+  assert.equal(rootfs.get('after').type, 'directory');
+  assert.equal(rootfs.get('before/child').type, 'file');
+  assert.equal(rootfs.get('after/child').type, 'file');
+});
+
+test('rejects duplicate normalized paths and file-directory collisions within one layer', async () => {
+  const invalid = [
+    tar([{ name: 'usr/include/header.h', data: Buffer.from('a') }, { name: './usr/include/header.h', data: Buffer.from('b') }]),
+    tar([{ name: 'blocked', data: Buffer.from('file') }, { name: 'blocked/child', data: Buffer.from('child') }]),
+    tar([{ name: 'blocked/child', data: Buffer.from('child') }, { name: 'blocked', data: Buffer.from('file') }]),
+    tar([{ name: 'same/', type: '5' }, { name: 'same', data: Buffer.from('file') }]),
+    tar([{ name: 'same', data: Buffer.from('file') }, { name: 'same/', type: '5' }]),
+    tar([{ name: 'link', type: '2', link: 'target' }, { name: 'link/child', data: Buffer.from('child') }]),
+  ];
+  for (const bytes of invalid) {
+    await assert.rejects(apply(bytes), /duplicate path within layer|non-directory parent|conflicts with a directory|conflicts with a non-directory/);
+  }
+});
+
 test('honors PAX size overrides when reading layer entries', async () => {
   const data = Buffer.from('payload-with-pax-size');
   const bytes = tarWithPaxSize('usr/share/forge/pax-size.txt', 1, data);

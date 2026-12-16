@@ -96,6 +96,23 @@ function applyWhiteouts(rootfs, whiteouts, opaqueDirs) {
   }
   for (const target of whiteouts) removeTree(rootfs, target);
 }
+function registerLayerPath(index, path, isDirectory) {
+  if (index.explicit.has(path)) fail('duplicate path within layer: ' + path);
+  let parent = path;
+  while (parent.includes('/')) {
+    parent = parent.slice(0, parent.lastIndexOf('/'));
+    if (index.files.has(parent)) fail('layer path has a non-directory parent: ' + parent);
+    index.directories.add(parent);
+  }
+  if (isDirectory) {
+    if (index.files.has(path)) fail('layer path conflicts with a non-directory: ' + path);
+    index.directories.add(path);
+  } else {
+    if (index.directories.has(path)) fail('layer path conflicts with a directory: ' + path);
+    index.files.add(path);
+  }
+  index.explicit.add(path);
+}
 function applyAdditions(rootfs, additions) {
   for (const [path, entry] of additions) {
     const parts = path.split('/');
@@ -123,6 +140,7 @@ function applyAdditions(rootfs, additions) {
 export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captureFiles = {} } = {}) {
   const reader = new StreamReader(stream);
   const additions = new Map(), whiteouts = [], opaqueDirs = [];
+  const pathIndex = { explicit: new Set(), files: new Set(), directories: new Set() };
   const captureLimits = new Map(Object.entries(captureFiles).map(([path, limit]) => [
     normalizeArchivePath(path.startsWith('/') ? path.slice(1) : path), limit
   ]));
@@ -175,7 +193,7 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
       if (size) fail('directory entry contains data');
       // "./" denotes the root directory itself; it is already implicit.
       if (path) {
-        if (additions.has(path)) fail('duplicate path within layer: ' + path);
+        registerLayerPath(pathIndex, path, true);
         additions.set(path, { type: 'directory', size: 0 });
       }
       await reader.skip(padded);
@@ -195,7 +213,7 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
         await reader.skip(padded);
         continue;
       }
-      if (additions.has(path)) fail('duplicate path within layer: ' + path);
+      registerLayerPath(pathIndex, path, false);
       if (captureLimits.has(path)) {
         const limit = captureLimits.get(path);
         if (size > limit) fail('captured file exceeds configured limit: ' + path);
@@ -209,13 +227,13 @@ export async function applyOciLayerTarStream(stream, rootfs = new Map(), { captu
     } else if (type === '2') {
       if (size !== 0) fail('symlink entry contains data');
       const resolved = resolveSymlink(path, link);
-      if (additions.has(path)) fail('duplicate path within layer: ' + path);
+      registerLayerPath(pathIndex, path, false);
       additions.set(path, { type: 'symlink', size: 0, link: resolved });
       await reader.skip(padded);
     } else if (type === '1') {
       if (size !== 0) fail('hardlink entry contains data');
       const target = normalizeArchivePath(link);
-      if (additions.has(path)) fail('duplicate path within layer: ' + path);
+      registerLayerPath(pathIndex, path, false);
       additions.set(path, { type: 'hardlink', size: 0, link: target });
       await reader.skip(padded);
     } else {

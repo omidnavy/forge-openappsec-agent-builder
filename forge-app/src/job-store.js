@@ -1,0 +1,158 @@
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+
+export const JOB_STATES = Object.freeze(['queued', 'preparing', 'running', 'verifying', 'cancelling', 'succeeded', 'failed', 'cancelled']);
+const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
+const TRANSITIONS = Object.freeze({
+  queued: new Set(['preparing', 'cancelled']),
+  preparing: new Set(['running', 'failed', 'cancelled']),
+  running: new Set(['verifying', 'cancelling', 'failed']),
+  verifying: new Set(['succeeded', 'failed']),
+  cancelling: new Set(['cancelled', 'failed']),
+  succeeded: new Set(), failed: new Set(), cancelled: new Set(),
+});
+const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const locks = new Map();
+const now = () => new Date().toISOString();
+
+function assertJobId(id) {
+  if (typeof id !== 'string' || !ID_PATTERN.test(id)) throw new Error('Invalid Forge job ID');
+}
+function assertStoreInfo(info) {
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Forge job store must be a real directory, not a symlink');
+}
+async function ensureStore(directory) {
+  const root = resolve(directory);
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  assertStoreInfo(await lstat(root));
+  return root;
+}
+function jobPath(root, id) { assertJobId(id); return join(root, id + '.json'); }
+function validateIdentity({ product, version, buildIdentity }) {
+  if (typeof product !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(product)) throw new Error('Invalid Forge job product ID');
+  if (typeof version !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/.test(version)) throw new Error('Invalid Forge job upstream version');
+  if (typeof buildIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(buildIdentity)) throw new Error('Invalid Forge job build identity');
+}
+function validateRecord(record, expectedId) {
+  if (!record || record.schema_version !== 1 || record.id !== expectedId || !ID_PATTERN.test(record.id) ||
+      !JOB_STATES.includes(record.state) || typeof record.product !== 'string' || typeof record.version !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(record.build_identity || '') || typeof record.created_at !== 'string' ||
+      typeof record.updated_at !== 'string' || !Array.isArray(record.events) || record.events.length < 1 || record.events.length > 16) {
+    throw new Error('Invalid or unsupported Forge job record');
+  }
+  if (record.state === 'succeeded' && (!record.result || typeof record.result !== 'object')) throw new Error('Succeeded Forge job is missing its result');
+  if (record.state === 'failed' && (!record.failure || typeof record.failure !== 'object')) throw new Error('Failed Forge job is missing structured failure evidence');
+  return record;
+}
+async function readRecord(root, id) {
+  const path = jobPath(root, id);
+  const info = await lstat(path);
+  if (!info.isFile() || info.isSymbolicLink()) throw new Error('Forge job record must be a regular file');
+  return validateRecord(JSON.parse(await readFile(path, 'utf8')), id);
+}
+async function atomicWrite(path, value) {
+  const temporary = path + '.' + randomUUID() + '.tmp';
+  let handle;
+  try {
+    handle = await open(temporary, 'wx', 0o600);
+    await handle.writeFile(JSON.stringify(value, null, 2) + '\n', 'utf8');
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await rename(temporary, path);
+  } catch (error) {
+    if (handle) await handle.close().catch(() => {});
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+async function withJobLock(key, operation) {
+  const previous = locks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolvePromise) => { release = resolvePromise; });
+  locks.set(key, current);
+  await previous;
+  try { return await operation(); }
+  finally {
+    release();
+    if (locks.get(key) === current) locks.delete(key);
+  }
+}
+
+/** Persist only non-secret job identity. Plans, credentials, env and raw output are excluded. */
+export async function createJob({ storeDirectory, product, version, buildIdentity }) {
+  validateIdentity({ product, version, buildIdentity });
+  const root = await ensureStore(storeDirectory);
+  const id = randomUUID();
+  const timestamp = now();
+  const record = {
+    schema_version: 1, id, state: 'queued', product, version, build_identity: buildIdentity,
+    created_at: timestamp, updated_at: timestamp, result: null, failure: null,
+    events: [{ at: timestamp, type: 'created', state: 'queued' }],
+  };
+  await atomicWrite(jobPath(root, id), record);
+  return record;
+}
+export async function getJob({ storeDirectory, jobId }) {
+  return readRecord(await ensureStore(storeDirectory), jobId);
+}
+export async function listJobs({ storeDirectory }) {
+  const root = await ensureStore(storeDirectory);
+  const names = (await readdir(root)).filter((name) => name.endsWith('.json') && ID_PATTERN.test(name.slice(0, -5))).sort();
+  const records = [];
+  for (const name of names) records.push(await readRecord(root, name.slice(0, -5)));
+  return records.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+}
+export async function transitionJob({ storeDirectory, jobId, nextState, expectedState, stage, result, failure }) {
+  assertJobId(jobId);
+  if (!JOB_STATES.includes(nextState)) throw new Error('Unknown Forge job state: ' + nextState);
+  const root = await ensureStore(storeDirectory);
+  const path = jobPath(root, jobId);
+  return withJobLock(path, async () => {
+    const current = await readRecord(root, jobId);
+    if (expectedState !== undefined && current.state !== expectedState) throw new Error('Forge job state conflict: expected ' + expectedState + ', found ' + current.state);
+    if (!TRANSITIONS[current.state].has(nextState)) throw new Error('Illegal Forge job transition: ' + current.state + ' -> ' + nextState);
+    if (stage !== undefined && (typeof stage !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(stage))) throw new Error('Invalid Forge job stage');
+    let safeResult = null;
+    if (result !== undefined) {
+      const encoded = JSON.stringify(result);
+      if (!encoded || Buffer.byteLength(encoded) > 65536) throw new Error('Forge job result must be JSON data no larger than 64 KiB');
+      safeResult = JSON.parse(encoded);
+      if (!safeResult || typeof safeResult !== 'object' || Array.isArray(safeResult)) throw new Error('Forge job result must be a JSON object');
+    }
+    let safeFailure = null;
+    if (failure !== undefined) {
+      if (!failure || typeof failure !== 'object' || Array.isArray(failure) || typeof failure.code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(failure.code)) {
+        throw new Error('Forge job failure requires a stable structured error code');
+      }
+      safeFailure = { code: failure.code };
+      if (failure.stage !== undefined) {
+        if (typeof failure.stage !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(failure.stage)) throw new Error('Invalid Forge job failure stage');
+        safeFailure.stage = failure.stage;
+      }
+      if (failure.exit_code !== undefined) {
+        if (!Number.isInteger(failure.exit_code)) throw new Error('Invalid Forge job failure exit code');
+        safeFailure.exit_code = failure.exit_code;
+      }
+      if (failure.signal !== undefined) {
+        if (typeof failure.signal !== 'string' || !/^SIG[A-Z0-9]{1,16}$/.test(failure.signal)) throw new Error('Invalid Forge job failure signal');
+        safeFailure.signal = failure.signal;
+      }
+    }
+    if (nextState === 'succeeded' && safeResult === null) throw new Error('A succeeded Forge job requires a result object');
+    if (nextState === 'failed' && safeFailure === null) throw new Error('A failed Forge job requires structured failure evidence');
+    const timestamp = now();
+    const updated = {
+      ...current, state: nextState, updated_at: timestamp,
+      ...(stage === undefined ? {} : { stage }),
+      ...(nextState === 'succeeded' ? { result: safeResult } : {}),
+      ...(nextState === 'failed' ? { failure: safeFailure } : {}),
+      events: [...current.events, { at: timestamp, type: 'state_changed', from: current.state, to: nextState, ...(stage === undefined ? {} : { stage }) }],
+    };
+    validateRecord(updated, jobId);
+    await atomicWrite(path, updated);
+    return updated;
+  });
+}
+export function isTerminalJobState(state) { return TERMINAL.has(state); }

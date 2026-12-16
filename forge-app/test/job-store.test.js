@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createJob, getJob, isTerminalJobState, listJobs, transitionJob } from '../src/job-store.js';
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), 'forge-jobs-'));
+  return { root, store: join(root, 'jobs'), cleanup: () => rm(root, { recursive: true, force: true }) };
+}
+const identity = { product: 'zlib', version: '1.4', buildIdentity: 'a'.repeat(64) };
+
+test('creates a durable queued record with stable identity and creation event', async () => {
+  const data = await fixture();
+  try {
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    assert.match(job.id, /^[0-9a-f-]{36}$/);
+    assert.equal(job.state, 'queued');
+    assert.equal(job.events[0].type, 'created');
+    assert.deepEqual(await getJob({ storeDirectory: data.store, jobId: job.id }), job);
+  } finally { await data.cleanup(); }
+});
+
+test('rejects invalid identity fields and persists no caller-supplied arbitrary data', async () => {
+  const data = await fixture();
+  try {
+    await assert.rejects(createJob({ storeDirectory: data.store, ...identity, product: '../secret' }), /product ID/);
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    const text = await readFile(join(data.store, job.id + '.json'), 'utf8');
+    assert.equal(text.includes('environment'), false);
+    assert.equal(text.includes('password'), false);
+  } finally { await data.cleanup(); }
+});
+
+test('enforces legal transitions and records ordered durable event history', async () => {
+  const data = await fixture();
+  try {
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    await assert.rejects(transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'running' }), /Illegal Forge job transition/);
+    const preparing = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'preparing', stage: 'snapshot' });
+    const running = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'running', expectedState: 'preparing', stage: 'build' });
+    const verifying = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'verifying', stage: 'oci_verify' });
+    const succeeded = await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'succeeded', result: { manifest_digest: 'sha256:' + 'b'.repeat(64) } });
+    assert.equal(preparing.events.length, 2);
+    assert.equal(running.events.length, 3);
+    assert.equal(verifying.events.length, 4);
+    assert.equal(succeeded.events.length, 5);
+    assert.equal((await getJob({ storeDirectory: data.store, jobId: job.id })).state, 'succeeded');
+    assert.equal(isTerminalJobState('succeeded'), true);
+    await assert.rejects(transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'queued' }), /Illegal Forge job transition/);
+  } finally { await data.cleanup(); }
+});
+
+test('supports queued cancellation and structured failure without raw stderr', async () => {
+  const data = await fixture();
+  try {
+    const cancelled = await createJob({ storeDirectory: data.store, ...identity });
+    await transitionJob({ storeDirectory: data.store, jobId: cancelled.id, nextState: 'cancelled' });
+    assert.equal(isTerminalJobState((await getJob({ storeDirectory: data.store, jobId: cancelled.id })).state), true);
+    const failed = await createJob({ storeDirectory: data.store, ...identity });
+    await transitionJob({ storeDirectory: data.store, jobId: failed.id, nextState: 'preparing' });
+    const record = await transitionJob({
+      storeDirectory: data.store, jobId: failed.id, nextState: 'failed',
+      failure: { code: 'BUILD_PREPARATION_FAILED', stage: 'snapshot', exit_code: 2, stderr: 'secret=do-not-store' },
+    });
+    assert.deepEqual(record.failure, { code: 'BUILD_PREPARATION_FAILED', stage: 'snapshot', exit_code: 2 });
+    assert.equal(JSON.stringify(record).includes('do-not-store'), false);
+  } finally { await data.cleanup(); }
+});
+
+test('requires result and failure evidence for terminal states', async () => {
+  const data = await fixture();
+  try {
+    const succeeded = await createJob({ storeDirectory: data.store, ...identity });
+    await transitionJob({ storeDirectory: data.store, jobId: succeeded.id, nextState: 'preparing' });
+    await transitionJob({ storeDirectory: data.store, jobId: succeeded.id, nextState: 'running' });
+    await transitionJob({ storeDirectory: data.store, jobId: succeeded.id, nextState: 'verifying' });
+    await assert.rejects(transitionJob({ storeDirectory: data.store, jobId: succeeded.id, nextState: 'succeeded' }), /requires a result/);
+    const failed = await createJob({ storeDirectory: data.store, ...identity });
+    await transitionJob({ storeDirectory: data.store, jobId: failed.id, nextState: 'preparing' });
+    await assert.rejects(transitionJob({ storeDirectory: data.store, jobId: failed.id, nextState: 'failed' }), /requires structured failure/);
+  } finally { await data.cleanup(); }
+});
+
+test('detects optimistic conflicts and serializes concurrent transitions', async () => {
+  const data = await fixture();
+  try {
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    const attempts = await Promise.allSettled([
+      transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'preparing', expectedState: 'queued' }),
+      transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'preparing', expectedState: 'queued' }),
+    ]);
+    assert.equal(attempts.filter((item) => item.status === 'fulfilled').length, 1);
+    assert.equal(attempts.filter((item) => item.status === 'rejected').length, 1);
+    assert.equal((await getJob({ storeDirectory: data.store, jobId: job.id })).events.length, 2);
+  } finally { await data.cleanup(); }
+});
+
+test('lists jobs stably and rejects symlinked or tampered records', async () => {
+  const data = await fixture();
+  try {
+    const first = await createJob({ storeDirectory: data.store, ...identity });
+    const second = await createJob({ storeDirectory: data.store, ...identity });
+    const jobs = await listJobs({ storeDirectory: data.store });
+    assert.deepEqual(jobs.map((item) => item.id), [first.id, second.id].sort());
+    await rm(join(data.store, second.id + '.json'));
+    await symlink(join(data.root, 'outside.json'), join(data.store, second.id + '.json'));
+    await writeFile(join(data.root, 'outside.json'), JSON.stringify(second));
+    await assert.rejects(getJob({ storeDirectory: data.store, jobId: second.id }), /regular file/);
+    await rm(join(data.store, first.id + '.json'));
+    await writeFile(join(data.store, first.id + '.json'), '{"schema_version":99}');
+    await assert.rejects(getJob({ storeDirectory: data.store, jobId: first.id }), /Invalid or unsupported/);
+    const linkRoot = join(data.root, 'linked-store');
+    await mkdir(linkRoot);
+    const symlinkRoot = join(data.root, 'store-link');
+    await symlink(linkRoot, symlinkRoot);
+    await assert.rejects(listJobs({ storeDirectory: symlinkRoot }), /real directory/);
+  } finally { await data.cleanup(); }
+});

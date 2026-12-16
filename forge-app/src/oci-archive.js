@@ -245,7 +245,7 @@ async function indexTarFile(handle, fileSize) {
     }
     const padded = Math.ceil(size / STREAM_BLOCK) * STREAM_BLOCK;
     if (!Number.isSafeInteger(padded) || offset + padded > fileSize) fail('truncated tar entry');
-    const path = safePath(meta.path || longName || headerName);
+    const path = safePath(meta.path || longName || headerName, type === '5');
     longName = null;
     if (type === '5') {
       if (size) fail('directory entry has data');

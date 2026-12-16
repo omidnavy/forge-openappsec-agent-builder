@@ -232,6 +232,16 @@ test('rejects empty PAX path and linkpath overrides instead of falling back to T
   })), /unsafe path/);
 });
 
+test('rejects NUL bytes in PAX paths and link targets', async () => {
+  await assert.rejects(apply(tarWithPaxRecord('path', 'bad\\0path')), /unsafe path/);
+  await assert.rejects(apply(tarWithPaxRecord('linkpath', 'bad\\0target', {
+    name: 'dir/link', type: '2',
+  })), /unsafe symlink target/);
+  await assert.rejects(apply(tarWithPaxRecord('linkpath', 'bad\\0target', {
+    name: 'hardlink', type: '1',
+  })), /unsafe path/);
+});
+
 test('rejects malformed UTF-8 in PAX metadata instead of replacing bytes', async () => {
   const invalid = paxRawRecord('path', Buffer.from([0xc3, 0x28]));
   await assert.rejects(apply(tarWithRawPax(invalid)), /invalid UTF-8 PAX metadata/);

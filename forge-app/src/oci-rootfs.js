@@ -19,7 +19,7 @@ function number(bytes, label) {
   return value;
 }
 function normalizeArchivePath(value) {
-  if (typeof value !== 'string' || !value || value.startsWith('/') || value.includes('\\')) fail('unsafe path');
+  if (typeof value !== 'string' || !value || value.includes('\0') || value.startsWith('/') || value.includes('\\')) fail('unsafe path');
   // TAR producers commonly prefix every entry with "./". Strip only harmless
   // leading prefixes; embedded dot components and all parent traversal remain invalid.
   let normalized = value;
@@ -82,7 +82,7 @@ class StreamReader {
   async end() { await this.fill(1); return this.done && this.buffer.length === 0; }
 }
 function resolveSymlink(path, target) {
-  if (typeof target !== 'string' || !target || target.includes('\\')) fail('unsafe symlink target for ' + path);
+  if (typeof target !== 'string' || !target || target.includes('\0') || target.includes('\\')) fail('unsafe symlink target for ' + path);
   const stack = target.startsWith('/') ? [] : path.split('/').slice(0, -1);
   for (const part of target.split('/')) {
     if (!part || part === '.') continue;

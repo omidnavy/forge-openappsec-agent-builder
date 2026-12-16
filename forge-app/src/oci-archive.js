@@ -13,6 +13,18 @@ function octal(b, label) {
   if (!Number.isSafeInteger(n)) fail('tar ' + label + ' too large');
   return n;
 }
+
+function tarNumber(b, label) {
+  if (b[0] & 0x80) {
+    if (b[0] & 0x40) fail('negative tar ' + label);
+    let value = BigInt(b[0] & 0x7f);
+    for (let i = 1; i < b.length; i++) value = (value << 8n) | BigInt(b[i]);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) fail('tar ' + label + ' too large');
+    return Number(value);
+  }
+  return octal(b, label);
+}
+
 function paxRecords(b) {
   const result = {};
   let offset = 0;
@@ -73,7 +85,7 @@ function readTar(archive) {
     if (sum !== expected) fail('tar header checksum mismatch');
     const name = field(h.subarray(0, 100)), prefix = field(h.subarray(345, 500));
     const headerName = prefix ? prefix + '/' + name : name;
-    const headerSize = octal(h.subarray(124, 136), 'entry size');
+    const headerSize = tarNumber(h.subarray(124, 136), 'entry size');
     const type = h[156] === 0 ? '0' : String.fromCharCode(h[156]);
     if (type === 'x' || type === 'g' || type === 'L') {
       const paddedMetadata = Math.ceil(headerSize / BLOCK) * BLOCK;
@@ -241,7 +253,7 @@ async function indexTarFile(handle, fileSize) {
     if (sum !== expected) fail('tar header checksum mismatch');
     const name = field(header.subarray(0, 100)), prefix = field(header.subarray(345, 500));
     const headerName = prefix ? prefix + '/' + name : name;
-    const headerSize = octal(header.subarray(124, 136), 'entry size');
+    const headerSize = tarNumber(header.subarray(124, 136), 'entry size');
     const type = header[156] === 0 ? '0' : String.fromCharCode(header[156]);
     const dataOffset = offset;
     if (type === 'x' || type === 'g' || type === 'L') {

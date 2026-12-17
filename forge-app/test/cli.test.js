@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { createJob, transitionJob } from '../src/job-store.js';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cli = resolve(appRoot, 'src', 'cli.js');
@@ -111,4 +114,61 @@ test('build command requires explicit execution when a custom job store is suppl
   );
   assert.equal(result.status, 1);
   assert.match(result.stderr, /--job-store requires --execute/);
+});
+
+
+test('jobs list and show expose durable records through read-only JSON commands', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-jobs-'));
+  const store = join(root, 'jobs');
+  try {
+    const first = await createJob({
+      storeDirectory: store,
+      product: 'zlib',
+      version: '1.4',
+      buildIdentity: 'a'.repeat(64),
+    });
+    const second = await createJob({
+      storeDirectory: store,
+      product: 'jemalloc',
+      version: '5.4.0',
+      buildIdentity: 'b'.repeat(64),
+    });
+    await transitionJob({
+      storeDirectory: store,
+      jobId: second.id,
+      nextState: 'preparing',
+      stage: 'preparing',
+    });
+    await transitionJob({
+      storeDirectory: store,
+      jobId: second.id,
+      nextState: 'failed',
+      stage: 'preparing',
+      failure: { code: 'BUILD_PREPARATION_FAILED', stage: 'preparing' },
+    });
+
+    const listed = run('jobs', 'list', '--store', store, '--json');
+    assert.equal(listed.status, 0, listed.stderr);
+    const jobs = JSON.parse(listed.stdout);
+    assert.deepEqual(jobs.map((job) => job.id), [first.id, second.id]);
+    assert.deepEqual(jobs.map((job) => job.state), ['queued', 'failed']);
+
+    const shown = run('jobs', 'show', '--store', store, '--id', second.id, '--json');
+    assert.equal(shown.status, 0, shown.stderr);
+    const job = JSON.parse(shown.stdout);
+    assert.equal(job.id, second.id);
+    assert.equal(job.failure.code, 'BUILD_PREPARATION_FAILED');
+    assert.equal(job.events.at(-1).to, 'failed');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('jobs commands require an explicit store and valid job action', () => {
+  const missingStore = run('jobs', 'list');
+  assert.equal(missingStore.status, 1);
+  assert.match(missingStore.stderr, /Missing required option: --store/);
+  const unknown = run('jobs', 'remove', '--store', 'unused');
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /Usage: forge jobs/);
 });

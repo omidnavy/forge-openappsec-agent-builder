@@ -16,6 +16,7 @@ import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
 import { executeBuildPlan } from './build-executor.js';
+import { getJob, listJobs } from './job-store.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -34,6 +35,8 @@ Usage:
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
+  forge jobs list --store DIRECTORY [--json]
+  forge jobs show --store DIRECTORY --id JOB_ID [--json]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -45,6 +48,7 @@ Commands:
   context     Inspect or snapshot a declared product build context
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
+  jobs        Inspect durable build-job records (read-only)
   plan        Produce a non-executable, compatibility-checked build plan
 
 BuildKit OCI export supports provider dependency graphs with digest-pinned named contexts; use --execute to run builds.
@@ -166,7 +170,7 @@ async function catalogueCommand(argv) {
 
 function parseOptions(argv) {
   const options = {};
-  const flags = new Set(['--include-optional', '--execute']);
+  const flags = new Set(['--include-optional', '--execute', '--json']);
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
     if (flags.has(key)) { options[key] = true; continue; }
@@ -177,6 +181,64 @@ function parseOptions(argv) {
     options[key] = argv[++index];
   }
   return options;
+}
+
+
+async function jobsCommand(argv) {
+  const action = argv[0];
+  if (!['list', 'show'].includes(action)) {
+    throw new Error('Usage: forge jobs list --store DIRECTORY [--json] | forge jobs show --store DIRECTORY --id JOB_ID [--json]');
+  }
+  const options = parseOptions(argv.slice(1));
+  const allowed = action === 'list'
+    ? new Set(['--store', '--json'])
+    : new Set(['--store', '--id', '--json']);
+  for (const key of Object.keys(options)) {
+    if (!allowed.has(key)) throw new Error('Unknown jobs ' + action + ' option: ' + key);
+  }
+  if (!options['--store']) throw new Error('Missing required option: --store');
+  const storeDirectory = resolve(options['--store']);
+
+  if (action === 'list') {
+    const jobs = await listJobs({ storeDirectory });
+    if (options['--json'] === true) {
+      process.stdout.write(JSON.stringify(jobs, null, 2) + String.fromCharCode(10));
+      return 0;
+    }
+    process.stdout.write('Forge jobs: ' + jobs.length + String.fromCharCode(10));
+    for (const job of jobs) {
+      const stage = job.stage ? ' stage=' + job.stage : '';
+      process.stdout.write(
+        job.id + '  ' + job.state.padEnd(10) + '  ' +
+        job.product + '@' + job.version + stage + '  updated=' + job.updated_at +
+        String.fromCharCode(10)
+      );
+    }
+    return 0;
+  }
+
+  if (!options['--id']) throw new Error('Missing required option: --id');
+  const job = await getJob({ storeDirectory, jobId: options['--id'] });
+  if (options['--json'] === true) {
+    process.stdout.write(JSON.stringify(job, null, 2) + String.fromCharCode(10));
+    return 0;
+  }
+  process.stdout.write('Job: ' + job.id + String.fromCharCode(10));
+  process.stdout.write('State: ' + job.state + String.fromCharCode(10));
+  process.stdout.write('Product: ' + job.product + '@' + job.version + String.fromCharCode(10));
+  process.stdout.write('Build identity: ' + job.build_identity + String.fromCharCode(10));
+  process.stdout.write('Created: ' + job.created_at + String.fromCharCode(10));
+  process.stdout.write('Updated: ' + job.updated_at + String.fromCharCode(10));
+  if (job.stage) process.stdout.write('Stage: ' + job.stage + String.fromCharCode(10));
+  if (job.result) process.stdout.write('Result: ' + JSON.stringify(job.result) + String.fromCharCode(10));
+  if (job.failure) process.stdout.write('Failure: ' + JSON.stringify(job.failure) + String.fromCharCode(10));
+  process.stdout.write('Events:' + String.fromCharCode(10));
+  for (const event of job.events) {
+    process.stdout.write('  ' + event.at + '  ' + event.type + '  ' +
+      (event.to ? event.from + ' -> ' + event.to : (event.state || '')) +
+      String.fromCharCode(10));
+  }
+  return 0;
 }
 
 async function contextCommand(argv) {
@@ -409,6 +471,10 @@ export async function runCli(argv = process.argv.slice(2)) {
     catch (error) { process.stderr.write(`Forge cpu-check error: ${error.message}` + String.fromCharCode(10)); return 1; }
   }
   if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));
+  if (argv[0] === 'jobs') {
+    try { return await jobsCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write('Forge jobs error: ' + error.message + String.fromCharCode(10)); return 1; }
+  }
   if (argv[0] === 'context') {
     try { return await contextCommand(argv.slice(1)); }
     catch (error) { process.stderr.write(`Forge context error: ${error.message}\n`); return 1; }

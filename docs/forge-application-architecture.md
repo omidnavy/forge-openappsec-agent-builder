@@ -139,7 +139,7 @@ The CLI and API call the same core services. The API is authenticated and must n
 The current `forge build` command is an initial local execution path, not a production build pipeline: broader artifact inspection and product validation, signed provenance, runtime compatibility enforcement and full artifact-kind support must land before production use.
 
 
-The first scheduler primitive is implemented in `forge-app/src/job-scheduler.js`. It bounds in-process concurrency, admits jobs FIFO, persists lifecycle transitions through the job store, and supports queued/running cancellation. It does not yet schedule dependency graphs in parallel or recover queued/running work after process restart. The runner callback is responsible for propagating the provided AbortSignal to active work.
+The scheduler and dependency-aware DAG executor are integrated into `forge build --execute`. The read-only `forge jobs list` and `forge jobs show` commands inspect durable job records and bounded event history in text or JSON form. These commands do not cancel active work: cancellation remains attached to the scheduler instance that owns the BuildKit process. Restart recovery and cross-process coordination remain outstanding.
 
 
 ### Dependency-aware scheduler integration
@@ -148,4 +148,4 @@ The forge build execution path now drives the file-backed scheduler through a de
 
 The CLI exposes --concurrency N and optional --job-store DIRECTORY for explicit execution. By default, job records live under the selected output directory. Successful job records retain only allowlisted artifact digest/kind fields; paths and execution details remain in the returned process result, not the durable record. A failed graph node is recorded as failed, while other active/queued nodes are cancelled and awaited before the original error is returned.
 
-This integration does not add process restart recovery, cross-process coordination, durable queue replay, an HTTP job API, or interactive job inspection/cancellation. The DAG executor requires a fresh output directory for each artifact identity because artifact creation continues to refuse overwriting existing files.
+This integration does not add process restart recovery, cross-process coordination, durable queue replay, an HTTP job API, or interactive cancellation. Read-only job inspection is available through the CLI. The DAG executor requires a fresh output directory for each artifact identity because artifact creation continues to refuse overwriting existing files.

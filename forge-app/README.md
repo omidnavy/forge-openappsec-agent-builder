@@ -89,11 +89,18 @@ Implemented: a BuildKit adapter for `oci-image` and `provider` products, includi
 Not yet implemented: Buildah adapter, broader artifact inspection/validation and export metadata, signing/provenance, automatic native CPU probing and deployment-time CPU/OS-state enforcement, and HTTP API. The new `cpu-check` command assesses externally collected, complete runtime reports but does not collect CPUID/XCR0 data itself.
 
 
-## Bounded in-process job scheduling
+## Durable job inspection
 
-The job orchestration layer now includes a FIFO scheduler over the file-backed job store. It enforces a configured concurrency limit (1–64), persists queued/preparing/running/verifying/terminal transitions, supports queued cancellation and running cancellation through an AbortSignal, and stores only allowlisted result or structured failure evidence. The runner receives the AbortSignal and must pass it to cancellable operations such as the BuildKit adapter.
+The file-backed job store supports read-only CLI inspection:
 
-This scheduler is an in-process primitive, not yet wired into `forge build` or exposed through CLI/HTTP. Queue ownership and concurrency are process-local; there is no cross-process coordination, restart recovery, dependency-aware parallel graph execution, or durable queue replay yet.
+```sh
+node forge-app/src/cli.js jobs list --store ./forge-output/jobs
+node forge-app/src/cli.js jobs show --store ./forge-output/jobs --id JOB_UUID
+node forge-app/src/cli.js jobs list --store ./forge-output/jobs --json
+node forge-app/src/cli.js jobs show --store ./forge-output/jobs --id JOB_UUID --json
+```
+
+The list command shows job ID, state, product/version, current stage and update time. The show command displays the non-secret job record and bounded state-event history. JSON output is available for automation. These commands do not expose local artifact paths, process environments, credentials or raw process output. They are read-only; active-job cancellation remains owned by the scheduler instance running the build.
 
 
 ## Dependency-aware build scheduling
@@ -102,4 +109,4 @@ The explicit forge build execution path now uses the persisted job scheduler to 
 
 The CLI accepts --concurrency N and optional --job-store DIRECTORY with --execute. By default, job records are stored in the jobs subdirectory of the selected output directory. Completed jobs retain allowlisted artifact digests and kind metadata, not build plans, credentials, environment variables, process output or local artifact paths. A failed node is marked failed and other active/queued graph nodes are cancelled. The executor waits for active BuildKit client cancellation to settle before returning the original failure.
 
-The scheduler remains in-process and FIFO. Concurrency applies only to dependency-ready nodes; dependency ordering and artifact handoff remain enforced. This is not restart recovery, cross-process locking, a resumable queue, or CLI/API job inspection and cancellation. Do not share one job store between concurrent Forge processes. Output artifact paths remain deterministic and existing outputs are not overwritten.
+The scheduler remains in-process and FIFO. Concurrency applies only to dependency-ready nodes; dependency ordering and artifact handoff remain enforced. Read-only CLI job listing and details are available through `forge jobs list` and `forge jobs show`; separate-process cancellation is not exposed. This is not restart recovery, cross-process locking, or a resumable queue. Do not share one job store between concurrent Forge processes. Output artifact paths remain deterministic and existing outputs are not overwritten.

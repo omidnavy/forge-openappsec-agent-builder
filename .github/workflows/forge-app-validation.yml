@@ -62,7 +62,7 @@ jobs:
           docker buildx create --name "$builder" --driver docker-container --use --bootstrap
           trap 'docker buildx rm --force "$builder" >/dev/null 2>&1 || true' EXIT
           node forge-app/src/cli.js generate --product zlib-shared --cpu-profile generic --output "$FORGE_REFERENCE_OUTPUT"
-          node forge-app/src/cli.js image --context "$FORGE_REFERENCE_OUTPUT" --tag forge-reference-zlib:ci --oci-archive "$FORGE_REFERENCE_ARCHIVE"
+          node forge-app/src/cli.js image --context "$FORGE_REFERENCE_OUTPUT" --tag forge-reference-zlib:ci --oci-archive "$FORGE_REFERENCE_ARCHIVE" | tee "$RUNNER_TEMP/forge-reference-zlib-build.json"
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
@@ -92,7 +92,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: forge-reference-zlib-oci
-          path: ${{ runner.temp }}/forge-reference-zlib.oci.tar
+          path: |
+            ${{ runner.temp }}/forge-reference-zlib.oci.tar
+            ${{ runner.temp }}/forge-reference-zlib-build.json
           if-no-files-found: error
           retention-days: 7
       - name: Generate and inspect a multi-context APISIX reference

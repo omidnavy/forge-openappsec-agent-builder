@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { createJob, getJob, recordJobProgress, transitionJob } from '../src/job-store.js';
 import { createJobScheduler } from '../src/job-scheduler.js';
@@ -368,5 +368,59 @@ test('jobs recover refuses stale writer locks with mismatched or unavailable PID
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  }
+});
+
+
+test('image command passes generated reference and named contexts to Buildx', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-image-'));
+  const context = join(root, 'generated');
+  const runtime = join(root, 'runtime');
+  const bin = join(root, 'bin');
+  const dockerArgs = join(root, 'docker-args.txt');
+  const buildContexts = join(root, 'build-contexts.json');
+  try {
+    await Promise.all([mkdir(context), mkdir(runtime), mkdir(bin)]);
+    await writeFile(join(context, 'Containerfile'), [
+      'FROM scratch',
+      'COPY --from=runtime /usr/local/lib/ /usr/local/lib/',
+      '',
+    ].join('\n'));
+    await writeFile(buildContexts, JSON.stringify({ runtime }));
+    const docker = join(bin, 'docker');
+    await writeFile(docker, '#!/bin/sh\nprintf "%s\n" "$@" > "$FORGE_DOCKER_ARGS"\n');
+    await chmod(docker, 0o755);
+
+    const result = spawnSync(process.execPath, [
+      cli,
+      'image',
+      '--context', context,
+      '--tag', 'local/forge/apisix:test',
+      '--platform', 'linux/amd64',
+      '--build-contexts', buildContexts,
+    ], {
+      cwd: resolve(appRoot, '..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: bin + ':' + process.env.PATH,
+        FORGE_DOCKER_ARGS: dockerArgs,
+      },
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    const summary = JSON.parse(result.stdout);
+    assert.equal(summary.status, 'built');
+    assert.deepEqual(summary.required_build_contexts, ['runtime']);
+    const args = (await readFile(dockerArgs, 'utf8')).trim().split('\n');
+    assert.equal(args[0], 'buildx');
+    assert.equal(args[1], 'build');
+    assert.ok(args.includes('--platform'));
+    assert.ok(args.includes('linux/amd64'));
+    assert.ok(args.includes('--build-context'));
+    assert.ok(args.includes('runtime=' + runtime));
+    assert.ok(args.includes('--load'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

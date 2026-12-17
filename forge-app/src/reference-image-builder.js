@@ -270,7 +270,7 @@ async function removeIncompleteOciArchive(invocation) {
 /** Run Podman or Docker Buildx without a shell; outputs are verified before success. */
 export async function executeReferenceImageBuild(invocation, {
   spawnImpl = spawn,
-  stdio = 'inherit',
+  stdio = ['inherit', 2, 2],
   signal,
 } = {}) {
   if (!invocation || !['podman', 'docker'].includes(invocation.command) ||

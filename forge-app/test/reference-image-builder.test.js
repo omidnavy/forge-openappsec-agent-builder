@@ -485,3 +485,102 @@ test('removes an OCI archive when post-build verification fails', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('prepares Podman build, push and OCI archive commands with named contexts', async () => {
+  const data = await fixture();
+  const output = join(data.root, 'archives');
+  await mkdir(output);
+  const archive = join(output, 'demo.oci.tar');
+  try {
+    const invocation = await prepareReferenceImageBuild({
+      engine: 'podman',
+      contextDirectory: data.context,
+      tag: 'registry.example.test/forge/demo:generic',
+      buildArgs: ['BUILD_JOBS=4', 'CPU_TARGET=generic'],
+      buildContexts: {
+        runtime: 'docker-image://localhost/forge/runtime:generic',
+        'runtime-dev': data.runtime,
+        spoa: data.runtime,
+      },
+      ociArchive: archive,
+      cwd: data.root,
+    });
+    assert.equal(invocation.engine, 'podman');
+    assert.equal(invocation.command, 'podman');
+    assert.equal(invocation.args[0], 'build');
+    assert.ok(invocation.args.includes('--format'));
+    assert.ok(invocation.args.includes('oci'));
+    assert.ok(invocation.args.includes('--platform'));
+    assert.ok(invocation.args.includes('linux/amd64'));
+    assert.ok(invocation.args.includes('BUILD_JOBS=4'));
+    assert.ok(invocation.args.includes('CPU_TARGET=generic'));
+    assert.ok(invocation.args.includes('runtime=docker-image://localhost/forge/runtime:generic'));
+    assert.deepEqual(invocation.follow_up, [{
+      command: 'podman',
+      args: ['save', '--format', 'oci-archive', '--output', archive, 'registry.example.test/forge/demo:generic'],
+      failure_label: 'Podman OCI archive export',
+      start_label: 'Podman',
+    }]);
+
+    const push = await prepareReferenceImageBuild({
+      engine: 'podman',
+      contextDirectory: data.context,
+      tag: 'registry.example.test/forge/demo:generic',
+      push: true,
+      buildContexts: {
+        runtime: data.runtime,
+        'runtime-dev': data.runtime,
+        spoa: data.runtime,
+      },
+    });
+    assert.equal(push.output_mode, 'push');
+    assert.deepEqual(push.follow_up[0].args, [
+      'push', '--format', 'oci', 'registry.example.test/forge/demo:generic',
+    ]);
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('executes Podman build and push steps sequentially without a shell', async () => {
+  const spawned = [];
+  const invocation = {
+    engine: 'podman',
+    command: 'podman',
+    args: ['build', '--format', 'oci'],
+    context_directory: '/tmp/generated-reference',
+    tag: 'registry.example.test/forge/demo:generic',
+    platform: 'linux/amd64',
+    output_mode: 'push',
+    containerfile: '/tmp/generated-reference/Containerfile',
+    required_build_contexts: [],
+    build_contexts: {},
+    failure_label: 'Podman image build',
+    start_label: 'Podman',
+    follow_up: [{
+      command: 'podman',
+      args: ['push', '--format', 'oci', 'registry.example.test/forge/demo:generic'],
+      failure_label: 'Podman image push',
+      start_label: 'Podman',
+    }],
+  };
+  const result = await executeReferenceImageBuild(invocation, {
+    stdio: 'ignore',
+    spawnImpl: (command, args, options) => {
+      const child = new EventEmitter();
+      spawned.push({ command, args, options });
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    },
+  });
+  assert.equal(spawned.length, 2);
+  assert.deepEqual(spawned.map((item) => item.args), [
+    ['build', '--format', 'oci'],
+    ['push', '--format', 'oci', 'registry.example.test/forge/demo:generic'],
+  ]);
+  assert.ok(spawned.every((item) => item.command === 'podman'));
+  assert.ok(spawned.every((item) => item.options.shell === false));
+  assert.equal(result.engine, 'podman');
+  assert.equal(result.output_mode, 'push');
+});

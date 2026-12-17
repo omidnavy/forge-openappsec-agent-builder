@@ -404,6 +404,7 @@ test('image command passes generated reference and named contexts to Buildx', as
       'image',
       '--context', context,
       '--tag', 'local/forge/apisix:test',
+      '--engine', 'buildx',
       '--platform', 'linux/amd64',
       '--build-contexts', buildContexts,
       '--build-arg', 'BUILD_JOBS=4',
@@ -434,6 +435,44 @@ test('image command passes generated reference and named contexts to Buildx', as
     assert.ok(args.includes('DEBIAN_SNAPSHOT=20261209T000000Z'));
     assert.equal(args.filter(value => value === '--build-arg').length, 2);
     assert.ok(args.includes('--load'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test('image command defaults to Podman', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-podman-image-'));
+  const context = join(root, 'generated');
+  const bin = join(root, 'bin');
+  const podmanArgs = join(root, 'podman-args.txt');
+  try {
+    await Promise.all([mkdir(context), mkdir(bin)]);
+    await writeFile(join(context, 'Containerfile'), 'FROM scratch\n');
+    const podman = join(bin, 'podman');
+    await writeFile(podman, '#!/bin/sh\nprintf "%s\\n" "$@" > "$FORGE_PODMAN_ARGS"\n');
+    await chmod(podman, 0o755);
+    const result = spawnSync(process.execPath, [
+      cli, 'image', '--context', context, '--tag', 'local/forge/demo:generic',
+    ], {
+      cwd: resolve(appRoot, '..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: bin + ':' + process.env.PATH,
+        FORGE_PODMAN_ARGS: podmanArgs,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const summary = JSON.parse(result.stdout);
+    assert.equal(summary.engine, 'podman');
+    assert.equal(summary.command, 'podman');
+    const args = (await readFile(podmanArgs, 'utf8')).trim().split('\n');
+    assert.equal(args[0], 'build');
+    assert.ok(args.includes('--format'));
+    assert.ok(args.includes('oci'));
+    assert.ok(args.includes('--tag'));
+    assert.ok(args.includes('local/forge/demo:generic'));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

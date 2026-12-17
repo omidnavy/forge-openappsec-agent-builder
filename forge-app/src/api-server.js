@@ -123,7 +123,7 @@ async function readImageRequestBody(request) {
 }
 
 function validateImageRequest(value) {
-  const allowed = new Set(['product', 'cpu_profile', 'tag', 'platform', 'build_contexts', 'target', 'push', 'oci_archive']);
+  const allowed = new Set(['product', 'cpu_profile', 'tag', 'engine', 'platform', 'build_contexts', 'target', 'push', 'oci_archive']);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) throw apiInputError(400, 'BAD_REQUEST', 'The image request contains an unsupported field.');
   }
@@ -150,6 +150,9 @@ function validateImageRequest(value) {
   if (value.target !== undefined &&
       (typeof value.target !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value.target))) {
     throw apiInputError(400, 'BAD_REQUEST', 'The build target is invalid.');
+  }
+  if (value.engine !== undefined && !['podman', 'buildx'].includes(value.engine)) {
+    throw apiInputError(400, 'BAD_REQUEST', 'engine must be podman or buildx.');
   }
   if (value.push !== undefined && typeof value.push !== 'boolean') {
     throw apiInputError(400, 'BAD_REQUEST', 'push must be a boolean.');
@@ -178,6 +181,7 @@ function validateImageRequest(value) {
     product: value.product,
     cpu_profile: profile,
     tag: value.tag,
+    engine: value.engine || 'podman',
     platform,
     build_contexts: buildContexts,
     ...(value.target !== undefined ? { target: value.target } : {}),
@@ -395,6 +399,7 @@ async function handleRequest(request, response, storeDirectory, workspaceDirecto
       const image = await imageBuilderImpl({
         contextDirectory: generation.output_directory,
         tag: input.tag,
+        engine: input.engine || 'podman',
         platform: input.platform,
         buildContexts: input.build_contexts,
         target: input.target,
@@ -417,7 +422,7 @@ async function handleRequest(request, response, storeDirectory, workspaceDirecto
       });
     } catch (error) {
       sendJson(response, 422, {
-        error: { code: 'IMAGE_BUILD_FAILED', message: error.message || 'Docker Buildx image build failed.' },
+        error: { code: 'IMAGE_BUILD_FAILED', message: error.message || 'Reference image build failed.' },
         generation: {
           id: generationId,
           product: generation.product,

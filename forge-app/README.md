@@ -15,15 +15,15 @@ node forge-app/src/cli.js image \
   --oci-archive ./dist/zlib-shared-generic.oci.tar
 ```
 
-The OCI export is checked before Forge reports success. Forge verifies the OCI layout, referenced blob digests, image-layer DiffIDs, and the linux/amd64 image configuration. The output path must be in an existing directory and must not already exist. The default `image` behavior still loads the result into the local Docker image store; `--push` still pushes it to a registry. These output modes are mutually exclusive.
+The OCI export is checked before Forge reports success. Forge verifies the OCI layout, referenced blob digests, image-layer DiffIDs, and the linux/amd64 image configuration. The output path must be in an existing directory and must not already exist. By default, `image` uses Podman and leaves the result in local container storage; `--push` publishes it to a registry. Use `--engine buildx` to select Docker Buildx instead. These output modes are mutually exclusive.
 
-The `image` command also accepts repeatable `--build-arg NAME=VALUE` options for product build controls such as parallel job count or a pinned package snapshot. Forge validates the argument names, rejects duplicate names, and passes each value to Buildx as a separate argument; values are never evaluated by a shell. The authenticated API intentionally does not expose arbitrary build arguments.
+The `image` command also accepts repeatable `--build-arg NAME=VALUE` options for product build controls such as parallel job count or a pinned package snapshot. Forge validates the argument names, rejects duplicate names, and passes each value to Podman or Buildx as a separate argument; values are never evaluated by a shell. The authenticated API intentionally does not expose arbitrary build arguments.
 
 The authenticated local API accepts `oci_archive: true` on `POST /v1/images`. It chooses the archive path inside the configured workspace; clients cannot provide arbitrary filesystem output paths. The response includes the archive path and verification evidence.
 
 ## Runtime requirement
 
-Forge requires **Node.js 26.15.0 or newer**. The repository-level `.nvmrc` pins the validated baseline; use it with your Node version manager. CI installs the same exact version.
+Forge requires **Node.js 26.15.0 or newer** and Podman for the default image engine. Pass `--engine buildx` to use Docker Buildx instead. The repository-level `.nvmrc` pins the validated Node.js baseline; use it with your Node version manager. CI installs the same exact version.
 
 ## Commands
 
@@ -34,7 +34,8 @@ node forge-app/src/cli.js --help
 node forge-app/src/cli.js doctor
 node forge-app/src/cli.js catalogue
 node forge-app/src/cli.js profiles --json
-node forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json\nnode forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
+node forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json
+node forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
 node forge-app/src/cli.js context --product zlib-shared --output ./generated/zlib-1.4
 node forge-app/src/cli.js render --product jemalloc --cpu-profile generic --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --output ./generated/jemalloc-5.4.0
 node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --driver buildctl --output ./generated/builds
@@ -223,4 +224,4 @@ curl -X POST \
   http://127.0.0.1:8765/v1/images
 ```
 
-The request accepts `product`, optional `cpu_profile` (default `generic`), `tag`, optional `platform` (currently `linux/amd64` only), optional `target`, optional `push`, optional `oci_archive`, and optional `build_contexts`. API named contexts must be `docker-image://IMAGE` references; local filesystem paths are not accepted. The API checks the aliases against the selected reference Containerfile, generates a separate profile-specific context in the configured workspace, and invokes Docker Buildx. It loads the image locally by default; set `"push": true` to publish it, or set `"oci_archive": true` to export and verify an OCI archive beneath the configured workspace. Push and archive output cannot be selected together. The response includes the generated Containerfile location, metadata report and image-build result, including the archive checksum when requested. If the image build fails, the generated context remains available for diagnosis.
+The request accepts `product`, optional `cpu_profile` (default `generic`), `tag`, optional `platform` (currently `linux/amd64` only), optional `target`, optional `push`, optional `oci_archive`, and optional `build_contexts`. API named contexts must be `docker-image://IMAGE` references; local filesystem paths are not accepted. The API checks the aliases against the selected reference Containerfile, generates a separate profile-specific context in the configured workspace, and invokes Podman by default. Set the optional `engine` field to `buildx` to select Docker Buildx. It loads the image locally by default; set `"push": true` to publish it, or set `"oci_archive": true` to export and verify an OCI archive beneath the configured workspace. Push and archive output cannot be selected together. The response includes the generated Containerfile location, metadata report and image-build result, including the archive checksum when requested. If the image build fails, the generated context remains available for diagnosis.

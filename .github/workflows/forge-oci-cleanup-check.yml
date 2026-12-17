@@ -58,7 +58,6 @@ jobs:
 
           podman build \
             --format oci \
-            --compression-format gzip \
             --file "$source_context/Containerfile" \
             --platform linux/amd64 \
             --tag "$source_image" \

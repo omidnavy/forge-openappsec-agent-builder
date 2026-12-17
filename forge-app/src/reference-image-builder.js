@@ -215,7 +215,6 @@ export async function prepareReferenceImageBuild({
     command = 'podman';
     args = [
       'build', '--format', 'oci',
-      '--compression-format', 'gzip',
       '--file', containerfilePath,
       '--platform', platform,
       '--tag', tag,

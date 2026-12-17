@@ -61,7 +61,6 @@ jobs:
           const workspace = join(root, 'workspace');
           const token = randomBytes(32).toString('base64url');
           const server = await startForgeApiServer({
-            storeDirectory: join(root, 'jobs'),
             workspaceDirectory: workspace,
             token,
             port: 0,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { createJob, transitionJob } from '../src/job-store.js';
 
@@ -15,6 +15,14 @@ function run(...args) {
     cwd: resolve(appRoot, '..'),
     encoding: 'utf8',
   });
+}
+
+async function currentLockScope() {
+  const [pid_namespace, boot_id] = await Promise.all([
+    readlink('/proc/self/ns/pid'),
+    readFile('/proc/sys/kernel/random/boot_id', 'utf8').then((value) => value.trim()),
+  ]);
+  return { pid_namespace, boot_id };
 }
 
 test('prints help without requiring a product catalogue migration', () => {
@@ -174,7 +182,7 @@ test('jobs commands require an explicit store and valid job action', () => {
 });
 
 
-test('jobs recover marks abandoned nonterminal records interrupted and preserves completed jobs', async () => {
+test('jobs recover marks abandoned nonterminal records interrupted and preserves completed jobs', { skip: process.platform !== 'linux' }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'forge-cli-recover-'));
   const store = join(root, 'jobs');
   try {
@@ -187,8 +195,9 @@ test('jobs recover marks abandoned nonterminal records interrupted and preserves
     await transitionJob({ storeDirectory: store, jobId: complete.id, nextState: 'running' });
     await transitionJob({ storeDirectory: store, jobId: complete.id, nextState: 'verifying' });
     await transitionJob({ storeDirectory: store, jobId: complete.id, nextState: 'succeeded', result: { manifest_digest: 'sha256:' + 'd'.repeat(64) } });
+    const lockScope = await currentLockScope();
     await writeFile(join(store, '.forge.lock'), JSON.stringify({
-      schema_version: 1, pid: 2147483647, hostname: hostname(),
+      schema_version: 1, pid: 2147483647, hostname: hostname(), ...lockScope,
       token: '11111111-1111-4111-8111-111111111111', started_at: new Date().toISOString(),
     }) + '\n');
     const result = run('jobs', 'recover', '--store', store, '--json');
@@ -222,5 +231,33 @@ test('jobs recover refuses to modify a store with a live writer process', async 
     assert.equal(stillQueued.state, 'queued');
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test('jobs recover refuses stale writer locks with mismatched or unavailable PID namespace and boot identity', { skip: process.platform !== 'linux' }, async () => {
+  const scope = await currentLockScope();
+  const mismatches = [
+    { pid_namespace: scope.pid_namespace === 'pid:[1]' ? 'pid:[2]' : 'pid:[1]' },
+    { boot_id: '00000000-0000-0000-0000-000000000000' },
+    { pid_namespace: null, boot_id: null },
+  ];
+  for (const mismatch of mismatches) {
+    const root = await mkdtemp(join(tmpdir(), 'forge-cli-lock-scope-'));
+    const store = join(root, 'jobs');
+    try {
+      const job = await createJob({ storeDirectory: store, product: 'zlib', version: '1.4', buildIdentity: 'a'.repeat(64) });
+      await writeFile(join(store, '.forge.lock'), JSON.stringify({
+        schema_version: 1, pid: 2147483647, hostname: hostname(), ...scope, ...mismatch,
+        token: '33333333-3333-4333-8333-333333333333', started_at: new Date().toISOString(),
+      }) + '\n');
+      const result = run('jobs', 'recover', '--store', store);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /PID namespace or boot identity cannot be verified/);
+      const stillQueued = JSON.parse(run('jobs', 'show', '--store', store, '--id', job.id, '--json').stdout);
+      assert.equal(stillQueued.state, 'queued');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   }
 });

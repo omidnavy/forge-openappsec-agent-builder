@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
-import { lstat, mkdir, open, readFile, readdir, rename, rm, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readlink, readdir, rename, rm, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 export const JOB_STATES = Object.freeze(['queued', 'preparing', 'running', 'verifying', 'cancelling', 'succeeded', 'failed', 'cancelled', 'interrupted']);
@@ -181,6 +181,24 @@ export async function transitionJob({ storeDirectory, jobId, nextState, expected
 const WRITER_LOCK_FILE = '.forge.lock';
 const RECOVERY_LOCK_FILE = '.forge-recovery.lock';
 
+async function currentProcessLockScope() {
+  const unavailable = { pid_namespace: null, boot_id: null };
+  if (process.platform !== 'linux') return unavailable;
+  try {
+    const [pid_namespace, boot_id] = await Promise.all([
+      readlink('/proc/self/ns/pid'),
+      readFile('/proc/sys/kernel/random/boot_id', 'utf8').then((value) => value.trim()),
+    ]);
+    if (!/^pid:\[\d+\]$/.test(pid_namespace) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(boot_id)) {
+      return unavailable;
+    }
+    return { pid_namespace, boot_id };
+  } catch {
+    return unavailable;
+  }
+}
+
 async function readLockFile(root, filename) {
   const path = join(root, filename);
   let info;
@@ -191,10 +209,16 @@ async function readLockFile(root, filename) {
   }
   if (!info.isFile() || info.isSymbolicLink()) throw new Error('Forge job-store lock must be a regular file');
   const lock = JSON.parse(await readFile(path, 'utf8'));
+  const scopeAbsent = (lock?.pid_namespace === undefined || lock?.pid_namespace === null) &&
+    (lock?.boot_id === undefined || lock?.boot_id === null);
+  const scopeValid = typeof lock?.pid_namespace === 'string' && /^pid:\[\d+\]$/.test(lock.pid_namespace) &&
+    typeof lock?.boot_id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(lock.boot_id);
   if (!lock || lock.schema_version !== 1 || !Number.isSafeInteger(lock.pid) || lock.pid < 1 ||
       typeof lock.hostname !== 'string' || lock.hostname.length < 1 || lock.hostname.length > 255 ||
       typeof lock.token !== 'string' || !/^[0-9a-f-]{36}$/i.test(lock.token) ||
-      typeof lock.started_at !== 'string' || Number.isNaN(Date.parse(lock.started_at))) {
+      typeof lock.started_at !== 'string' || Number.isNaN(Date.parse(lock.started_at)) ||
+      (!scopeAbsent && !scopeValid)) {
     throw new Error('Invalid Forge job-store lock record; refusing unsafe recovery');
   }
   return lock;
@@ -202,8 +226,9 @@ async function readLockFile(root, filename) {
 
 async function createExclusiveLock(root, filename) {
   const path = join(root, filename);
+  const scope = await currentProcessLockScope();
   const lock = {
-    schema_version: 1, pid: process.pid, hostname: hostname(),
+    schema_version: 1, pid: process.pid, hostname: hostname(), ...scope,
     token: randomUUID(), started_at: now(),
   };
   let handle;
@@ -278,6 +303,11 @@ export async function recoverInterruptedJobs({ storeDirectory }) {
       }
       if (processIsAlive(writer.pid)) {
         throw new Error('Forge job store is owned by a live process (PID ' + writer.pid + '); refusing recovery');
+      }
+      const currentScope = await currentProcessLockScope();
+      if (!currentScope.pid_namespace || !currentScope.boot_id ||
+          writer.pid_namespace !== currentScope.pid_namespace || writer.boot_id !== currentScope.boot_id) {
+        throw new Error('Forge job-store PID namespace or boot identity cannot be verified; refusing stale-lock removal');
       }
       await unlink(join(root, WRITER_LOCK_FILE));
     }

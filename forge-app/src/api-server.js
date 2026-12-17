@@ -37,7 +37,7 @@ function apiInputError(statusCode, code, message) {
 
 async function readImageRequestBody(request) {
   const contentType = request.headers['content-type'];
-  if (typeof contentType !== 'string' || !/^application\\/json(?:\\s*;\\s*charset=utf-8)?$/i.test(contentType)) {
+  if (typeof contentType !== 'string' || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
     request.resume();
     throw apiInputError(415, 'UNSUPPORTED_MEDIA_TYPE', 'The image endpoint requires application/json.');
   }
@@ -134,7 +134,7 @@ function validateImageRequest(value) {
     if (!/^[a-z][a-z0-9_-]{0,62}$/.test(name) ||
         typeof source !== 'string' || source.length > 2048 ||
         !source.startsWith('docker-image://') ||
-        /[\\s\\u0000-\\u001f]/.test(source) ||
+        /[\s\u0000-\u001f]/.test(source) ||
         source.length === 'docker-image://'.length) {
       throw apiInputError(400, 'BAD_REQUEST', 'Each API build context must be a named docker-image:// reference.');
     }

@@ -81,3 +81,34 @@ test('build command requires explicit product and compiler inputs', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing required option: --product/);
 });
+
+
+test('build command validates bounded execution concurrency before reading compiler evidence', () => {
+  const result = run(
+    'build',
+    '--product', 'zlib-shared',
+    '--platform', 'linux/amd64',
+    '--toolchain', 'gcc',
+    '--compiler-version', 'gcc test',
+    '--compiler-report', 'unused-compiler-report.json',
+    '--output', 'unused-output',
+    '--concurrency', '65',
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--concurrency must be an integer from 1 to 64/);
+});
+
+test('build command requires explicit execution when a custom job store is supplied', () => {
+  const result = run(
+    'build',
+    '--product', 'zlib-shared',
+    '--platform', 'linux/amd64',
+    '--toolchain', 'gcc',
+    '--compiler-version', 'gcc test',
+    '--compiler-report', 'unused-compiler-report.json',
+    '--output', 'unused-output',
+    '--job-store', 'custom-jobs',
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--job-store requires --execute/);
+});

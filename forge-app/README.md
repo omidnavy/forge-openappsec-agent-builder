@@ -94,3 +94,12 @@ Not yet implemented: Buildah adapter, broader artifact inspection/validation and
 The job orchestration layer now includes a FIFO scheduler over the file-backed job store. It enforces a configured concurrency limit (1–64), persists queued/preparing/running/verifying/terminal transitions, supports queued cancellation and running cancellation through an AbortSignal, and stores only allowlisted result or structured failure evidence. The runner receives the AbortSignal and must pass it to cancellable operations such as the BuildKit adapter.
 
 This scheduler is an in-process primitive, not yet wired into `forge build` or exposed through CLI/HTTP. Queue ownership and concurrency are process-local; there is no cross-process coordination, restart recovery, dependency-aware parallel graph execution, or durable queue replay yet.
+
+
+## Dependency-aware build scheduling
+
+The explicit forge build execution path now uses the persisted job scheduler to execute a ready dependency graph. Each product/version node receives its own non-secret job record in the file-backed job store. The executor submits only nodes whose dependencies have completed successfully; independent providers can run concurrently up to the configured concurrency bound of 1–64. The default is 1, preserving sequential execution. A consumer is not admitted until every dependency artifact has passed OCI verification and its digest-pinned layout is available.
+
+The CLI accepts --concurrency N and optional --job-store DIRECTORY with --execute. By default, job records are stored in the jobs subdirectory of the selected output directory. Completed jobs retain allowlisted artifact digests and kind metadata, not build plans, credentials, environment variables, process output or local artifact paths. A failed node is marked failed and other active/queued graph nodes are cancelled. The executor waits for active BuildKit client cancellation to settle before returning the original failure.
+
+The scheduler remains in-process and FIFO. Concurrency applies only to dependency-ready nodes; dependency ordering and artifact handoff remain enforced. This is not restart recovery, cross-process locking, a resumable queue, or CLI/API job inspection and cancellation. Do not share one job store between concurrent Forge processes. Output artifact paths remain deterministic and existing outputs are not overwritten.

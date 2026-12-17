@@ -35,35 +35,43 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
     idleWaiters.clear();
   }
 
-  function schedule() {
-    while (active.size < concurrency && queue.length > 0) {
-      const entry = queue.shift();
-      active.set(entry.job.id, entry);
-      void execute(entry);
-    }
-    notifyIdle();
+  let dispatchTail = Promise.resolve();
+
+  function finish(entry) {
+    active.delete(entry.job.id);
+    schedule();
   }
 
-  async function execute(entry) {
-    let record;
+  async function persistFailure(entry, error) {
     try {
-      record = await transitionJob({
-        storeDirectory, jobId: entry.job.id, expectedState: 'queued',
-        nextState: 'preparing', stage: 'preparing',
-      });
-      if (entry.controller.signal.aborted || isTerminalJobState(record.state)) return;
-      record = await transitionJob({
-        storeDirectory, jobId: entry.job.id, expectedState: 'preparing',
-        nextState: 'running', stage: 'build',
-      });
-      const result = await runJob(record, { signal: entry.controller.signal });
-      record = await getJob({ storeDirectory, jobId: entry.job.id });
+      const record = await getJob({ storeDirectory, jobId: entry.job.id });
+      if (isTerminalJobState(record.state)) return;
+      if (record.state === 'cancelling') {
+        await transitionJob({ storeDirectory, jobId: entry.job.id, expectedState: 'cancelling', nextState: 'cancelled' });
+        return;
+      }
+      if (['preparing', 'running', 'verifying'].includes(record.state)) {
+        await transitionJob({
+          storeDirectory, jobId: entry.job.id, expectedState: record.state,
+          nextState: 'failed', stage: record.stage || 'build',
+          failure: failureEvidence(error, record.stage || 'build'),
+        });
+      }
+    } catch {
+      // Preserve the original job record if the store itself is unavailable.
+    }
+  }
+
+  async function complete(entry, runPromise) {
+    try {
+      const result = await runPromise;
+      const record = await getJob({ storeDirectory, jobId: entry.job.id });
       if (record.state === 'cancelling') {
         await transitionJob({ storeDirectory, jobId: entry.job.id, expectedState: 'cancelling', nextState: 'cancelled' });
         return;
       }
       if (record.state !== 'running') return;
-      record = await transitionJob({
+      await transitionJob({
         storeDirectory, jobId: entry.job.id, expectedState: 'running',
         nextState: 'verifying', stage: 'verification',
       });
@@ -72,27 +80,53 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
         nextState: 'succeeded', result,
       });
     } catch (error) {
-      try {
-        record = await getJob({ storeDirectory, jobId: entry.job.id });
-        if (isTerminalJobState(record.state)) return;
+      await persistFailure(entry, error);
+    } finally {
+      finish(entry);
+    }
+  }
+
+  async function activate(entry) {
+    try {
+      let record = await transitionJob({
+        storeDirectory, jobId: entry.job.id, expectedState: 'queued',
+        nextState: 'preparing', stage: 'preparing',
+      });
+      if (entry.controller.signal.aborted || isTerminalJobState(record.state)) {
+        finish(entry);
+        return;
+      }
+      record = await transitionJob({
+        storeDirectory, jobId: entry.job.id, expectedState: 'preparing',
+        nextState: 'running', stage: 'build',
+      });
+      if (entry.controller.signal.aborted || isTerminalJobState(record.state)) {
         if (record.state === 'cancelling') {
           await transitionJob({ storeDirectory, jobId: entry.job.id, expectedState: 'cancelling', nextState: 'cancelled' });
-          return;
         }
-        if (['preparing', 'running', 'verifying'].includes(record.state)) {
-          await transitionJob({
-            storeDirectory, jobId: entry.job.id, expectedState: record.state,
-            nextState: 'failed', stage: record.stage || 'build',
-            failure: failureEvidence(error, record.stage || 'build'),
-          });
-        }
-      } catch {
-        // Preserve the original job record if the store itself is unavailable.
+        finish(entry);
+        return;
       }
-    } finally {
-      active.delete(entry.job.id);
-      schedule();
+      let runPromise;
+      try {
+        runPromise = Promise.resolve(runJob(record, { signal: entry.controller.signal }));
+      } catch (error) {
+        runPromise = Promise.reject(error);
+      }
+      void complete(entry, runPromise);
+    } catch (error) {
+      await persistFailure(entry, error);
+      finish(entry);
     }
+  }
+
+  function schedule() {
+    while (active.size < concurrency && queue.length > 0) {
+      const entry = queue.shift();
+      active.set(entry.job.id, entry);
+      dispatchTail = dispatchTail.then(() => activate(entry));
+    }
+    notifyIdle();
   }
 
   async function submit({ product, version, buildIdentity }) {
@@ -115,27 +149,32 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
       notifyIdle();
       return true;
     }
+
     const entry = active.get(jobId);
     if (!entry) return false;
-    let record = await getJob({ storeDirectory, jobId });
-    if (record.state === 'queued') {
-      await transitionJob({ storeDirectory, jobId, expectedState: 'queued', nextState: 'cancelled' });
-      entry.controller.abort();
-      return true;
-    }
-    if (record.state === 'preparing') {
-      await transitionJob({ storeDirectory, jobId, expectedState: 'preparing', nextState: 'cancelled' });
-      entry.controller.abort();
-      return true;
-    }
-    if (record.state === 'running') {
-      await transitionJob({ storeDirectory, jobId, expectedState: 'running', nextState: 'cancelling' });
-      entry.controller.abort();
-      return true;
-    }
-    if (record.state === 'cancelling') {
-      entry.controller.abort();
-      return true;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const record = await getJob({ storeDirectory, jobId });
+      if (isTerminalJobState(record.state)) return false;
+      if (record.state === 'cancelling') {
+        entry.controller.abort();
+        return true;
+      }
+      const nextState = record.state === 'queued' || record.state === 'preparing'
+        ? 'cancelled'
+        : record.state === 'running'
+          ? 'cancelling'
+          : null;
+      if (!nextState) return false;
+      try {
+        await transitionJob({
+          storeDirectory, jobId, expectedState: record.state, nextState,
+        });
+        entry.controller.abort();
+        return true;
+      } catch (error) {
+        const latest = await getJob({ storeDirectory, jobId });
+        if (latest.state === record.state) throw error;
+      }
     }
     return false;
   }

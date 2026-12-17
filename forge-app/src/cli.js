@@ -3,9 +3,8 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
 import { assessRuntimeCpuCompatibility } from './runtime-cpu-compatibility.js';
@@ -13,10 +12,10 @@ import { collectRuntimeCpuReport } from './native-cpu-probe.js';
 import { createBuildPlan } from './build-planner.js';
 import { createBuildKitInvocation, executeBuildKitInvocation, resolveArtifactBuildIdentity } from './buildkit-adapter.js';
 import { collectBuildkitBuilderEvidence } from './builder-evidence.js';
-import { createArtifactManifest } from './artifact-manifest.js';
 import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
+import { executeBuildPlan } from './build-executor.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -34,7 +33,7 @@ Usage:
   forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
-  forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--execute]
+  forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -229,12 +228,17 @@ async function renderCommand(argv) {
 }
 async function buildCommand(argv) {
   const options = parseOptions(argv);
-  const allowed = new Set(['--product', '--version', '--platform', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--include-optional', '--driver', '--builder', '--output', '--execute']);
+  const allowed = new Set(['--product', '--version', '--platform', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--include-optional', '--driver', '--builder', '--concurrency', '--job-store', '--output', '--execute']);
   for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown build option: ' + key);
   for (const key of ['--product', '--platform', '--toolchain', '--compiler-version', '--compiler-report', '--output']) if (!options[key]) throw new Error('Missing required option: ' + key);
   const driver = options['--driver'] || 'buildctl';
   if (!['buildctl', 'buildx'].includes(driver)) throw new Error('Unsupported BuildKit driver: ' + driver);
   if (options['--builder'] && driver !== 'buildx') throw new Error('--builder is supported only with --driver buildx');
+  const concurrencyText = options['--concurrency'] || '1';
+  if (!/^[1-9][0-9]*$/.test(concurrencyText)) throw new Error('--concurrency must be an integer from 1 to 64');
+  const concurrency = Number(concurrencyText);
+  if (!Number.isSafeInteger(concurrency) || concurrency > 64) throw new Error('--concurrency must be an integer from 1 to 64');
+  if (options['--job-store'] && options['--execute'] !== true) throw new Error('--job-store requires --execute');
   const compilerReport = JSON.parse(await readFile(resolve(options['--compiler-report']), 'utf8'));
   const catalogue = await loadProductCatalogue();
   const includeOptional = options['--include-optional'] === true;
@@ -293,18 +297,11 @@ async function buildCommand(argv) {
     return 0;
   }
 
-  const builtArtifacts = new Map();
-  const results = [];
-  for (const node of plan.build_order) {
+  if (options['--execute'] !== true) {
+    const node = plan.build_order[0];
     const owner = productById.get(node.product);
     const recipe = owner.versions.find((entry) => entry.version === node.upstream_version)?.data;
     const dependencyArtifacts = {};
-    for (const dependency of node.dependencies || []) {
-      const key = JSON.stringify([dependency.product, dependency.version]);
-      const artifact = builtArtifacts.get(key);
-      if (!artifact) throw new Error('Dependency artifact is not available yet: ' + dependency.product + '@' + dependency.version);
-      dependencyArtifacts[dependency.build_context] = artifact;
-    }
     const resolvedIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts, builderEvidence);
     const snapshot = await createBuildContextSnapshot({
       productRoot: resolve(catalogue.root, owner.directory),
@@ -319,58 +316,35 @@ async function buildCommand(argv) {
       plan, node, contextDirectory: snapshot.output_directory, outputFile,
       layoutDirectory, dependencyArtifacts, driver, builder: options['--builder'], builderEvidence,
     });
-    if (options['--execute'] !== true) {
-      process.stdout.write(JSON.stringify({
-        status: 'prepared',
-        build_identity: invocation.buildIdentity,
-        planned_build_identity: node.build_identity,
-        driver,
-        command: invocation.command,
-        args: invocation.args,
-        context_directory: invocation.contextDirectory,
-        output_file: invocation.outputFile,
-        layout_directory: invocation.layoutDirectory,
-        execute_hint: 'Add --execute to run this BuildKit invocation.',
-      }, null, 2) + String.fromCharCode(10));
-      return 0;
-    }
-    const result = await executeBuildKitInvocation(invocation);
-    const dependencyRecords = (node.dependencies || []).map((dependency) => {
-      const artifact = builtArtifacts.get(JSON.stringify([dependency.product, dependency.version]));
-      if (!artifact) throw new Error('Dependency artifact is not available for manifest: ' + dependency.product + '@' + dependency.version);
-      return artifact;
-    });
-    const artifactManifest = createArtifactManifest({
-      node, recipe, result, driver, builder: options['--builder'] || null,
-      dependencies: dependencyRecords,
-    });
-    const manifestPath = outputFile.replace(/\.oci\.tar$/, '.artifact.json');
-    const manifestBytes = Buffer.from(JSON.stringify(artifactManifest, null, 2) + String.fromCharCode(10));
-    const manifestSha256 = createHash('sha256').update(manifestBytes).digest('hex');
-    await writeFile(manifestPath, manifestBytes, { flag: 'wx' });
-    const checksumPath = manifestPath + '.sha256';
-    await writeFile(checksumPath, manifestSha256 + '  ' + basename(manifestPath) + String.fromCharCode(10), { flag: 'wx' });
-    result.artifact_manifest = { path: manifestPath, sha256: manifestSha256, checksum_file: checksumPath };
-    const record = {
-      product: node.product,
-      upstream_version: node.upstream_version,
+    process.stdout.write(JSON.stringify({
+      status: 'prepared',
+      build_identity: invocation.buildIdentity,
       planned_build_identity: node.build_identity,
-      build_identity: result.build_identity,
-      artifact_kind: node.artifact_kind,
-      manifest_digest: result.layout.manifest_digest,
-      layout_digest: result.layout.layout_digest,
-      archive_sha256: result.layout.archive_sha256,
-      layout_directory: result.layout.layout_directory,
-    };
-    builtArtifacts.set(JSON.stringify([node.product, node.upstream_version]), record);
-    results.push({ product: node.product, upstream_version: node.upstream_version, artifact: result });
+      driver,
+      command: invocation.command,
+      args: invocation.args,
+      context_directory: invocation.contextDirectory,
+      output_file: invocation.outputFile,
+      layout_directory: invocation.layoutDirectory,
+      execute_hint: 'Add --execute to run this BuildKit invocation.',
+    }, null, 2) + String.fromCharCode(10));
+    return 0;
   }
-  process.stdout.write(JSON.stringify({
-    status: 'built',
-    root: plan.root,
-    root_version: plan.root_version,
-    build_order: results,
-  }, null, 2) + String.fromCharCode(10));
+
+  const storeDirectory = options['--job-store']
+    ? resolve(options['--job-store'])
+    : join(outputRoot, 'jobs');
+  const execution = await executeBuildPlan({
+    plan,
+    catalogue,
+    outputDirectory: outputRoot,
+    storeDirectory,
+    concurrency,
+    driver,
+    builder: options['--builder'] || null,
+    builderEvidence,
+  });
+  process.stdout.write(JSON.stringify(execution, null, 2) + String.fromCharCode(10));
   return 0;
 }
 async function planCommand(argv) {

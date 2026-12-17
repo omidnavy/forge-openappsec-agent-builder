@@ -140,3 +140,12 @@ The current `forge build` command is an initial local execution path, not a prod
 
 
 The first scheduler primitive is implemented in `forge-app/src/job-scheduler.js`. It bounds in-process concurrency, admits jobs FIFO, persists lifecycle transitions through the job store, and supports queued/running cancellation. It does not yet schedule dependency graphs in parallel or recover queued/running work after process restart. The runner callback is responsible for propagating the provided AbortSignal to active work.
+
+
+### Dependency-aware scheduler integration
+
+The forge build execution path now drives the file-backed scheduler through a dependency-aware DAG executor. Every selected product/version becomes one persisted job. The DAG layer submits only nodes whose dependencies have completed successfully and produced verified OCI layouts; independent providers are submitted concurrently up to the configured 1–64 concurrency bound. The default concurrency is one. The consumer still receives providers through digest-pinned named contexts, and its resolved identity includes actual dependency manifest and layout digests.
+
+The CLI exposes --concurrency N and optional --job-store DIRECTORY for explicit execution. By default, job records live under the selected output directory. Successful job records retain only allowlisted artifact digest/kind fields; paths and execution details remain in the returned process result, not the durable record. A failed graph node is recorded as failed, while other active/queued nodes are cancelled and awaited before the original error is returned.
+
+This integration does not add process restart recovery, cross-process coordination, durable queue replay, an HTTP job API, or interactive job inspection/cancellation. The DAG executor requires a fresh output directory for each artifact identity because artifact creation continues to refuse overwriting existing files.

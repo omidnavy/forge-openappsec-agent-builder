@@ -149,7 +149,7 @@ export async function executeBuildPlan({
     const layoutDirectory = join(artifactDirectory, node.product + '-' + resolvedIdentity + '.oci-layout');
     const invocation = await createInvocationImpl({
       plan, node, contextDirectory: snapshot.output_directory, outputFile,
-      layoutDirectory, dependencyArtifacts, driver, builder, builderEvidence,
+      layoutDirectory, dependencyArtifacts, driver, builder: builder || undefined, builderEvidence,
     });
     const result = await executeInvocationImpl(invocation, { signal });
     const layout = result?.layout;

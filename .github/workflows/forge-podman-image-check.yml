@@ -33,6 +33,111 @@ jobs:
         working-directory: forge-app
         run: npm run check
 
+      - name: Exercise the authenticated Forge API with a real Podman OCI build
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { randomBytes } from 'node:crypto';
+          import { mkdtemp, rm } from 'node:fs/promises';
+          import { join } from 'node:path';
+          import { tmpdir } from 'node:os';
+          import { startForgeApiServer } from './forge-app/src/api-server.js';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const root = await mkdtemp(join(tmpdir(), 'forge-api-podman-'));
+          const workspace = join(root, 'workspace');
+          const token = randomBytes(32).toString('base64url');
+          const server = await startForgeApiServer({
+            storeDirectory: join(root, 'jobs'),
+            workspaceDirectory: workspace,
+            token,
+            port: 0,
+          });
+
+          try {
+            const address = server.address();
+            assert.equal(address.address, '127.0.0.1');
+
+            const response = await fetch('http://127.0.0.1:' + address.port + '/v1/images', {
+              method: 'POST',
+              headers: {
+                authorization: 'Bearer ' + token,
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify({
+                product: 'zlib-shared',
+                cpu_profile: 'generic',
+                tag: 'localhost/forge/zlib-shared-api:generic',
+                oci_archive: true,
+              }),
+            });
+            const payload = await response.json();
+            assert.equal(response.status, 201, JSON.stringify(payload));
+            assert.equal(payload.generation.product, 'zlib-shared');
+            assert.equal(payload.generation.cpu_profile, 'generic');
+            assert.ok(payload.generation.output_directory.startsWith(workspace));
+            assert.equal(payload.image.status, 'built');
+            assert.equal(payload.image.engine, 'podman');
+            assert.equal(payload.image.output_mode, 'oci-archive');
+            assert.equal(payload.image.archive.image_count, 1);
+
+            const archive = payload.image.oci_archive;
+            assert.equal(typeof archive, 'string');
+            assert.ok(archive.startsWith(workspace));
+
+            const result = await inspectOciRootfsFile(archive, {
+              requiredPaths: [
+                'opt/forge/metadata.json',
+                'opt/forge/artifacts/development/usr/local/openresty/zlib/include/zlib.h',
+                'opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1',
+              ],
+              requiredSonames: ['libz.so.1'],
+            }, {
+              captureFiles: {
+                'opt/forge/metadata.json': 32768,
+              },
+            });
+
+            assert.equal(result.image_count, 1);
+            assert.equal(result.images[0].os, 'linux');
+            assert.equal(result.images[0].architecture, 'amd64');
+            assert.equal(result.images[0].requirements.valid, true);
+            const metadata = JSON.parse(result.images[0].captured_files['opt/forge/metadata.json']);
+            assert.equal(metadata.product, 'zlib-shared');
+            assert.equal(metadata.version, '1.4');
+            assert.equal(metadata.build.testsRun, true);
+            assert.equal(metadata.forgeBuild.cpuProfile, 'generic');
+            assert.ok(metadata.forgeBuild.cpuCompilerArgs.includes('-march=x86-64'));
+            assert.ok(metadata.forgeBuild.cpuCompilerArgs.includes('-mtune=generic'));
+
+            console.log(JSON.stringify({
+              status: 'verified',
+              api: 'POST /v1/images',
+              engine: payload.image.engine,
+              authenticated: true,
+              loopback: address.address,
+              product: metadata.product,
+              version: metadata.version,
+              cpu_profile: metadata.forgeBuild.cpuProfile,
+              upstream_tests: metadata.build.testsRun,
+              image_count: result.image_count,
+              verified_layers: result.verified_layer_count,
+              rootfs_entries: result.images[0].rootfs_entry_count,
+              required_paths: result.images[0].requirements.paths,
+              sonames: result.images[0].requirements.sonames,
+            }, null, 2));
+          } finally {
+            server.closeAllConnections();
+            await new Promise((resolve, reject) => {
+              server.close((error) => error ? reject(error) : resolve());
+            });
+            await rm(root, { recursive: true, force: true });
+          }
+          NODE
+          echo "- The authenticated loopback API built the pinned zlib-shared 1.4 reference with its default Podman engine and exported a verified OCI archive." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install Podman when it is not present
         shell: bash
         run: |

@@ -4,7 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startForgeApiServer } from '../src/api-server.js';
-import { createJob, recordJobProgress, transitionJob } from '../src/job-store.js';
+import { createJob, getJob, recordJobProgress, transitionJob, acquireJobStoreLock } from '../src/job-store.js';
+import { createJobScheduler } from '../src/job-scheduler.js';
 
 const TOKEN = 'forge-test-token-' + 'a'.repeat(32);
 
@@ -87,6 +88,101 @@ test('API job detail returns the validated record and bounded structured progres
     assert.equal(missing.status, 404);
     const invalid = await fetch(base + '/v1/jobs/not-a-uuid', { headers: auth() });
     assert.equal(invalid.status, 400);
+  });
+});
+
+
+test('API cancellation uses the active same-host scheduler and reports the persisted terminal state', async () => {
+  await withApi(async (base, storeDirectory) => {
+    let signalStarted;
+    const started = new Promise((resolve) => { signalStarted = resolve; });
+    const scheduler = createJobScheduler({
+      storeDirectory,
+      runJob: async (job, { signal }) => {
+        signalStarted();
+        await new Promise((resolve, reject) => {
+          if (signal.aborted) {
+            reject(Object.assign(new Error('cancelled'), { name: 'AbortError' }));
+            return;
+          }
+          signal.addEventListener('abort', () => {
+            reject(Object.assign(new Error('cancelled'), { name: 'AbortError' }));
+          }, { once: true });
+        });
+        return { manifest_digest: 'sha256:' + 'b'.repeat(64) };
+      },
+    });
+    try {
+      const job = await scheduler.submit({
+        product: 'zlib',
+        version: '1.0',
+        buildIdentity: 'a'.repeat(64),
+      });
+      await started;
+      const response = await fetch(base + '/v1/jobs/' + job.id + '/cancel', {
+        method: 'POST',
+        headers: auth(),
+      });
+      assert.equal(response.status, 202);
+      const payload = await response.json();
+      assert.equal(payload.cancellation.status, 'requested');
+      assert.equal(payload.cancellation.job_id, job.id);
+      await scheduler.waitForIdle();
+      assert.equal((await getJob({ storeDirectory, jobId: job.id })).state, 'cancelled');
+    } finally {
+      await scheduler.shutdown();
+    }
+  });
+});
+
+test('API cancellation is idempotent for a pending request and rejects missing writer scope', async () => {
+  await withApi(async (base, storeDirectory) => {
+    const job = await createJob({
+      storeDirectory, product: 'zlib', version: '1.0', buildIdentity: 'a'.repeat(64),
+    });
+    const unavailable = await fetch(base + '/v1/jobs/' + job.id + '/cancel', {
+      method: 'POST', headers: auth(),
+    });
+    assert.equal(unavailable.status, 409);
+    assert.equal((await unavailable.json()).error.code, 'CONFLICT');
+
+    const writer = await acquireJobStoreLock({ storeDirectory });
+    try {
+      const first = await fetch(base + '/v1/jobs/' + job.id + '/cancel', {
+        method: 'POST', headers: auth(),
+      });
+      const second = await fetch(base + '/v1/jobs/' + job.id + '/cancel', {
+        method: 'POST', headers: auth(),
+      });
+      assert.equal(first.status, 202);
+      assert.equal((await first.json()).cancellation.status, 'requested');
+      assert.equal(second.status, 200);
+      assert.equal((await second.json()).cancellation.status, 'already_requested');
+    } finally {
+      await writer.release();
+    }
+  });
+});
+
+test('API cancellation requires an authenticated body-free POST to a valid job route', async () => {
+  await withApi(async (base) => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const unauthenticated = await fetch(base + '/v1/jobs/' + id + '/cancel', { method: 'POST' });
+    assert.equal(unauthenticated.status, 401);
+
+    const get = await fetch(base + '/v1/jobs/' + id + '/cancel', { headers: auth() });
+    assert.equal(get.status, 405);
+    assert.equal(get.headers.get('allow'), 'POST');
+
+    const withBody = await fetch(base + '/v1/jobs/' + id + '/cancel', {
+      method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: '{}',
+    });
+    assert.equal(withBody.status, 400);
+
+    const query = await fetch(base + '/v1/jobs/' + id + '/cancel?force=true', {
+      method: 'POST', headers: auth(),
+    });
+    assert.equal(query.status, 400);
   });
 });
 

@@ -147,7 +147,7 @@ test('records idempotent cancellation requests only while a matching local sched
     const job = await createJob({ storeDirectory: data.store, ...identity });
     await assert.rejects(
       requestJobCancellation({ storeDirectory: data.store, jobId: job.id }),
-      /No active Forge job scheduler owns this store/
+      (error) => error.code === 'FORGE_JOB_CONFLICT' && /No active Forge job scheduler owns this store/.test(error.message)
     );
     const writer = await acquireJobStoreLock({ storeDirectory: data.store });
     try {
@@ -208,7 +208,7 @@ test('rejects cancellation requests for terminal jobs', async () => {
       });
       await assert.rejects(
         requestJobCancellation({ storeDirectory: data.store, jobId: job.id }),
-        /cannot be cancelled from state succeeded/
+        (error) => error.code === 'FORGE_JOB_CONFLICT' && /cannot be cancelled from state succeeded/.test(error.message)
       );
     } finally {
       await writer.release();

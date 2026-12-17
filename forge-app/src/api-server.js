@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { getJob, listJobs } from './job-store.js';
+import { getJob, listJobs, requestJobCancellation } from './job-store.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9._~-]{32,512}$/;
 const JOB_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -61,8 +61,8 @@ async function handleRequest(request, response, storeDirectory, expectedDigest) 
     return;
   }
 
-  if (request.method !== 'GET') {
-    sendJson(response, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET is supported.' } }, { Allow: 'GET' });
+  if (!['GET', 'POST'].includes(request.method)) {
+    sendJson(response, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET and the defined cancellation POST are supported.' } }, { Allow: 'GET, POST' });
     return;
   }
 
@@ -71,6 +71,51 @@ async function handleRequest(request, response, storeDirectory, expectedDigest) 
     url = new URL(request.url || '/', 'http://127.0.0.1');
   } catch {
     sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Invalid request URL.' } });
+    return;
+  }
+
+
+
+  const cancelMatch = /^\/v1\/jobs\/([^/]+)\/cancel$/.exec(url.pathname);
+  if (cancelMatch) {
+    if (request.method !== 'POST') {
+      sendJson(response, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Use POST to request cancellation.' } }, { Allow: 'POST' });
+      return;
+    }
+    if (url.search !== '') {
+      sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Cancellation does not accept query parameters.' } });
+      return;
+    }
+    let jobId;
+    try {
+      jobId = decodeURIComponent(cancelMatch[1]).toLowerCase();
+    } catch {
+      sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Invalid job ID.' } });
+      return;
+    }
+    if (!JOB_ID_PATTERN.test(jobId)) {
+      sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Invalid job ID.' } });
+      return;
+    }
+    try {
+      const cancellation = await requestJobCancellation({ storeDirectory, jobId });
+      sendJson(response, cancellation.status === 'requested' ? 202 : 200, { cancellation });
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        sendJson(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+        return;
+      }
+      if (error && error.code === 'FORGE_JOB_CONFLICT') {
+        sendJson(response, 409, { error: { code: 'CONFLICT', message: 'The job cannot accept a cancellation request in its current state or process scope.' } });
+        return;
+      }
+      throw error;
+    }
+    return;
+  }
+
+  if (request.method !== 'GET') {
+    sendJson(response, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET is supported for this route.' } }, { Allow: 'GET' });
     return;
   }
 

@@ -19,6 +19,12 @@ const now = () => new Date().toISOString();
 const MAX_JOB_EVENTS = 16;
 const PROGRESS_ACTIONS = new Set(['started', 'completed']);
 
+function cancellationConflict(message) {
+  const error = new Error(message);
+  error.code = 'FORGE_JOB_CONFLICT';
+  return error;
+}
+
 function assertJobId(id) {
   if (typeof id !== 'string' || !ID_PATTERN.test(id)) throw new Error('Invalid Forge job ID');
 }
@@ -339,22 +345,22 @@ async function readCancellationRequest(root, jobId) {
 
 async function requireActiveLocalWriter(root) {
   if (await readLockFile(root, RECOVERY_LOCK_FILE)) {
-    throw new Error('Forge job-store recovery is in progress; cancellation requests are unavailable');
+    throw cancellationConflict('Forge job-store recovery is in progress; cancellation requests are unavailable');
   }
   const writer = await readLockFile(root, WRITER_LOCK_FILE);
   if (!writer) {
-    throw new Error('No active Forge job scheduler owns this store; cancellation is only available while a build is running');
+    throw cancellationConflict('No active Forge job scheduler owns this store; cancellation is only available while a build is running');
   }
   if (writer.hostname !== hostname()) {
-    throw new Error('Forge job scheduler belongs to another host; refusing remote cancellation');
+    throw cancellationConflict('Forge job scheduler belongs to another host; refusing remote cancellation');
   }
   if (!processIsAlive(writer.pid)) {
-    throw new Error('Forge job scheduler is no longer running; recover interrupted jobs before continuing');
+    throw cancellationConflict('Forge job scheduler is no longer running; recover interrupted jobs before continuing');
   }
   const scope = await currentProcessLockScope();
   if (!scope.pid_namespace || !scope.boot_id ||
       writer.pid_namespace !== scope.pid_namespace || writer.boot_id !== scope.boot_id) {
-    throw new Error('Forge job scheduler PID namespace or boot identity cannot be verified; refusing cancellation');
+    throw cancellationConflict('Forge job scheduler PID namespace or boot identity cannot be verified; refusing cancellation');
   }
   return writer;
 }
@@ -369,7 +375,7 @@ export async function requestJobCancellation({ storeDirectory, jobId }) {
     return { status: 'already_cancelling', job_id: jobId };
   }
   if (!['queued', 'preparing', 'running'].includes(job.state)) {
-    throw new Error('Forge job cannot be cancelled from state ' + job.state);
+    throw cancellationConflict('Forge job cannot be cancelled from state ' + job.state);
   }
 
   const requestedAt = now();

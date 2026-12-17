@@ -1,4 +1,4 @@
-import { createJob, getJob, transitionJob, isTerminalJobState } from './job-store.js';
+import { acquireJobStoreLock, createJob, getJob, transitionJob, isTerminalJobState } from './job-store.js';
 
 const MAX_CONCURRENCY = 64;
 const RESULT = Object.freeze({ manifest_digest: 'sha256:' + '0'.repeat(64) });
@@ -28,6 +28,18 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
   const active = new Map();
   const idleWaiters = new Set();
   let closed = false;
+  let storeLockPromise = null;
+  let storeLock = null;
+
+  function ensureStoreLock() {
+    if (!storeLockPromise) {
+      storeLockPromise = acquireJobStoreLock({ storeDirectory }).then((lock) => {
+        storeLock = lock;
+        return lock;
+      });
+    }
+    return storeLockPromise;
+  }
 
   function notifyIdle() {
     if (queue.length !== 0 || active.size !== 0) return;
@@ -131,6 +143,7 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
 
   async function submit({ product, version, buildIdentity }) {
     if (closed) throw new Error('Forge job scheduler is closed');
+    await ensureStoreLock();
     const job = await createJob({ storeDirectory, product, version, buildIdentity });
     const entry = { job, controller: new AbortController() };
     queue.push(entry);
@@ -186,17 +199,33 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
 
   async function shutdown({ cancelPending = false } = {}) {
     closed = true;
+    const shutdownErrors = [];
     if (cancelPending) {
       const pending = queue.splice(0);
       for (const entry of pending) {
-        await transitionJob({
-          storeDirectory, jobId: entry.job.id, expectedState: 'queued', nextState: 'cancelled',
-        });
+        try {
+          await transitionJob({
+            storeDirectory, jobId: entry.job.id, expectedState: 'queued', nextState: 'cancelled',
+          });
+        } catch (error) {
+          shutdownErrors.push(error);
+        }
         entry.controller.abort();
       }
-      for (const [jobId] of active) await cancel(jobId);
+      for (const [jobId] of active) {
+        try { await cancel(jobId); }
+        catch (error) { shutdownErrors.push(error); }
+      }
     }
     await waitForIdle();
+    if (storeLock) {
+      const lock = storeLock;
+      storeLock = null;
+      await lock.release();
+    }
+    if (shutdownErrors.length) {
+      throw new AggregateError(shutdownErrors, 'Forge scheduler shutdown encountered cancellation errors');
+    }
   }
 
   return Object.freeze({

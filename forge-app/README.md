@@ -110,3 +110,16 @@ The explicit forge build execution path now uses the persisted job scheduler to 
 The CLI accepts --concurrency N and optional --job-store DIRECTORY with --execute. By default, job records are stored in the jobs subdirectory of the selected output directory. Completed jobs retain allowlisted artifact digests and kind metadata, not build plans, credentials, environment variables, process output or local artifact paths. A failed node is marked failed and other active/queued graph nodes are cancelled. The executor waits for active BuildKit client cancellation to settle before returning the original failure.
 
 The scheduler remains in-process and FIFO. Concurrency applies only to dependency-ready nodes; dependency ordering and artifact handoff remain enforced. Read-only CLI job listing and details are available through `forge jobs list` and `forge jobs show`; separate-process cancellation is not exposed. This is not restart recovery, cross-process locking, or a resumable queue. Do not share one job store between concurrent Forge processes. Output artifact paths remain deterministic and existing outputs are not overwritten.
+
+
+## Recovering jobs after a Forge process restart
+
+Forge does not resume an interrupted BuildKit process or reuse a partial OCI archive. After confirming that the previous Forge process has exited, run:
+
+\`\`\`sh
+node forge-app/src/cli.js jobs recover --store ./forge-output/jobs
+\`\`\`
+
+The command acquires an exclusive recovery gate, checks the same-host writer PID, and marks every nonterminal record as \`interrupted\` with the stable code \`FORGE_PROCESS_RESTARTED\`. Succeeded, failed, cancelled and already interrupted jobs are preserved. Recovered work must be resubmitted using a fresh output directory; BuildKit callbacks, dependency plans, environment variables and credentials are intentionally not persisted.
+
+A scheduler holds an exclusive \`.forge.lock\` file for the lifetime of its writer session. Recovery refuses a live PID, remote-host lock, malformed lock file or concurrent recovery. This coordination is for local same-host stores on filesystems with reliable exclusive-create/atomic-rename semantics; network filesystems and multi-host shared stores are not supported. If the recovery process itself is killed while holding \`.forge-recovery.lock\`, inspect its recorded PID/host and remove that stale lock only after confirming the owning process has exited.

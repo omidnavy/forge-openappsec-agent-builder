@@ -148,3 +148,22 @@ test('shutdown stops new admission but drains already queued work by default', a
     assert.equal((await getJob({ storeDirectory: f.directory, jobId: second.id })).state, 'succeeded');
   } finally { await f.cleanup(); }
 });
+
+
+test('holds the exclusive job-store writer lock until shutdown and then releases it', async () => {
+  const f = await fixture();
+  try {
+    const scheduler = createJobScheduler({
+      storeDirectory: f.directory,
+      runJob: async () => result,
+    });
+    const job = await scheduler.submit(identity(1));
+    await scheduler.waitForIdle();
+    const lockPath = join(f.directory, '.forge.lock');
+    await assert.rejects(import('node:fs/promises').then(({ open }) => open(lockPath, 'wx')), { code: 'EEXIST' });
+    await scheduler.shutdown();
+    const handle = await import('node:fs/promises').then(({ open }) => open(lockPath, 'wx'));
+    await handle.close();
+    assert.equal((await getJob({ storeDirectory: f.directory, jobId: job.id })).state, 'succeeded');
+  } finally { await f.cleanup(); }
+});

@@ -149,3 +149,10 @@ The forge build execution path now drives the file-backed scheduler through a de
 The CLI exposes --concurrency N and optional --job-store DIRECTORY for explicit execution. By default, job records live under the selected output directory. Successful job records retain only allowlisted artifact digest/kind fields; paths and execution details remain in the returned process result, not the durable record. A failed graph node is recorded as failed, while other active/queued nodes are cancelled and awaited before the original error is returned.
 
 This integration does not add process restart recovery, cross-process coordination, durable queue replay, an HTTP job API, or interactive cancellation. Read-only job inspection is available through the CLI. The DAG executor requires a fresh output directory for each artifact identity because artifact creation continues to refuse overwriting existing files.
+
+
+### Safe abandoned-job reconciliation
+
+A scheduler holds a same-host exclusive writer lock for the lifetime of its build session. The explicit \`forge jobs recover --store DIRECTORY\` command acquires a separate recovery gate, refuses a live or remote writer, removes only a stale same-host writer lock, and transitions queued/preparing/running/verifying/cancelling records to terminal \`interrupted\` with stable \`FORGE_PROCESS_RESTARTED\` evidence. Completed terminal records are preserved. Recovery is deliberately reconciliation, not resumption: no BuildKit callback, plan, credentials, environment or partial OCI archive is trusted after restart. Resubmit with a fresh output directory.
+
+This protects scheduler and recovery CLI writers using the same local store. It does not support shared multi-host/network-filesystem stores, cross-host PID liveness, durable queue replay, or resuming partial BuildKit work. A stale recovery-gate lock after an abrupt recovery-process termination must be checked and removed manually only after confirming its recorded PID has exited.

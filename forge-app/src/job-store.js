@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { hostname } from 'node:os';
+import { lstat, mkdir, open, readFile, readdir, rename, rm, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-export const JOB_STATES = Object.freeze(['queued', 'preparing', 'running', 'verifying', 'cancelling', 'succeeded', 'failed', 'cancelled']);
-const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
+export const JOB_STATES = Object.freeze(['queued', 'preparing', 'running', 'verifying', 'cancelling', 'succeeded', 'failed', 'cancelled', 'interrupted']);
+const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 const TRANSITIONS = Object.freeze({
-  queued: new Set(['preparing', 'cancelled']),
-  preparing: new Set(['running', 'failed', 'cancelled']),
-  running: new Set(['verifying', 'cancelling', 'failed']),
-  verifying: new Set(['succeeded', 'failed']),
-  cancelling: new Set(['cancelled', 'failed']),
-  succeeded: new Set(), failed: new Set(), cancelled: new Set(),
+  queued: new Set(['preparing', 'cancelled', 'interrupted']),
+  preparing: new Set(['running', 'failed', 'cancelled', 'interrupted']),
+  running: new Set(['verifying', 'cancelling', 'failed', 'interrupted']),
+  verifying: new Set(['succeeded', 'failed', 'interrupted']),
+  cancelling: new Set(['cancelled', 'failed', 'interrupted']),
+  succeeded: new Set(), failed: new Set(), cancelled: new Set(), interrupted: new Set(),
 });
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const locks = new Map();
@@ -63,7 +64,7 @@ function validateRecord(record, expectedId) {
   }
   if (record.events[0].type !== 'created' || record.events[0].state !== 'queued') throw new Error('Invalid Forge job creation event');
   if (record.state === 'succeeded') validateResult(record.result);
-  if (record.state === 'failed' && (!record.failure || typeof record.failure !== 'object' || typeof record.failure.code !== 'string')) throw new Error('Failed Forge job is missing structured failure evidence');
+  if (['failed', 'interrupted'].includes(record.state) && (!record.failure || typeof record.failure !== 'object' || typeof record.failure.code !== 'string')) throw new Error('Failed or interrupted Forge job is missing structured failure evidence');
   return record;
 }
 async function readRecord(root, id) {
@@ -163,11 +164,12 @@ export async function transitionJob({ storeDirectory, jobId, nextState, expected
     if (nextState === 'succeeded' && safeResult === null) throw new Error('A succeeded Forge job requires a result object');
     if (nextState === 'failed' && safeFailure === null) throw new Error('A failed Forge job requires structured failure evidence');
     const timestamp = now();
+    if (nextState === 'interrupted' && safeFailure === null) throw new Error('An interrupted Forge job requires structured failure evidence');
     const updated = {
       ...current, state: nextState, updated_at: timestamp,
       ...(stage === undefined ? {} : { stage }),
       ...(nextState === 'succeeded' ? { result: safeResult } : {}),
-      ...(nextState === 'failed' ? { failure: safeFailure } : {}),
+      ...(['failed', 'interrupted'].includes(nextState) ? { failure: safeFailure } : {}),
       events: [...current.events, { at: timestamp, type: 'state_changed', from: current.state, to: nextState, ...(stage === undefined ? {} : { stage }) }],
     };
     validateRecord(updated, jobId);
@@ -175,4 +177,125 @@ export async function transitionJob({ storeDirectory, jobId, nextState, expected
     return updated;
   });
 }
+
+const WRITER_LOCK_FILE = '.forge.lock';
+const RECOVERY_LOCK_FILE = '.forge-recovery.lock';
+
+async function readLockFile(root, filename) {
+  const path = join(root, filename);
+  let info;
+  try { info = await lstat(path); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  if (!info.isFile() || info.isSymbolicLink()) throw new Error('Forge job-store lock must be a regular file');
+  const lock = JSON.parse(await readFile(path, 'utf8'));
+  if (!lock || lock.schema_version !== 1 || !Number.isSafeInteger(lock.pid) || lock.pid < 1 ||
+      typeof lock.hostname !== 'string' || lock.hostname.length < 1 || lock.hostname.length > 255 ||
+      typeof lock.token !== 'string' || !/^[0-9a-f-]{36}$/i.test(lock.token) ||
+      typeof lock.started_at !== 'string' || Number.isNaN(Date.parse(lock.started_at))) {
+    throw new Error('Invalid Forge job-store lock record; refusing unsafe recovery');
+  }
+  return lock;
+}
+
+async function createExclusiveLock(root, filename) {
+  const path = join(root, filename);
+  const lock = {
+    schema_version: 1, pid: process.pid, hostname: hostname(),
+    token: randomUUID(), started_at: now(),
+  };
+  let handle;
+  let created = false;
+  try {
+    handle = await open(path, 'wx', 0o600);
+    created = true;
+    await handle.writeFile(JSON.stringify(lock) + '\n', 'utf8');
+    await handle.sync();
+    await handle.close();
+    handle = null;
+  } catch (error) {
+    if (handle) await handle.close().catch(() => {});
+    if (created) await rm(path, { force: true }).catch(() => {});
+    if (error.code === 'EEXIST') {
+      throw new Error('Forge job store is locked (' + filename + ' exists); inspect its PID/host before recovery');
+    }
+    throw error;
+  }
+  let released = false;
+  return Object.freeze({
+    lock,
+    async release() {
+      if (released) return;
+      const current = await readLockFile(root, filename);
+      if (!current || current.token !== lock.token) {
+        throw new Error('Forge job-store lock ownership changed; refusing to remove another process lock');
+      }
+      await unlink(path);
+      released = true;
+    },
+  });
+}
+
+function processIsAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    return true;
+  }
+}
+
+export async function acquireJobStoreLock({ storeDirectory }) {
+  const root = await ensureStore(storeDirectory);
+  if (await readLockFile(root, RECOVERY_LOCK_FILE)) {
+    throw new Error('Forge job-store recovery is in progress; refusing new build admission');
+  }
+  const writer = await createExclusiveLock(root, WRITER_LOCK_FILE);
+  try {
+    if (await readLockFile(root, RECOVERY_LOCK_FILE)) {
+      await writer.release();
+      throw new Error('Forge job-store recovery started during writer admission; retry after it completes');
+    }
+    return writer;
+  } catch (error) {
+    if (error.message.includes('recovery')) throw error;
+    await writer.release().catch(() => {});
+    throw error;
+  }
+}
+
+export async function recoverInterruptedJobs({ storeDirectory }) {
+  const root = await ensureStore(storeDirectory);
+  const recovery = await createExclusiveLock(root, RECOVERY_LOCK_FILE);
+  try {
+    const writer = await readLockFile(root, WRITER_LOCK_FILE);
+    if (writer) {
+      if (writer.hostname !== hostname()) {
+        throw new Error('Forge job store is owned by another host; refusing automatic recovery');
+      }
+      if (processIsAlive(writer.pid)) {
+        throw new Error('Forge job store is owned by a live process (PID ' + writer.pid + '); refusing recovery');
+      }
+      await unlink(join(root, WRITER_LOCK_FILE));
+    }
+    const jobs = await listJobs({ storeDirectory: root });
+    const recovered = [];
+    for (const job of jobs) {
+      if (isTerminalJobState(job.state)) continue;
+      const stage = job.stage || 'recovery';
+      recovered.push(await transitionJob({
+        storeDirectory: root, jobId: job.id, expectedState: job.state,
+        nextState: 'interrupted', stage,
+        failure: { code: 'FORGE_PROCESS_RESTARTED', stage },
+      }));
+    }
+    return { recovered_count: recovered.length, jobs: recovered };
+  } finally {
+    await recovery.release();
+  }
+}
+
 export function isTerminalJobState(state) { return TERMINAL.has(state); }

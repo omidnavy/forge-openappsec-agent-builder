@@ -16,7 +16,7 @@ import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
 import { executeBuildPlan } from './build-executor.js';
-import { getJob, listJobs } from './job-store.js';
+import { getJob, listJobs, recoverInterruptedJobs } from './job-store.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -37,6 +37,7 @@ Usage:
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
   forge jobs list --store DIRECTORY [--json]
   forge jobs show --store DIRECTORY --id JOB_ID [--json]
+  forge jobs recover --store DIRECTORY [--json]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -186,18 +187,30 @@ function parseOptions(argv) {
 
 async function jobsCommand(argv) {
   const action = argv[0];
-  if (!['list', 'show'].includes(action)) {
-    throw new Error('Usage: forge jobs list --store DIRECTORY [--json] | forge jobs show --store DIRECTORY --id JOB_ID [--json]');
+  if (!['list', 'show', 'recover'].includes(action)) {
+    throw new Error('Usage: forge jobs list --store DIRECTORY [--json] | forge jobs show --store DIRECTORY --id JOB_ID [--json] | forge jobs recover --store DIRECTORY [--json]');
   }
   const options = parseOptions(argv.slice(1));
-  const allowed = action === 'list'
-    ? new Set(['--store', '--json'])
-    : new Set(['--store', '--id', '--json']);
+  const allowed = action === 'show'
+    ? new Set(['--store', '--id', '--json'])
+    : new Set(['--store', '--json']);
   for (const key of Object.keys(options)) {
     if (!allowed.has(key)) throw new Error('Unknown jobs ' + action + ' option: ' + key);
   }
   if (!options['--store']) throw new Error('Missing required option: --store');
   const storeDirectory = resolve(options['--store']);
+
+  if (action === 'recover') {
+    const result = await recoverInterruptedJobs({ storeDirectory });
+    if (options['--json'] === true) {
+      process.stdout.write(JSON.stringify({ status: 'recovered', ...result }, null, 2) + String.fromCharCode(10));
+    } else {
+      process.stdout.write('Recovered ' + result.recovered_count + ' interrupted Forge job(s).' + String.fromCharCode(10));
+      for (const job of result.jobs) process.stdout.write(job.id + '  ' + job.product + '@' + job.version + '  previous stage=' + job.failure.stage + String.fromCharCode(10));
+      process.stdout.write('Interrupted jobs must be resubmitted with a fresh build output directory; Forge does not resume a partial BuildKit invocation.' + String.fromCharCode(10));
+    }
+    return 0;
+  }
 
   if (action === 'list') {
     const jobs = await listJobs({ storeDirectory });

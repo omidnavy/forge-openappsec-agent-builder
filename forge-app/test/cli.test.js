@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { createJob, transitionJob } from '../src/job-store.js';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -171,4 +171,56 @@ test('jobs commands require an explicit store and valid job action', () => {
   const unknown = run('jobs', 'remove', '--store', 'unused');
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Usage: forge jobs/);
+});
+
+
+test('jobs recover marks abandoned nonterminal records interrupted and preserves completed jobs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-recover-'));
+  const store = join(root, 'jobs');
+  try {
+    const queued = await createJob({ storeDirectory: store, product: 'zlib', version: '1.4', buildIdentity: 'a'.repeat(64) });
+    const running = await createJob({ storeDirectory: store, product: 'jemalloc', version: '5.4.0', buildIdentity: 'b'.repeat(64) });
+    await transitionJob({ storeDirectory: store, jobId: running.id, nextState: 'preparing', stage: 'snapshot' });
+    await transitionJob({ storeDirectory: store, jobId: running.id, nextState: 'running', stage: 'build' });
+    const complete = await createJob({ storeDirectory: store, product: 'zlib', version: '1.4', buildIdentity: 'c'.repeat(64) });
+    await transitionJob({ storeDirectory: store, jobId: complete.id, nextState: 'preparing' });
+    await transitionJob({ storeDirectory: store, jobId: complete.id, nextState: 'running' });
+    await transitionJob({ storeDirectory: store, jobId: complete.id, nextState: 'verifying' });
+    await transitionJob({ storeDirectory: store, jobId: complete.id, nextState: 'succeeded', result: { manifest_digest: 'sha256:' + 'd'.repeat(64) } });
+    await writeFile(join(store, '.forge.lock'), JSON.stringify({
+      schema_version: 1, pid: 2147483647, hostname: hostname(),
+      token: '11111111-1111-4111-8111-111111111111', started_at: new Date().toISOString(),
+    }) + '\n');
+    const result = run('jobs', 'recover', '--store', store, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    const recovered = JSON.parse(result.stdout);
+    assert.equal(recovered.status, 'recovered');
+    assert.equal(recovered.recovered_count, 2);
+    const listed = JSON.parse(run('jobs', 'list', '--store', store, '--json').stdout);
+    assert.equal(listed.find((job) => job.id === queued.id).state, 'interrupted');
+    assert.equal(listed.find((job) => job.id === running.id).state, 'interrupted');
+    assert.equal(listed.find((job) => job.id === complete.id).state, 'succeeded');
+    assert.equal(listed.find((job) => job.id === running.id).failure.code, 'FORGE_PROCESS_RESTARTED');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('jobs recover refuses to modify a store with a live writer process', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-live-lock-'));
+  const store = join(root, 'jobs');
+  try {
+    const job = await createJob({ storeDirectory: store, product: 'zlib', version: '1.4', buildIdentity: 'a'.repeat(64) });
+    await writeFile(join(store, '.forge.lock'), JSON.stringify({
+      schema_version: 1, pid: process.pid, hostname: hostname(),
+      token: '22222222-2222-4222-8222-222222222222', started_at: new Date().toISOString(),
+    }) + '\n');
+    const result = run('jobs', 'recover', '--store', store);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /live process/);
+    const stillQueued = JSON.parse(run('jobs', 'show', '--store', store, '--id', job.id, '--json').stdout);
+    assert.equal(stillQueued.state, 'queued');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

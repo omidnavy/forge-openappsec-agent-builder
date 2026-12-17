@@ -138,3 +138,31 @@ test('accepts the provider artifact kind used by Forge build recipes in succeede
     assert.equal(succeeded.result.artifact_kind, 'provider');
   } finally { await data.cleanup(); }
 });
+
+
+test('allows every nonterminal job state to transition to interrupted with safe evidence', async () => {
+  const data = await fixture();
+  try {
+    const transitions = [
+      ['queued', []],
+      ['preparing', [['preparing', 'snapshot']]],
+      ['running', [['preparing', 'snapshot'], ['running', 'build']]],
+      ['verifying', [['preparing', 'snapshot'], ['running', 'build'], ['verifying', 'verification']]],
+      ['cancelling', [['preparing', 'snapshot'], ['running', 'build'], ['cancelling', 'build']]],
+    ];
+    for (const [state, steps] of transitions) {
+      const job = await createJob({ storeDirectory: data.store, ...identity });
+      for (const [nextState, stage] of steps) {
+        await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState, stage });
+      }
+      const interrupted = await transitionJob({
+        storeDirectory: data.store, jobId: job.id, expectedState: state,
+        nextState: 'interrupted', stage: 'recovery',
+        failure: { code: 'FORGE_PROCESS_RESTARTED', stage: 'recovery' },
+      });
+      assert.equal(interrupted.state, 'interrupted');
+      assert.equal(interrupted.failure.code, 'FORGE_PROCESS_RESTARTED');
+      assert.equal(isTerminalJobState(interrupted.state), true);
+    }
+  } finally { await data.cleanup(); }
+});

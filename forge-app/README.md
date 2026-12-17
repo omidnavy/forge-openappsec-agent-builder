@@ -27,7 +27,7 @@ node forge-app/src/cli.js generate \
   --output ./generated/all
 ```
 
-Omit `--product` for batch generation. Forge skips invalid manifests and product directories without a regular top-level `Containerfile`, and reports both groups in its JSON result. Batch output must be outside the source `products/` directory. Single-product generation retains the selected reference's output directory shape.
+Omit `--product` for batch generation. Forge skips invalid manifests and product directories without a regular top-level `Containerfile`, and reports both groups in its JSON result. Generated output must be outside the source `products/` directory in both single-product and batch modes. Single-product generation retains the selected reference's output directory shape.
 
 Generation never changes the source product. It copies the complete reference directory, applies only the recognized CPU-tuning substitutions in the root `Containerfile` and top-level `build.sh`, and writes a sibling `.forge-generation.json` report with source/generated Containerfile hashes and changed-file details. Nested files remain byte-for-byte copies.
 

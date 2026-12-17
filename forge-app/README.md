@@ -17,6 +17,8 @@ node forge-app/src/cli.js image \
 
 The OCI export is checked before Forge reports success. Forge verifies the OCI layout, referenced blob digests, image-layer DiffIDs, and the linux/amd64 image configuration. The output path must be in an existing directory and must not already exist. The default `image` behavior still loads the result into the local Docker image store; `--push` still pushes it to a registry. These output modes are mutually exclusive.
 
+The `image` command also accepts repeatable `--build-arg NAME=VALUE` options for product build controls such as parallel job count or a pinned package snapshot. Forge validates the argument names, rejects duplicate names, and passes each value to Buildx as a separate argument; values are never evaluated by a shell. The authenticated API intentionally does not expose arbitrary build arguments.
+
 The authenticated local API accepts `oci_archive: true` on `POST /v1/images`. It chooses the archive path inside the configured workspace; clients cannot provide arbitrary filesystem output paths. The response includes the archive path and verification evidence.
 
 ## Runtime requirement
@@ -222,6 +224,3 @@ curl -X POST \
 ```
 
 The request accepts `product`, optional `cpu_profile` (default `generic`), `tag`, optional `platform` (currently `linux/amd64` only), optional `target`, optional `push`, optional `oci_archive`, and optional `build_contexts`. API named contexts must be `docker-image://IMAGE` references; local filesystem paths are not accepted. The API checks the aliases against the selected reference Containerfile, generates a separate profile-specific context in the configured workspace, and invokes Docker Buildx. It loads the image locally by default; set `"push": true` to publish it, or set `"oci_archive": true` to export and verify an OCI archive beneath the configured workspace. Push and archive output cannot be selected together. The response includes the generated Containerfile location, metadata report and image-build result, including the archive checksum when requested. If the image build fails, the generated context remains available for diagnosis.
-
-
-<!-- Temporary validation-branch trigger; not part of the Forge source branch. -->

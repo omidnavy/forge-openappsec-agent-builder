@@ -116,6 +116,7 @@ export async function prepareReferenceImageBuild({
   tag,
   platform = 'linux/amd64',
   buildContexts = {},
+  buildArgs = [],
   target,
   push = false,
   ociArchive,
@@ -133,6 +134,21 @@ export async function prepareReferenceImageBuild({
   if (target !== undefined) {
     safeArgument(target, 'Build target', 128);
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(target)) throw new Error('Build target contains unsupported characters');
+  }
+
+  const normalizedBuildArgs = [];
+  const buildArgNames = new Set();
+  if (!Array.isArray(buildArgs)) throw new Error('Build arguments must be an array');
+  for (const value of buildArgs) {
+    safeArgument(value, 'Build argument');
+    const separator = value.indexOf('=');
+    const name = separator < 0 ? '' : value.slice(0, separator);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      throw new Error('Build argument must use NAME=VALUE syntax with a valid name');
+    }
+    if (buildArgNames.has(name)) throw new Error('Duplicate build argument: ' + name);
+    buildArgNames.add(name);
+    normalizedBuildArgs.push(value);
   }
 
   const requestedContext = resolve(contextDirectory);
@@ -172,6 +188,7 @@ export async function prepareReferenceImageBuild({
     '--tag', tag,
     '--progress=plain',
   ];
+  for (const value of normalizedBuildArgs) args.push('--build-arg', value);
   if (target) args.push('--target', target);
   for (const name of requiredContexts) args.push('--build-context', name + '=' + normalizedContexts[name]);
   if (archivePath) {
@@ -188,6 +205,7 @@ export async function prepareReferenceImageBuild({
     containerfile: containerfilePath,
     tag,
     platform,
+    build_args: normalizedBuildArgs,
     target: target || null,
     output_mode: archivePath ? 'oci-archive' : push ? 'push' : 'load',
     oci_archive: archivePath,

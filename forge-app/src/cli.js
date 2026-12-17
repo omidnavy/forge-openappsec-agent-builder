@@ -37,7 +37,7 @@ Usage:
   forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge generate --product ID --cpu-profile PROFILE --output DIRECTORY
-  forge image --context DIRECTORY --tag IMAGE[:TAG] [--platform linux/amd64] [--build-contexts FILE] [--target STAGE] [--push | --oci-archive FILE]
+  forge image --context DIRECTORY --tag IMAGE[:TAG] [--platform linux/amd64] [--build-contexts FILE] [--build-arg NAME=VALUE ...] [--target STAGE] [--push | --oci-archive FILE]
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
   forge jobs list --store DIRECTORY [--json]
@@ -182,14 +182,21 @@ async function catalogueCommand(argv) {
 function parseOptions(argv) {
   const options = {};
   const flags = new Set(['--include-optional', '--execute', '--json', '--push']);
+  const repeatedValueOptions = new Set(['--build-arg']);
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
     if (flags.has(key)) { options[key] = true; continue; }
     if (!key.startsWith('--') || index + 1 >= argv.length || argv[index + 1].startsWith('--')) {
       throw new Error(`Invalid or missing value for option: ${key}`);
     }
+    const value = argv[++index];
+    if (repeatedValueOptions.has(key)) {
+      if (!options[key]) options[key] = [];
+      options[key].push(value);
+      continue;
+    }
     if (Object.hasOwn(options, key)) throw new Error(`Duplicate option: ${key}`);
-    options[key] = argv[++index];
+    options[key] = value;
   }
   return options;
 }
@@ -381,7 +388,7 @@ async function generateCommand(argv) {
 
 async function imageCommand(argv) {
   const options = parseOptions(argv);
-  const allowed = new Set(['--context', '--tag', '--platform', '--build-contexts', '--target', '--push', '--oci-archive']);
+  const allowed = new Set(['--context', '--tag', '--platform', '--build-contexts', '--build-arg', '--target', '--push', '--oci-archive']);
   for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown image option: ' + key);
   for (const key of ['--context', '--tag']) if (!options[key]) throw new Error('Missing required image option: ' + key);
   let buildContexts = {};
@@ -393,6 +400,7 @@ async function imageCommand(argv) {
     tag: options['--tag'],
     platform: options['--platform'] || 'linux/amd64',
     buildContexts,
+    buildArgs: options['--build-arg'] || [],
     target: options['--target'],
     push: options['--push'] === true,
     ociArchive: options['--oci-archive'],

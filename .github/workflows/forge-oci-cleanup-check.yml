@@ -5,8 +5,7 @@ on:
     branches:
       - forge-oci-cleanup-check-20261218
     paths:
-      - "forge-app/src/reference-image-builder.js"
-      - "forge-app/test/reference-image-builder.test.js"
+      - "forge-app/**"
       - ".github/workflows/forge-oci-cleanup-check.yml"
 
 permissions:

@@ -107,13 +107,12 @@ jobs:
 
           contexts_root="$RUNNER_TEMP/forge-apisix-build-contexts"
           mkdir -p "$contexts_root"/{openssl,pcre2,brotli,zlib,runtime,runtime-dev}
-          mkdir -p "$contexts_root"/{openssl,pcre2,brotli,zlib}/licenses "$contexts_root/runtime-dev/usr/share/forge/licenses"
+          mkdir -p "$contexts_root"/{openssl,pcre2,brotli,zlib}/artifacts "$contexts_root"/{openssl,pcre2,brotli,zlib}/licenses "$contexts_root/runtime-dev/usr/share/forge/licenses"
 
-          set -x
           export_provider_context() {
             local image="$1" destination="$2" container_id
             container_id="$(docker create "$image" /bin/true)"
-            docker cp "$container_id:/opt/forge/artifacts/." "$destination/"
+            docker cp "$container_id:/opt/forge/artifacts/." "$destination/artifacts/"
             docker cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"
             docker cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"
             docker rm "$container_id" >/dev/null
@@ -131,10 +130,14 @@ jobs:
           docker cp "$runtime_container:/opt/forge/licenses/." "$contexts_root/runtime-dev/usr/share/forge/licenses/"
           docker rm "$runtime_container" >/dev/null
 
-          test -s "$contexts_root/openssl/usr/local/openresty/openssl3/lib/libssl.so.3"
-          test -s "$contexts_root/pcre2/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"
-          test -s "$contexts_root/brotli/usr/local/openresty/brotli/lib/libbrotlidec.so.1"
-          test -s "$contexts_root/zlib/usr/local/openresty/zlib/lib/libz.so.1"
+          test -s "$contexts_root/openssl/artifacts/runtime/usr/local/openresty/openssl3/lib/libssl.so.3"
+          test -s "$contexts_root/pcre2/artifacts/runtime/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"
+          test -s "$contexts_root/brotli/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlidec.so.1"
+          test -s "$contexts_root/zlib/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1"
+          test -s "$contexts_root/runtime/usr/local/openresty/openssl3/lib/libssl.so.3"
+          test -s "$contexts_root/runtime/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"
+          cmp "$contexts_root/openssl/artifacts/runtime/usr/local/openresty/openssl3/lib/libssl.so.3" "$contexts_root/runtime/usr/local/openresty/openssl3/lib/libssl.so.3"
+          cmp "$contexts_root/pcre2/artifacts/runtime/usr/local/openresty/pcre2/lib/libpcre2-8.so.0" "$contexts_root/runtime/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"
           test -x "$contexts_root/runtime/usr/local/openresty/nginx/sbin/nginx"
           test -s "$contexts_root/runtime-dev/usr/share/forge/apisix-runtime/nginx-src/build-interface.json"
 

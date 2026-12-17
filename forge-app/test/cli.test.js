@@ -34,6 +34,8 @@ test('prints help without requiring a product catalogue migration', () => {
   assert.match(result.stdout, /profiles/);
   assert.match(result.stdout, /cpu-probe/);
   assert.match(result.stdout, /serve --store/);
+  assert.match(result.stdout, /generate/);
+  assert.match(result.stdout, /image --context/);
   assert.match(result.stdout, /render/);
   assert.match(result.stdout, /build/);
 });
@@ -71,8 +73,8 @@ test('doctor recognizes the existing reference corpus', () => {
 test('catalogue command lists manifest-backed and legacy products', () => {
   const result = run('catalogue');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Forge product catalogue: 24 products/);
-  assert.match(result.stdout, /Manifest-backed: 3 \| Legacy: 21 \| Invalid: 0/);
+  assert.match(result.stdout, /Forge product catalogue: 23 products/);
+  assert.match(result.stdout, /Manifest-backed: 2 \| Legacy: 21 \| Invalid: 0/);
 });
 
 test('profiles command lists the supported x86-64 optimization levels', () => {
@@ -92,6 +94,42 @@ test('profiles command emits machine-readable JSON', () => {
   assert.equal(parsed.profiles.length, 34);
   assert.equal(parsed.profiles.filter((profile) => profile.vendor === 'intel').length, 21);
   assert.equal(parsed.profiles.filter((profile) => profile.vendor === 'amd').length, 9);
+});
+
+test('image command requires a generated context and image tag', () => {
+  const result = run('image');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing required image option: --context/);
+});
+
+test('generate command requires a product and output directory', () => {
+  const result = run('generate');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing required generate option: --product/);
+});
+
+test('generate creates a profiled copy of an existing legacy product reference', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-generate-'));
+  const output = join(root, 'openappsec-agent-haswell');
+  try {
+    const result = run(
+      'generate',
+      '--product', 'openappsec-agent',
+      '--cpu-profile', 'haswell',
+      '--output', output,
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const summary = JSON.parse(result.stdout);
+    assert.equal(summary.product, 'openappsec-agent');
+    assert.equal(summary.cpu_profile, 'haswell');
+    const containerfile = await readFile(join(output, 'Containerfile'), 'utf8');
+    const buildScript = await readFile(join(output, 'build.sh'), 'utf8');
+    assert.match(containerfile, /ARG CPU_TARGET=haswell/);
+    assert.match(buildScript, /haswell\) cpu_flags="-march=haswell -mtune=haswell"/);
+    assert.match(summary.generated_containerfile_sha256, /^[a-f0-9]{64}$/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('render command requires explicit product and compiler evidence', () => {

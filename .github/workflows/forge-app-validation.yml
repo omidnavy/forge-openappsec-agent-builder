@@ -52,6 +52,22 @@ jobs:
           node forge-app/src/cli.js cpu-check --profile generic --report "$report"
       - name: Build and verify a real OCI archive with BuildKit
         run: node forge-app/scripts/verify-buildkit-oci.js
+      - name: Generate and build a real reference Containerfile image
+        env:
+          FORGE_REFERENCE_OUTPUT: ${{ runner.temp }}/forge-reference-zlib
+        run: |
+          set -euo pipefail
+          builder=forge-reference-image-smoke
+          docker buildx create --name "$builder" --driver docker-container --use --bootstrap
+          trap 'docker buildx rm --force "$builder" >/dev/null 2>&1 || true' EXIT
+          node forge-app/src/cli.js generate --product zlib-shared --cpu-profile generic --output "$FORGE_REFERENCE_OUTPUT"
+          node forge-app/src/cli.js image --context "$FORGE_REFERENCE_OUTPUT" --tag forge-reference-zlib:ci
+          docker image inspect forge-reference-zlib:ci --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "io.system-atlas-factory.product"}} {{index .Config.Labels "io.system-atlas-factory.cpu-target"}}' | grep -Fx 'linux/amd64 zlib-shared generic'
+          container="$(docker create forge-reference-zlib:ci)"
+          cleanup_container() { docker rm -f "$container" >/dev/null 2>&1 || true; }
+          trap 'cleanup_container; docker buildx rm --force "$builder" >/dev/null 2>&1 || true' EXIT
+          docker export "$container" | tar -tf - | grep -Fx 'opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1'
+          docker export "$container" | tar -tf - | grep -Fx 'opt/forge/metadata.json'
       - name: Probe all declared CPU targets with GCC, Clang and Rust
         run: node scripts/probe-forge-cpu-targets.js
       - name: Build real zlib, jemalloc and Brotli provider artifacts

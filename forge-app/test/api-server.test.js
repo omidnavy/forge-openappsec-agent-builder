@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { startForgeApiServer } from '../src/api-server.js';
@@ -10,14 +10,15 @@ import { resolveToolchainTarget } from '../src/cpu-profiles.js';
 
 const TOKEN = 'forge-test-token-' + 'a'.repeat(32);
 
-async function withApi(callback) {
+async function withApi(callback, serverOptions = {}) {
   const root = await mkdtemp(join(tmpdir(), 'forge-api-test-'));
   const storeDirectory = join(root, 'jobs');
-  const server = await startForgeApiServer({ storeDirectory, token: TOKEN, port: 0 });
+  const workspaceDirectory = join(root, 'generated');
+  const server = await startForgeApiServer({ storeDirectory, workspaceDirectory, token: TOKEN, port: 0, ...serverOptions });
   const address = server.address();
   try {
     assert.equal(address.address, '127.0.0.1');
-    await callback('http://127.0.0.1:' + address.port, storeDirectory);
+    await callback('http://127.0.0.1:' + address.port, storeDirectory, workspaceDirectory);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve, reject) => {
@@ -289,5 +290,95 @@ test('API rejects unsupported query parameters, invalid pagination and non-GET m
     assert.equal(method.headers.get('allow'), 'GET');
     const unknown = await fetch(base + '/v1/not-a-route', { headers: auth() });
     assert.equal(unknown.status, 404);
+  });
+});
+
+
+test('API generates a profile-specific reference and builds it through the configured workspace', async () => {
+  let received;
+  await withApi(async (base, _store, workspaceDirectory) => {
+    const response = await fetch(base + '/v1/images', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product: 'openappsec-agent',
+        cpu_profile: 'haswell',
+        tag: 'local/forge/openappsec-agent:haswell',
+      }),
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(payload));
+    assert.equal(payload.generation.product, 'openappsec-agent');
+    assert.equal(payload.generation.cpu_profile, 'haswell');
+    assert.ok(payload.generation.output_directory.startsWith(workspaceDirectory));
+    assert.equal(payload.image.status, 'built');
+    assert.equal(received.options.tag, 'local/forge/openappsec-agent:haswell');
+    assert.equal(received.options.platform, 'linux/amd64');
+    assert.equal(received.execution.stdio, 'ignore');
+    const containerfile = await readFile(payload.generation.containerfile, 'utf8');
+    const buildScript = await readFile(join(payload.generation.output_directory, 'build.sh'), 'utf8');
+    assert.match(containerfile, /ARG CPU_TARGET=haswell/);
+    assert.match(buildScript, /haswell\) cpu_flags="-march=haswell -mtune=haswell"/);
+    const metadata = JSON.parse(await readFile(payload.generation.metadata_file, 'utf8'));
+    assert.equal(metadata.cpu_profile, 'haswell');
+    assert.notEqual(payload.generation.metadata_file, join(payload.generation.output_directory, 'forge-generation.json'));
+  }, {
+    imageBuilderImpl: async (options, execution) => {
+      received = { options, execution };
+      return { status: 'built', tag: options.tag, platform: options.platform, output_mode: 'load' };
+    },
+  });
+});
+
+test('API validates image requests and never accepts caller-selected filesystem output paths', async () => {
+  await withApi(async (base) => {
+    const pathContext = await fetch(base + '/v1/images', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product: 'openappsec-agent',
+        tag: 'local/forge/openappsec-agent:generic',
+        build_contexts: { runtime: '/tmp/provider' },
+      }),
+    });
+    assert.equal(pathContext.status, 400);
+    assert.equal((await pathContext.json()).error.code, 'BAD_REQUEST');
+
+    const arbitraryOutput = await fetch(base + '/v1/images', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product: 'openappsec-agent',
+        tag: 'local/forge/openappsec-agent:generic',
+        output_directory: '/tmp/forge-owned',
+      }),
+    });
+    assert.equal(arbitraryOutput.status, 400);
+
+    const method = await fetch(base + '/v1/images', { headers: auth() });
+    assert.equal(method.status, 405);
+    assert.equal(method.headers.get('allow'), 'POST');
+  });
+});
+
+test('API returns the generated reference location when the requested image build fails', async () => {
+  await withApi(async (base, _store, workspaceDirectory) => {
+    const response = await fetch(base + '/v1/images', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product: 'openappsec-agent',
+        cpu_profile: 'generic',
+        tag: 'local/forge/openappsec-agent:generic',
+      }),
+    });
+    const payload = await response.json();
+    assert.equal(response.status, 422);
+    assert.equal(payload.error.code, 'IMAGE_BUILD_FAILED');
+    assert.ok(payload.generation.output_directory.startsWith(workspaceDirectory));
+    const generated = await readFile(payload.generation.containerfile, 'utf8');
+    assert.match(generated, /ARG CPU_TARGET=generic/);
+  }, {
+    imageBuilderImpl: async () => { throw new Error('Docker Buildx image build failed (exit code 1)'); },
   });
 });

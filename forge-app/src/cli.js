@@ -18,6 +18,8 @@ import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments }
 import { executeBuildPlan } from './build-executor.js';
 import { getJob, listJobs, recoverInterruptedJobs, requestJobCancellation } from './job-store.js';
 import { startForgeApiServer } from './api-server.js';
+import { generateReferenceBuildContext } from './reference-containerfile.js';
+import { buildReferenceImage } from './reference-image-builder.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -34,13 +36,15 @@ Usage:
   forge cpu-probe --output FILE
   forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
+  forge generate --product ID --cpu-profile PROFILE --output DIRECTORY
+  forge image --context DIRECTORY --tag IMAGE[:TAG] [--platform linux/amd64] [--build-contexts FILE] [--target STAGE] [--push]
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
   forge jobs list --store DIRECTORY [--json]
   forge jobs show --store DIRECTORY --id JOB_ID [--json]
   forge jobs cancel --store DIRECTORY --id JOB_ID [--json]
   forge jobs recover --store DIRECTORY [--json]
-  forge serve --store DIRECTORY [--port PORT]
+  forge serve --store DIRECTORY [--workspace DIRECTORY] [--port PORT]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -50,6 +54,8 @@ Commands:
   cpu-probe   Collect per-CPU CPUID flags and XCR0/AMX OS state on Linux x86-64
   cpu-check   Check a complete runtime CPU/OS-state report against a profile
   context     Inspect or snapshot a declared product build context
+  generate    Create a CPU-profiled copy of an existing reference build context
+  image       Build an image from a generated reference context with Docker Buildx
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
   jobs        Inspect durable build-job records or request local cancellation
@@ -175,7 +181,7 @@ async function catalogueCommand(argv) {
 
 function parseOptions(argv) {
   const options = {};
-  const flags = new Set(['--include-optional', '--execute', '--json']);
+  const flags = new Set(['--include-optional', '--execute', '--json', '--push']);
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
     if (flags.has(key)) { options[key] = true; continue; }
@@ -192,7 +198,7 @@ function parseOptions(argv) {
 
 async function serveCommand(argv) {
   const options = parseOptions(argv);
-  const allowed = new Set(['--store', '--port']);
+  const allowed = new Set(['--store', '--workspace', '--port']);
   for (const key of Object.keys(options)) {
     if (!allowed.has(key)) throw new Error('Unknown serve option: ' + key);
   }
@@ -205,12 +211,13 @@ async function serveCommand(argv) {
   }
   const server = await startForgeApiServer({
     storeDirectory: resolve(options['--store']),
+    workspaceDirectory: options['--workspace'] ? resolve(options['--workspace']) : undefined,
     token,
     port: Number(portText),
   });
   const address = server.address();
   process.stdout.write('Forge authenticated jobs API listening at http://127.0.0.1:' + address.port + '\n');
-  process.stdout.write('Read-only routes: GET /v1/jobs and GET /v1/jobs/{id}\n');
+  process.stdout.write('Routes: POST /v1/images, POST /v1/plans, GET /v1/jobs and GET /v1/jobs/{id}\n');
 
   return new Promise((resolvePromise) => {
     let stopping = false;
@@ -353,6 +360,47 @@ async function contextCommand(argv) {
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   return 0;
 }
+async function generateCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--product', '--cpu-profile', '--output']);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown generate option: ' + key);
+  for (const key of ['--product', '--output']) if (!options[key]) throw new Error('Missing required generate option: ' + key);
+  const profile = getCpuProfile(options['--cpu-profile'] || 'generic');
+  const catalogue = await loadProductCatalogue();
+  const owner = catalogue.products.find((item) => item.id === options['--product']);
+  if (!owner || owner.status === 'invalid') throw new Error('Reference product is missing or invalid: ' + options['--product']);
+  const result = await generateReferenceBuildContext({
+    productRoot: resolve(catalogue.root, owner.directory),
+    productId: owner.id,
+    profileId: profile.id,
+    outputDirectory: resolve(options['--output']),
+  });
+  process.stdout.write(JSON.stringify(result, null, 2) + String.fromCharCode(10));
+  return 0;
+}
+
+async function imageCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--context', '--tag', '--platform', '--build-contexts', '--target', '--push']);
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown image option: ' + key);
+  for (const key of ['--context', '--tag']) if (!options[key]) throw new Error('Missing required image option: ' + key);
+  let buildContexts = {};
+  if (options['--build-contexts']) {
+    buildContexts = JSON.parse(await readFile(resolve(options['--build-contexts']), 'utf8'));
+  }
+  const result = await buildReferenceImage({
+    contextDirectory: resolve(options['--context']),
+    tag: options['--tag'],
+    platform: options['--platform'] || 'linux/amd64',
+    buildContexts,
+    target: options['--target'],
+    push: options['--push'] === true,
+    cwd: process.cwd(),
+  });
+  process.stdout.write(JSON.stringify(result, null, 2) + String.fromCharCode(10));
+  return 0;
+}
+
 async function renderCommand(argv) {
   const options = parseOptions(argv);
   const allowed = new Set(['--product', '--version', '--cpu-profile', '--toolchain', '--compiler-version', '--compiler-report', '--output']);
@@ -572,6 +620,14 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (argv[0] === 'context') {
     try { return await contextCommand(argv.slice(1)); }
     catch (error) { process.stderr.write(`Forge context error: ${error.message}\n`); return 1; }
+  }
+  if (argv[0] === 'generate') {
+    try { return await generateCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write('Forge generate error: ' + error.message + String.fromCharCode(10)); return 1; }
+  }
+  if (argv[0] === 'image') {
+    try { return await imageCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write('Forge image error: ' + error.message + String.fromCharCode(10)); return 1; }
   }
   if (argv[0] === 'render') {
     try { return await renderCommand(argv.slice(1)); }

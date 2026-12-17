@@ -181,7 +181,7 @@ async function copyProductTree(sourceDirectory, outputDirectory, relativePath, s
  * Copy a complete, existing product build context and alter only known CPU
  * tuning inputs in its Containerfile and shell build scripts.
  */
-export async function generateReferenceBuildContext({ productRoot, productId, profileId = 'generic', outputDirectory }) {
+export async function generateReferenceBuildContext({ productRoot, productsRoot, productId, profileId = 'generic', outputDirectory }) {
   if (typeof productId !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(productId)) {
     throw new Error('A valid reference product ID is required');
   }
@@ -207,6 +207,12 @@ export async function generateReferenceBuildContext({ productRoot, productId, pr
   await mkdir(dirname(requestedOutputRoot), { recursive: true });
   const outputParent = await realpath(dirname(requestedOutputRoot));
   const outputRoot = join(outputParent, basename(requestedOutputRoot));
+  if (productsRoot) {
+    const realProductsRoot = await realpath(resolve(productsRoot));
+    if (isWithin(realProductsRoot, outputRoot)) {
+      throw new Error('Generated build context must be outside the reference products directory');
+    }
+  }
   if (isWithin(realSourceRoot, outputRoot)) {
     throw new Error('Generated build context must be outside the reference product directory');
   }

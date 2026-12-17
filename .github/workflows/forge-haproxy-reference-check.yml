@@ -207,7 +207,6 @@ jobs:
           set -euo pipefail
           artifact_image=forge-reference-haproxy-artifact:generic
           node forge-app/src/cli.js image \
-
             --engine buildx \
             --context "$FORGE_HAPROXY_OUTPUT" \
             --tag "$artifact_image" \
@@ -243,7 +242,6 @@ jobs:
         run: |
           set -euo pipefail
           node forge-app/src/cli.js image \
-
             --engine buildx \
             --context "$FORGE_HAPROXY_OUTPUT" \
             --tag forge-reference-haproxy:generic \
@@ -305,7 +303,6 @@ jobs:
         run: |
           set -euo pipefail
           node forge-app/src/cli.js image \
-
             --engine buildx \
             --context "$FORGE_HAPROXY_OUTPUT" \
             --tag forge-reference-haproxy:generic \

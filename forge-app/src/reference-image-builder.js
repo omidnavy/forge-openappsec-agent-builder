@@ -29,15 +29,29 @@ export function findRequiredNamedBuildContexts(containerfileText) {
   if (typeof containerfileText !== 'string' || containerfileText.includes(String.fromCharCode(0))) {
     throw new Error('Containerfile text is invalid');
   }
-  const stageNames = new Set();
+  const instructions = [];
+  let pending = '';
   for (const line of containerfileText.split(/\r?\n/)) {
-    const match = /^\s*FROM\s+(?:(?:--platform=\S+)\s+)?\S+\s+AS\s+([A-Za-z0-9_.-]+)/i.exec(line);
+    const part = line.trimEnd();
+    pending += (pending ? ' ' : '') + part.trim();
+    if (/\\$/.test(part)) {
+      pending = pending.slice(0, -1).trimEnd();
+      continue;
+    }
+    if (pending) instructions.push(pending);
+    pending = '';
+  }
+  if (pending) instructions.push(pending);
+
+  const stageNames = new Set();
+  for (const line of instructions) {
+    const match = /^FROM\s+(?:(?:--platform=\S+)\s+)?\S+\s+AS\s+([A-Za-z0-9_.-]+)/i.exec(line);
     if (match) stageNames.add(match[1].toLowerCase());
   }
 
   const contexts = new Set();
-  for (const line of containerfileText.split(/\r?\n/)) {
-    const copyPattern = /^\s*(?:COPY|ADD)\s+.*?--from(?:=|\s+)([A-Za-z0-9_.-]+)/i;
+  for (const line of instructions) {
+    const copyPattern = /^(?:COPY|ADD)\s+.*?--from(?:=|\s+)([A-Za-z0-9_.-]+)/i;
     const copy = copyPattern.exec(line);
     if (copy && !stageNames.has(copy[1].toLowerCase())) contexts.add(copy[1]);
 

@@ -406,6 +406,8 @@ test('image command passes generated reference and named contexts to Buildx', as
       '--tag', 'local/forge/apisix:test',
       '--platform', 'linux/amd64',
       '--build-contexts', buildContexts,
+      '--build-arg', 'BUILD_JOBS=4',
+      '--build-arg', 'DEBIAN_SNAPSHOT=20261209T000000Z',
     ], {
       cwd: resolve(appRoot, '..'),
       encoding: 'utf8',
@@ -427,6 +429,10 @@ test('image command passes generated reference and named contexts to Buildx', as
     assert.ok(args.includes('linux/amd64'));
     assert.ok(args.includes('--build-context'));
     assert.ok(args.includes('runtime=' + runtime));
+    assert.ok(args.includes('--build-arg'));
+    assert.ok(args.includes('BUILD_JOBS=4'));
+    assert.ok(args.includes('DEBIAN_SNAPSHOT=20261209T000000Z'));
+    assert.equal(args.filter(value => value === '--build-arg').length, 2);
     assert.ok(args.includes('--load'));
   } finally {
     await rm(root, { recursive: true, force: true });

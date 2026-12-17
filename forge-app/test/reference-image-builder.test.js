@@ -88,6 +88,68 @@ test('prepares a Buildx image invocation with all required named contexts', asyn
   }
 });
 
+test('passes repeated validated build arguments to Buildx as separate argv values', async () => {
+  const data = await fixture();
+  try {
+    const invocation = await prepareReferenceImageBuild({
+      contextDirectory: data.context,
+      tag: 'local/forge/demo:generic',
+      buildArgs: ['BUILD_JOBS=4', 'DEBIAN_SNAPSHOT=20261209T000000Z', 'RUN_REGTESTS=1'],
+      buildContexts: {
+        runtime: 'docker-image://localhost/forge/runtime:tag',
+        'runtime-dev': data.runtime,
+        spoa: data.runtime,
+      },
+    });
+    assert.deepEqual(invocation.build_args, [
+      'BUILD_JOBS=4',
+      'DEBIAN_SNAPSHOT=20261209T000000Z',
+      'RUN_REGTESTS=1',
+    ]);
+    assert.deepEqual(invocation.args.filter((value, index, values) => value === '--build-arg'), [
+      '--build-arg', '--build-arg', '--build-arg',
+    ]);
+    assert.ok(invocation.args.includes('BUILD_JOBS=4'));
+    assert.ok(invocation.args.includes('DEBIAN_SNAPSHOT=20261209T000000Z'));
+    assert.ok(invocation.args.includes('RUN_REGTESTS=1'));
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('rejects malformed or duplicate image build arguments', async () => {
+  const data = await fixture();
+  const base = {
+    contextDirectory: data.context,
+    tag: 'local/forge/demo:generic',
+    buildContexts: {
+      runtime: 'docker-image://localhost/forge/runtime:tag',
+      'runtime-dev': data.runtime,
+      spoa: data.runtime,
+    },
+  };
+  try {
+    await assert.rejects(
+      prepareReferenceImageBuild({ ...base, buildArgs: ['BUILD_JOBS'] }),
+      /NAME=VALUE syntax/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({ ...base, buildArgs: ['BUILD-JOBS=4'] }),
+      /NAME=VALUE syntax/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({ ...base, buildArgs: ['BUILD_JOBS=4', 'BUILD_JOBS=8'] }),
+      /Duplicate build argument: BUILD_JOBS/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({ ...base, buildArgs: 'BUILD_JOBS=4' }),
+      /must be an array/,
+    );
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
 test('accepts a selected Dockerfile target and push output mode', async () => {
   const data = await fixture();
   try {

@@ -145,6 +145,6 @@ The Unix-socket smoke test proves the HAProxy transport and filesystem permissio
 
 ## Build and distribution
 
-The workflow builds the providers first, exports their development/runtime interfaces as named BuildKit contexts, and then builds HAProxy. It uploads the complete Forge bundle and independent image downloads for HAProxy runtime, HAProxy build artifacts, and each provider.
+The workflow builds the providers first and exports their development/runtime interfaces as four named BuildKit contexts: `jemalloc`, `openssl`, `pcre2`, and `lua`. Forge then generates a separate generic HAProxy build context with `forge generate` and builds both the artifact and runtime targets through `forge image`. The source-controlled Containerfile remains the reviewed reference; generation never rewrites it. The workflow retains its existing runtime checks and uploads the complete Forge bundle plus independent image downloads for HAProxy runtime, HAProxy build artifacts, and each provider.
 
-See `products/haproxy/runtime/atlas-runtime-contract.v1.json` for the machine-readable runtime contract. The future Forge application should generate these files and tuning variants from the same declared product/provider/runtime inputs; the current Containerfile remains the human-reviewable implementation.
+See `products/haproxy/runtime/atlas-runtime-contract.v1.json` for the machine-readable runtime contract.

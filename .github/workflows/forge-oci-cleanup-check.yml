@@ -44,8 +44,10 @@ jobs:
           assert.equal(summary.cpu_profile, 'generic');
           assert.deepEqual(summary.skipped_invalid, []);
           const expected = [];
+          const productDirectories = [];
           for (const entry of await readdir('products', { withFileTypes: true })) {
             if (!entry.isDirectory()) continue;
+            productDirectories.push(entry.name);
             try {
               await access(join('products', entry.name, 'Containerfile'));
               expected.push(entry.name);
@@ -54,7 +56,11 @@ jobs:
             }
           }
           expected.sort((a, b) => a.localeCompare(b));
+          const skippedWithoutContainerfile = productDirectories
+            .filter((name) => !expected.includes(name))
+            .sort((a, b) => a.localeCompare(b));
           assert.deepEqual(summary.generated.map((item) => item.product), expected);
+          assert.deepEqual(summary.skipped_without_containerfile, skippedWithoutContainerfile);
           assert.equal(summary.total, expected.length);
           for (const item of summary.generated) {
             const containerfile = await readFile(item.containerfile);

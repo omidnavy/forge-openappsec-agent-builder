@@ -357,3 +357,69 @@ test('reports non-zero Buildx exits as failed image builds', async () => {
     /Docker Buildx image build failed \(exit code 1\)/,
   );
 });
+
+test('removes a partial OCI archive when Buildx exits unsuccessfully', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-image-builder-archive-cleanup-'));
+  const archive = join(root, 'partial.oci.tar');
+  await writeFile(archive, 'partial archive');
+  const child = new EventEmitter();
+  const invocation = {
+    command: 'docker',
+    args: ['buildx', 'build', '--output', 'type=oci'],
+    context_directory: root,
+    tag: 'local/forge/demo:generic',
+    platform: 'linux/amd64',
+    output_mode: 'oci-archive',
+    oci_archive: archive,
+    containerfile: join(root, 'Containerfile'),
+    required_build_contexts: [],
+    build_contexts: {},
+  };
+  try {
+    await assert.rejects(
+      executeReferenceImageBuild(invocation, {
+        spawnImpl: () => {
+          queueMicrotask(() => child.emit('close', 1, null));
+          return child;
+        },
+      }),
+      /Docker Buildx image build failed \(exit code 1\)/,
+    );
+    await assert.rejects(readFile(archive), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('removes an OCI archive when post-build verification fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-image-builder-archive-invalid-'));
+  const archive = join(root, 'invalid.oci.tar');
+  await writeFile(archive, 'not an OCI archive');
+  const child = new EventEmitter();
+  const invocation = {
+    command: 'docker',
+    args: ['buildx', 'build', '--output', 'type=oci'],
+    context_directory: root,
+    tag: 'local/forge/demo:generic',
+    platform: 'linux/amd64',
+    output_mode: 'oci-archive',
+    oci_archive: archive,
+    containerfile: join(root, 'Containerfile'),
+    required_build_contexts: [],
+    build_contexts: {},
+  };
+  try {
+    await assert.rejects(
+      executeReferenceImageBuild(invocation, {
+        spawnImpl: () => {
+          queueMicrotask(() => child.emit('close', 0, null));
+          return child;
+        },
+      }),
+      /OCI archive verification failed/,
+    );
+    await assert.rejects(readFile(archive), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

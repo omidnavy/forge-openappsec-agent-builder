@@ -33,6 +33,17 @@ jobs:
         working-directory: forge-app
         run: npm run check
 
+      - name: Install Podman when it is not present
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman --version
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = "true"
+
       - name: Exercise the authenticated Forge API with a real Podman OCI build
         shell: bash
         run: |
@@ -137,17 +148,6 @@ jobs:
           }
           NODE
           echo "- The authenticated loopback API built the pinned zlib-shared 1.4 reference with its default Podman engine and exported a verified OCI archive." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Install Podman when it is not present
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v podman >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y podman
-          fi
-          podman --version
-          test "$(podman info --format '{{.Host.Security.Rootless}}')" = "true"
 
       - name: Build and verify a Forge OCI image with the default engine
         shell: bash

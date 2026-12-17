@@ -31,7 +31,7 @@ jobs:
 
       - name: Run focused image-builder and CLI tests
         working-directory: forge-app
-        run: node --test test/reference-image-builder.test.js test/cli.test.js
+        run: npm run check
 
       - name: Install Podman when it is not present
         shell: bash

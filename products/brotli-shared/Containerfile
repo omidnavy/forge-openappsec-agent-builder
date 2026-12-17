@@ -56,11 +56,9 @@ RUN set -eux; \
     compiler="$(cc --version | sed -n '1p')"; \
     compiler_version="$(cc -dumpfullversion -dumpversion)"; \
     target_triple="$(cc -dumpmachine)"; \
-    cpu_args_json="$(printf '%s' "$cpu_flags" | awk '{for(i=1;i<=NF;i++) if($i ~ /^-march=/ || $i ~ /^-mtune=/) {if(n++) printf ","; printf "\\\"%s\\\"",$i}}')"; \
     jq --arg compiler "$compiler" --arg cpu "$CPU_TARGET" --arg flags "$cflags" \
        --arg compiler_version "$compiler_version" --arg target_triple "$target_triple" \
-       --argjson cpu_args "[$cpu_args_json]" \
-      '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"ctest"}, forgeBuild: {schemaVersion:1,toolchain:"gcc",compilerVersion:$compiler_version,targetTriple:$target_triple,cpuProfile:$cpu,cpuCompilerArgs:$cpu_args}}' \
+      '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"ctest"}, forgeBuild: {schemaVersion:1,toolchain:"gcc",compilerVersion:$compiler_version,targetTriple:$target_triple,cpuProfile:$cpu,cpuCompilerArgs:($flags|split(" ")|map(select(startswith("-march=") or startswith("-mtune="))))}}' \
       /usr/share/forge/source.lock > /opt/forge/metadata.json; \
     cp /usr/share/forge/source.lock /opt/forge/source.lock
 FROM scratch AS artifact

@@ -26,3 +26,86 @@ jobs:
       - name: Run full Forge syntax checks and test suite
         working-directory: forge-app
         run: npm run check
+
+      - name: Install Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman --version
+          podman info --format '{{.Host.Security.Rootless}}'
+
+      - name: Exercise Forge Podman build contexts and verified OCI archive
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          source_context="$RUNNER_TEMP/forge-podman-source"
+          local_context="$RUNNER_TEMP/forge-podman-local-context"
+          generated_context="$RUNNER_TEMP/forge-podman-generated"
+          archive_directory="$RUNNER_TEMP/forge-podman-archive"
+          archive="$archive_directory/podman-smoke.oci.tar"
+          build_contexts="$RUNNER_TEMP/forge-podman-build-contexts.json"
+          source_image="localhost/forge/podman-source:ci"
+
+          mkdir -p "$source_context" "$local_context" "$generated_context" "$archive_directory"
+          printf '%s\\n' "podman-image-context-ok" > "$source_context/payload.txt"
+          printf '%s\\n' "podman-local-context-ok" > "$local_context/supplement.txt"
+
+          cat > "$source_context/Containerfile" <<'EOF'
+          FROM scratch
+          COPY payload.txt /payload.txt
+          EOF
+
+          podman build \\
+            --format oci \\
+            --compression-format gzip \\
+            --file "$source_context/Containerfile" \\
+            --platform linux/amd64 \\
+            --tag "$source_image" \\
+            "$source_context"
+
+          cat > "$generated_context/Containerfile" <<'EOF'
+          FROM scratch
+          COPY --from=runtime /payload.txt /payload.txt
+          COPY --from=extras /supplement.txt /supplement.txt
+          EOF
+
+          printf '{"runtime":"docker-image://%s","extras":"%s"}\\n' \\
+            "$source_image" "$local_context" > "$build_contexts"
+
+          node forge-app/src/cli.js image \\
+            --engine podman \\
+            --context "$generated_context" \\
+            --tag localhost/forge/podman-consumer:ci \\
+            --platform linux/amd64 \\
+            --build-contexts "$build_contexts" \\
+            --oci-archive "$archive" \\
+            > "$RUNNER_TEMP/forge-podman-build.json"
+
+          ARCHIVE="$archive" RESULT="$RUNNER_TEMP/forge-podman-build.json" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = JSON.parse(await readFile(process.env.RESULT, 'utf8'));
+          assert.equal(result.status, 'built');
+          assert.equal(result.engine, 'podman');
+          assert.equal(result.output_mode, 'oci-archive');
+          assert.equal(result.archive.image_count, 1);
+          assert.ok(result.archive.verified_layer_count >= 1);
+
+          const rootfs = await inspectOciRootfsFile(process.env.ARCHIVE, {
+            requiredPaths: ['/payload.txt', '/supplement.txt'],
+          }, {
+            captureFiles: {
+              '/payload.txt': true,
+              '/supplement.txt': true,
+            },
+          });
+          assert.equal(rootfs.images.length, 1);
+          assert.equal(rootfs.images[0].requirements.valid, true);
+          assert.equal(rootfs.images[0].captured_files['/payload.txt'], 'podman-image-context-ok\\n');
+          assert.equal(rootfs.images[0].captured_files['/supplement.txt'], 'podman-local-context-ok\\n');
+          process.stdout.write('Podman named image/local contexts and verified OCI archive passed.\\n');
+          NODE
+

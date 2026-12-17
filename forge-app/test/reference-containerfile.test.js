@@ -214,3 +214,29 @@ test('ISA-level profiles use generic tuning rather than inventing a microarchite
     await rm(data.root, { recursive: true, force: true });
   }
 });
+
+
+test('only transforms the product root Containerfile and build.sh', async () => {
+  const data = await fixture();
+  const nested = join(data.productRoot, 'sources', 'nested');
+  const output = join(data.root, 'generated');
+  const nestedContainerfile = 'ARG CPU_TARGET=generic\nRUN echo "-march=x86-64 -mtune=generic"\n';
+  const nestedBuildScript = 'CPU_TARGET=\${CPU_TARGET:-generic}\n';
+  try {
+    await mkdir(nested);
+    await writeFile(join(nested, 'Containerfile'), nestedContainerfile);
+    await writeFile(join(nested, 'build.sh'), nestedBuildScript);
+    await generateReferenceBuildContext({
+      productRoot: data.productRoot,
+      productId: 'demo',
+      profileId: 'haswell',
+      outputDirectory: output,
+    });
+    assert.equal(await readFile(join(output, 'sources', 'nested', 'Containerfile'), 'utf8'), nestedContainerfile);
+    assert.equal(await readFile(join(output, 'sources', 'nested', 'build.sh'), 'utf8'), nestedBuildScript);
+    assert.match(await readFile(join(output, 'Containerfile'), 'utf8'), /ARG CPU_TARGET=haswell/);
+    assert.match(await readFile(join(output, 'build.sh'), 'utf8'), /CPU_TARGET=\$\{CPU_TARGET:-haswell\}/);
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});

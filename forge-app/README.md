@@ -15,6 +15,14 @@ node forge-app/src/cli.js image \
   --oci-archive ./dist/zlib-shared-generic.oci.tar
 ```
 
+To generate every valid reference into its own product subdirectory, omit `--product`:
+
+```sh
+node forge-app/src/cli.js generate --cpu-profile generic --output ./generated/all
+```
+
+Supplying `--product ID` keeps the single-product behavior and writes directly to the requested output directory. Invalid catalogue entries are reported in the batch result and skipped.
+
 The OCI export is checked before Forge reports success. Forge verifies the OCI layout, referenced blob digests, image-layer DiffIDs, and the linux/amd64 image configuration. The output path must be in an existing directory and must not already exist. By default, `image` uses Podman and leaves the result in local container storage; `--push` publishes it to a registry. Use `--engine buildx` to select Docker Buildx instead. These output modes are mutually exclusive.
 
 The `image` command also accepts repeatable `--build-arg NAME=VALUE` options for product build controls such as parallel job count or a pinned package snapshot. Forge validates the argument names, rejects duplicate names, and passes each value to Podman or Buildx as a separate argument; values are never evaluated by a shell. The authenticated API intentionally does not expose arbitrary build arguments.

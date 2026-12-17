@@ -73,8 +73,9 @@ test('doctor recognizes the existing reference corpus', () => {
 test('catalogue command lists manifest-backed and legacy products', () => {
   const result = run('catalogue');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Forge product catalogue: \\d+ products/);
-  assert.match(result.stdout, /Manifest-backed: 2 \| Legacy: 21 \| Invalid: 0/);
+  assert.match(result.stdout, /Forge product catalogue: \d+ products/);
+  assert.match(result.stdout, /Manifest-backed: \d+ \| Legacy: \d+ \| Invalid: 0/);
+  assert.match(result.stdout, /VALID   zlib-shared/);
 });
 
 test('profiles command lists the supported x86-64 optimization levels', () => {

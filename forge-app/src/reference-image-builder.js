@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { lstat, readFile, realpath } from 'node:fs/promises';
+import { lstat, readFile, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { inspectOciArchiveFile } from './oci-archive.js';
 import { inspectOciLayerDiffIdsFile } from './oci-layer-verifier.js';
@@ -196,7 +196,12 @@ export async function prepareReferenceImageBuild({
   };
 }
 
-/** Run Docker Buildx without a shell; the caller explicitly chooses load or push. */
+async function removeIncompleteOciArchive(invocation) {
+  if (invocation.output_mode !== 'oci-archive' || typeof invocation.oci_archive !== 'string') return;
+  await rm(invocation.oci_archive, { force: true }).catch(() => {});
+}
+
+/** Run Docker Buildx without a shell; the caller explicitly chooses load, push or OCI export. */
 export async function executeReferenceImageBuild(invocation, {
   spawnImpl = spawn,
   stdio = 'inherit',
@@ -211,39 +216,45 @@ export async function executeReferenceImageBuild(invocation, {
     throw new Error('Image build cancellation signal must be an AbortSignal');
   }
 
-  await new Promise((resolvePromise, rejectPromise) => {
-    const child = spawnImpl(invocation.command, invocation.args, {
-      cwd: invocation.context_directory,
-      stdio,
-      shell: false,
-      windowsHide: true,
+  try {
+    await new Promise((resolvePromise, rejectPromise) => {
+      const child = spawnImpl(invocation.command, invocation.args, {
+        cwd: invocation.context_directory,
+        stdio,
+        shell: false,
+        windowsHide: true,
+      });
+      let settled = false;
+      const cleanup = () => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+      };
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        callback(value);
+      };
+      const onAbort = () => {
+        child.kill('SIGTERM');
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      child.once('error', (error) => finish(rejectPromise, new Error('Unable to start Docker Buildx: ' + error.message)));
+      child.once('close', (code, processSignal) => {
+        if (signal?.aborted) {
+          finish(rejectPromise, Object.assign(new Error('Image build was cancelled'), { name: 'AbortError' }));
+        } else if (code === 0) {
+          finish(resolvePromise);
+        } else {
+          const detail = processSignal ? ' (signal ' + processSignal + ')' : ' (exit code ' + code + ')';
+          finish(rejectPromise, new Error('Docker Buildx image build failed' + detail));
+        }
+      });
     });
-    let settled = false;
-    const cleanup = () => {
-      if (signal) signal.removeEventListener('abort', onAbort);
-    };
-    const finish = (callback, value) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      callback(value);
-    };
-    const onAbort = () => {
-      child.kill('SIGTERM');
-    };
-    if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    child.once('error', (error) => finish(rejectPromise, new Error('Unable to start Docker Buildx: ' + error.message)));
-    child.once('close', (code, processSignal) => {
-      if (signal?.aborted) {
-        finish(rejectPromise, Object.assign(new Error('Image build was cancelled'), { name: 'AbortError' }));
-      } else if (code === 0) {
-        finish(resolvePromise);
-      } else {
-        const detail = processSignal ? ' (signal ' + processSignal + ')' : ' (exit code ' + code + ')';
-        finish(rejectPromise, new Error('Docker Buildx image build failed' + detail));
-      }
-    });
-  });
+  } catch (error) {
+    await removeIncompleteOciArchive(invocation);
+    throw error;
+  }
+
   const result = {
     status: 'built',
     tag: invocation.tag,
@@ -274,6 +285,7 @@ export async function executeReferenceImageBuild(invocation, {
         verified_layer_count: layers.verified_layer_count,
       };
     } catch (error) {
+      await removeIncompleteOciArchive(invocation);
       throw new Error('OCI archive verification failed: ' + error.message);
     }
   }

@@ -41,6 +41,24 @@ test('detects external named contexts but ignores internal Dockerfile stages', (
   assert.deepEqual(findRequiredNamedBuildContexts(source), ['runtime', 'runtime-dev', 'spoa']);
 });
 
+test('detects named contexts in Dockerfile instructions continued across lines', () => {
+  const source = [
+    'FROM debian:trixie-slim AS builder',
+    'COPY \\',
+    '  --from=runtime \\',
+    '  /usr/lib/ /usr/lib/',
+    'RUN \\',
+    '  --mount=type=bind,from=runtime-dev,target=/deps \\',
+    '  --mount=type=bind,from=builder,target=/build \\',
+    '  true',
+    'FROM scratch',
+    'COPY \\',
+    '  --from=builder \\',
+    '  /out /out',
+  ].join('\n');
+  assert.deepEqual(findRequiredNamedBuildContexts(source), ['runtime', 'runtime-dev']);
+});
+
 test('prepares a Buildx image invocation with all required named contexts', async () => {
   const data = await fixture();
   try {

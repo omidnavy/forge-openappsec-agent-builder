@@ -111,8 +111,9 @@ test('renders only declared ARG mappings and leaves the source Containerfile unc
     await writeFile(join(data.productRoot, 'Containerfile'), original);
     const recipe = { ...data.recipe, build_context: { ...data.recipe.build_context, build_arguments: { toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' } } } };
     const evidence = await inspectBuildContext({ ...data, recipe });
-    const result = renderBuildArguments({ recipe, profileId: 'generic', toolchain: 'gcc', compilerArgs: ['-march=x86-64', '-mtune=generic'], compilerTarget: 'x86-64', contextEvidence: evidence });
-    assert.deepEqual(result.build_args, { CPU_TARGET: 'generic', CPU_CFLAGS: '-march=x86-64 -mtune=generic' });
+    const target = resolveToolchainTarget('generic', 'gcc');
+    const result = renderBuildArguments({ recipe, profileId: 'generic', toolchain: 'gcc', compilerArgs: target.args, compilerTarget: target.target, contextEvidence: evidence });
+    assert.deepEqual(result.build_args, { CPU_TARGET: 'generic', CPU_CFLAGS: '-march=x86-64' });
     assert.equal(await readFile(join(data.productRoot, 'Containerfile'), 'utf8'), original);
   } finally { await rm(data.root, { recursive: true, force: true }); }
 });

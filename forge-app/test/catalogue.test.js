@@ -220,6 +220,9 @@ test('repository catalogue recognizes the first real provider manifests', async 
   assert.equal(brotli.versions[0].version, '1.2.1');
   assert.equal(brotli.versions[0].status, 'valid');
   assert.deepEqual(brotli.versions[0].data.dependencies, []);
+  assert.deepEqual(brotli.versions[0].data.build_context.build_arguments, {
+    toolchains: ['gcc'], cpu_profile: 'CPU_TARGET', compiler_flags: { gcc: 'CPU_CFLAGS' },
+  });
   assert.deepEqual(brotli.versions[0].data.artifact.interfaces.provides[0], {
     kind: 'c-library', name: 'brotli', version: '1.2.1', abi: '1',
     linkages: ['shared'],

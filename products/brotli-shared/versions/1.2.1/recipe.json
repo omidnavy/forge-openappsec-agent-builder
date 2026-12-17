@@ -69,7 +69,10 @@
       "toolchains": [
         "gcc"
       ],
-      "cpu_profile": "CPU_TARGET"
+      "cpu_profile": "CPU_TARGET",
+      "compiler_flags": {
+        "gcc": "CPU_CFLAGS"
+      }
     }
   }
 }

@@ -27,6 +27,51 @@ jobs:
         working-directory: forge-app
         run: npm run check
 
+      - name: Generate every current reference with Forge
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/forge-all-reference-contexts"
+          result="$RUNNER_TEMP/forge-all-reference-generation.json"
+          node forge-app/src/cli.js generate --cpu-profile generic --output "$output" > "$result"
+          RESULT="$result" OUTPUT="$output" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { access, readFile, readdir } from 'node:fs/promises';
+          import { join } from 'node:path';
+
+          const summary = JSON.parse(await readFile(process.env.RESULT, 'utf8'));
+          assert.equal(summary.cpu_profile, 'generic');
+          assert.deepEqual(summary.skipped_invalid, []);
+          const expected = [];
+          for (const entry of await readdir('products', { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            try {
+              await access(join('products', entry.name, 'Containerfile'));
+              expected.push(entry.name);
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+          }
+          expected.sort((a, b) => a.localeCompare(b));
+          assert.deepEqual(summary.generated.map((item) => item.product), expected);
+          assert.equal(summary.total, expected.length);
+          for (const item of summary.generated) {
+            const containerfile = await readFile(item.containerfile);
+            const metadata = JSON.parse(await readFile(item.metadata_file, 'utf8'));
+            assert.equal(metadata.product, item.product);
+            assert.equal(metadata.cpu_profile, 'generic');
+            assert.equal(metadata.generated_containerfile_sha256,
+              createHash('sha256').update(containerfile).digest('hex'));
+          }
+          console.log(JSON.stringify({
+            status: 'verified',
+            cpu_profile: summary.cpu_profile,
+            generated_products: summary.total,
+            skipped_invalid: summary.skipped_invalid,
+          }, null, 2));
+          NODE
+
       - name: Install Podman
         run: |
           sudo apt-get update

@@ -1,0 +1,213 @@
+import { spawn } from 'node:child_process';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { isAbsolute, join, resolve } from 'node:path';
+
+function assertPlainObject(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.getPrototypeOf(value) !== Object.prototype) {
+    throw new Error(label + ' must be a JSON object');
+  }
+  return value;
+}
+
+function safeContextName(value) {
+  return typeof value === 'string' && /^[a-z][a-z0-9_-]{0,62}$/.test(value);
+}
+
+function safeArgument(value, label, maximum = 4096) {
+  if (typeof value !== 'string' || value.length < 1 || value.length > maximum ||
+      value.includes(String.fromCharCode(0)) ||
+      value.includes(String.fromCharCode(10)) ||
+      value.includes(String.fromCharCode(13))) {
+    throw new Error(label + ' is invalid');
+  }
+  return value;
+}
+
+/** Find external named contexts used by COPY/ADD or RUN --mount instructions. */
+export function findRequiredNamedBuildContexts(containerfileText) {
+  if (typeof containerfileText !== 'string' || containerfileText.includes(String.fromCharCode(0))) {
+    throw new Error('Containerfile text is invalid');
+  }
+  const stageNames = new Set();
+  for (const line of containerfileText.split(/\r?\n/)) {
+    const match = /^\s*FROM\s+(?:(?:--platform=\S+)\s+)?\S+\s+AS\s+([A-Za-z0-9_.-]+)/i.exec(line);
+    if (match) stageNames.add(match[1].toLowerCase());
+  }
+
+  const contexts = new Set();
+  for (const line of containerfileText.split(/\r?\n/)) {
+    const copyPattern = /^\s*(?:COPY|ADD)\s+.*?--from(?:=|\s+)([A-Za-z0-9_.-]+)/i;
+    const copy = copyPattern.exec(line);
+    if (copy && !stageNames.has(copy[1].toLowerCase())) contexts.add(copy[1]);
+
+    for (const mount of line.matchAll(/--mount=[^\s]*\bfrom=([A-Za-z0-9_.-]+)/gi)) {
+      if (!stageNames.has(mount[1].toLowerCase())) contexts.add(mount[1]);
+    }
+  }
+  return [...contexts].sort((a, b) => a.localeCompare(b));
+}
+
+async function normalizeBuildContext(value, cwd, name) {
+  safeArgument(value, 'Build context "' + name + '"');
+  if (value.startsWith('docker-image://')) {
+    if (value.length <= 'docker-image://'.length || /[\s\u0000-\u001f]/.test(value)) throw new Error('Build image context "' + name + '" is invalid');
+    return value;
+  }
+  if (value.startsWith('oci-layout://')) {
+    if (value.length <= 'oci-layout://'.length || /[\s\u0000-\u001f]/.test(value)) throw new Error('OCI layout context "' + name + '" is invalid');
+    return value;
+  }
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value)) {
+    throw new Error('Build context "' + name + '" uses an unsupported URI scheme; use docker-image://, oci-layout://, or a local directory');
+  }
+  const candidate = isAbsolute(value) ? value : resolve(cwd, value);
+  const info = await lstat(candidate);
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new Error('Local build context "' + name + '" must be an existing real directory');
+  }
+  return await realpath(candidate);
+}
+
+/** Prepare a shell-free Docker Buildx invocation from a generated reference context. */
+export async function prepareReferenceImageBuild({
+  contextDirectory,
+  tag,
+  platform = 'linux/amd64',
+  buildContexts = {},
+  target,
+  push = false,
+  cwd = process.cwd(),
+}) {
+  safeArgument(tag, 'Image tag', 255);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/.test(tag)) {
+    throw new Error('Image tag contains unsupported characters');
+  }
+  if (platform !== 'linux/amd64') {
+    throw new Error('The current CPU-profile catalogue supports only linux/amd64 image builds');
+  }
+  if (typeof push !== 'boolean') throw new Error('Image push selection must be a boolean');
+  if (target !== undefined) {
+    safeArgument(target, 'Build target', 128);
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(target)) throw new Error('Build target contains unsupported characters');
+  }
+
+  const requestedContext = resolve(contextDirectory);
+  const rootInfo = await lstat(requestedContext);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
+    throw new Error('Image build context must be an existing real directory');
+  }
+  const contextRoot = await realpath(requestedContext);
+  const containerfilePath = join(contextRoot, 'Containerfile');
+  const containerfileInfo = await lstat(containerfilePath);
+  if (!containerfileInfo.isFile() || containerfileInfo.isSymbolicLink()) {
+    throw new Error('Image build context must contain a regular Containerfile');
+  }
+  const containerfileText = await readFile(containerfilePath, 'utf8');
+  const requiredContexts = findRequiredNamedBuildContexts(containerfileText);
+
+  const supplied = assertPlainObject(buildContexts, 'Named build contexts');
+  const normalizedContexts = {};
+  for (const [name, value] of Object.entries(supplied)) {
+    if (!safeContextName(name)) throw new Error('Invalid named build context: ' + name);
+    normalizedContexts[name] = await normalizeBuildContext(value, cwd, name);
+  }
+  const missing = requiredContexts.filter((name) => !Object.hasOwn(normalizedContexts, name));
+  if (missing.length) {
+    throw new Error('Missing named build context(s): ' + missing.join(', '));
+  }
+  const unused = Object.keys(normalizedContexts).filter((name) => !requiredContexts.includes(name));
+  if (unused.length) {
+    throw new Error('Unused named build context(s): ' + unused.sort().join(', '));
+  }
+
+  const args = [
+    'buildx', 'build',
+    '--file', containerfilePath,
+    '--platform', platform,
+    '--tag', tag,
+    '--progress=plain',
+  ];
+  if (target) args.push('--target', target);
+  for (const name of requiredContexts) args.push('--build-context', name + '=' + normalizedContexts[name]);
+  args.push(push ? '--push' : '--load');
+  args.push(contextRoot);
+
+  return {
+    command: 'docker',
+    args,
+    context_directory: contextRoot,
+    containerfile: containerfilePath,
+    tag,
+    platform,
+    target: target || null,
+    output_mode: push ? 'push' : 'load',
+    required_build_contexts: requiredContexts,
+    build_contexts: normalizedContexts,
+  };
+}
+
+/** Run Docker Buildx without a shell; the caller explicitly chooses load or push. */
+export async function executeReferenceImageBuild(invocation, {
+  spawnImpl = spawn,
+  stdio = 'inherit',
+  signal,
+} = {}) {
+  if (!invocation || invocation.command !== 'docker' || !Array.isArray(invocation.args) ||
+      typeof invocation.context_directory !== 'string') {
+    throw new Error('Invalid reference image build invocation');
+  }
+  if (signal?.aborted) throw Object.assign(new Error('Image build was cancelled'), { name: 'AbortError' });
+  if (signal !== undefined && (typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function')) {
+    throw new Error('Image build cancellation signal must be an AbortSignal');
+  }
+
+  await new Promise((resolvePromise, rejectPromise) => {
+    const child = spawnImpl(invocation.command, invocation.args, {
+      cwd: invocation.context_directory,
+      stdio,
+      shell: false,
+      windowsHide: true,
+    });
+    let settled = false;
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onAbort = () => {
+      child.kill('SIGTERM');
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    child.once('error', (error) => finish(rejectPromise, new Error('Unable to start Docker Buildx: ' + error.message)));
+    child.once('close', (code, processSignal) => {
+      if (signal?.aborted) {
+        finish(rejectPromise, Object.assign(new Error('Image build was cancelled'), { name: 'AbortError' }));
+      } else if (code === 0) {
+        finish(resolvePromise);
+      } else {
+        const detail = processSignal ? ' (signal ' + processSignal + ')' : ' (exit code ' + code + ')';
+        finish(rejectPromise, new Error('Docker Buildx image build failed' + detail));
+      }
+    });
+  });
+  return {
+    status: 'built',
+    tag: invocation.tag,
+    platform: invocation.platform,
+    output_mode: invocation.output_mode,
+    containerfile: invocation.containerfile,
+    required_build_contexts: invocation.required_build_contexts,
+    build_contexts: invocation.build_contexts,
+  };
+}
+
+export async function buildReferenceImage(options, executionOptions = {}) {
+  const invocation = await prepareReferenceImageBuild(options);
+  const result = await executeReferenceImageBuild(invocation, executionOptions);
+  return { ...result, command: invocation.command, args: invocation.args };
+}

@@ -1,0 +1,265 @@
+import test from 'node:test';
+import { EventEmitter } from 'node:events';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import {
+  executeReferenceImageBuild,
+  findRequiredNamedBuildContexts,
+  prepareReferenceImageBuild,
+} from '../src/reference-image-builder.js';
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), 'forge-image-builder-'));
+  const context = join(root, 'generated');
+  const runtime = join(root, 'runtime');
+  await mkdir(context);
+  await mkdir(runtime);
+  const containerfile = [
+    'FROM debian:trixie-slim AS builder',
+    'COPY --from=runtime /usr/local/lib/ /usr/local/lib/',
+    'COPY --from=builder /tmp/build /tmp/build',
+    'RUN --mount=type=bind,from=runtime-dev,target=/deps --mount=type=bind,from=spoa,target=/spoa true',
+    'FROM scratch AS artifact',
+    'COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/',
+    '',
+  ].join('\n');
+  await writeFile(join(context, 'Containerfile'), containerfile);
+  return { root, context, runtime, containerfile };
+}
+
+test('detects external named contexts but ignores internal Dockerfile stages', () => {
+  const source = [
+    'FROM debian:trixie-slim AS builder',
+    'COPY --from=runtime /usr/lib/ /usr/lib/',
+    'COPY --from=builder /tmp/out /tmp/out',
+    'FROM scratch AS artifact',
+    'COPY --from=artifact /artifacts/ /artifacts/',
+    'RUN --mount=type=bind,from=runtime-dev,target=/deps true',
+  ].join('\n');
+  assert.deepEqual(findRequiredNamedBuildContexts(source), ['runtime', 'runtime-dev', 'spoa']);
+});
+
+test('prepares a Buildx image invocation with all required named contexts', async () => {
+  const data = await fixture();
+  try {
+    const invocation = await prepareReferenceImageBuild({
+      contextDirectory: data.context,
+      tag: 'local/forge/demo:haswell',
+      platform: 'linux/amd64',
+      buildContexts: {
+        runtime: 'docker-image://localhost/forge/runtime:1.0-generic',
+        'runtime-dev': 'oci-layout:///tmp/forge-runtime-dev.oci-layout@sha256:' + 'a'.repeat(64),
+      },
+      cwd: data.root,
+    });
+    assert.equal(invocation.command, 'docker');
+    assert.equal(invocation.output_mode, 'load');
+    assert.deepEqual(invocation.required_build_contexts, ['runtime', 'runtime-dev']);
+    assert.ok(invocation.args.includes('--load'));
+    assert.ok(invocation.args.includes('--build-context'));
+    assert.ok(invocation.args.includes('runtime=docker-image://localhost/forge/runtime:1.0-generic'));
+    assert.ok(invocation.args.includes('runtime-dev=oci-layout:///tmp/forge-runtime-dev.oci-layout@sha256:' + 'a'.repeat(64)));
+    assert.equal(invocation.args.at(-1), resolve(data.context));
+    assert.equal(invocation.args[0], 'buildx');
+    assert.equal(invocation.args[1], 'build');
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('accepts a selected Dockerfile target and push output mode', async () => {
+  const data = await fixture();
+  try {
+    const invocation = await prepareReferenceImageBuild({
+      contextDirectory: data.context,
+      tag: 'registry.example.test/forge/demo:haswell',
+      target: 'artifact',
+      push: true,
+      buildContexts: {
+        runtime: 'docker-image://localhost/forge/runtime:1.0-generic',
+        'runtime-dev': data.runtime,
+      },
+    });
+    assert.equal(invocation.target, 'artifact');
+    assert.equal(invocation.output_mode, 'push');
+    assert.ok(invocation.args.includes('--push'));
+    assert.ok(invocation.args.includes('--target'));
+    assert.ok(invocation.args.includes('artifact'));
+    assert.doesNotMatch(invocation.args.join(' '), /--load/);
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('rejects missing or unused named contexts rather than building an incomplete reference', async () => {
+  const data = await fixture();
+  try {
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'local/forge/demo:latest',
+        buildContexts: { runtime: 'docker-image://localhost/forge/runtime:tag' },
+      }),
+      /Missing named build context\(s\): runtime-dev/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'local/forge/demo:latest',
+        buildContexts: {
+          runtime: 'docker-image://localhost/forge/runtime:tag',
+          'runtime-dev': data.runtime,
+          typo: data.runtime,
+        },
+      }),
+      /Unused named build context\(s\): typo/,
+    );
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('rejects unsafe aliases, unsupported context URI schemes and symlink directories', async () => {
+  const data = await fixture();
+  const linked = join(data.root, 'runtime-link');
+  try {
+    await symlink(data.runtime, linked);
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'local/forge/demo:latest',
+        buildContexts: {
+          runtime: 'docker-image://localhost/forge/runtime:tag',
+          'runtime-dev': linked,
+        },
+      }),
+      /real directory/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'local/forge/demo:latest',
+        buildContexts: {
+          runtime: 'https://example.test/context.tar',
+          'runtime-dev': data.runtime,
+        },
+      }),
+      /unsupported URI scheme/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'local/forge/demo:latest',
+        buildContexts: {
+          Runtime: 'docker-image://localhost/forge/runtime:tag',
+          'runtime-dev': data.runtime,
+        },
+      }),
+      /Invalid named build context/,
+    );
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('validates image tag, platform, Containerfile, and target', async () => {
+  const data = await fixture();
+  try {
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'contains spaces',
+        buildContexts: {
+          runtime: 'docker-image://localhost/forge/runtime:tag',
+          'runtime-dev': data.runtime,
+        },
+      }),
+      /unsupported characters/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'local/forge/demo:latest',
+        platform: 'linux/arm64',
+        buildContexts: {
+          runtime: 'docker-image://localhost/forge/runtime:tag',
+          'runtime-dev': data.runtime,
+        },
+      }),
+      /only linux\/amd64/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context,
+        tag: 'local/forge/demo:latest',
+        target: '../unsafe',
+        buildContexts: {
+          runtime: 'docker-image://localhost/forge/runtime:tag',
+          'runtime-dev': data.runtime,
+        },
+      }),
+      /Build target contains unsupported characters/,
+    );
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+
+test('executes Buildx with argv and shell execution disabled', async () => {
+  const child = new EventEmitter();
+  let spawned;
+  const invocation = {
+    command: 'docker',
+    args: ['buildx', 'build', '--tag', 'local/forge/demo:generic'],
+    context_directory: '/tmp/generated-reference',
+    tag: 'local/forge/demo:generic',
+    platform: 'linux/amd64',
+    output_mode: 'load',
+    containerfile: '/tmp/generated-reference/Containerfile',
+    required_build_contexts: [],
+    build_contexts: {},
+  };
+  const resultPromise = executeReferenceImageBuild(invocation, {
+    stdio: 'ignore',
+    spawnImpl: (command, args, options) => {
+      spawned = { command, args, options };
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    },
+  });
+  const result = await resultPromise;
+  assert.equal(spawned.command, 'docker');
+  assert.deepEqual(spawned.args, invocation.args);
+  assert.equal(spawned.options.shell, false);
+  assert.equal(spawned.options.stdio, 'ignore');
+  assert.equal(spawned.options.cwd, invocation.context_directory);
+  assert.equal(result.status, 'built');
+  assert.equal(result.tag, invocation.tag);
+});
+
+test('reports non-zero Buildx exits as failed image builds', async () => {
+  const child = new EventEmitter();
+  const invocation = {
+    command: 'docker',
+    args: ['buildx', 'build'],
+    context_directory: '/tmp/generated-reference',
+    tag: 'local/forge/demo:generic',
+    platform: 'linux/amd64',
+    output_mode: 'load',
+    containerfile: '/tmp/generated-reference/Containerfile',
+    required_build_contexts: [],
+    build_contexts: {},
+  };
+  await assert.rejects(
+    executeReferenceImageBuild(invocation, {
+      spawnImpl: () => {
+        queueMicrotask(() => child.emit('close', 1, null));
+        return child;
+      },
+    }),
+    /Docker Buildx image build failed \(exit code 1\)/,
+  );
+});

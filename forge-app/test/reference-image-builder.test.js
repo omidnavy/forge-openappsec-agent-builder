@@ -36,7 +36,7 @@ test('detects external named contexts but ignores internal Dockerfile stages', (
     'COPY --from=builder /tmp/out /tmp/out',
     'FROM scratch AS artifact',
     'COPY --from=artifact /artifacts/ /artifacts/',
-    'RUN --mount=type=bind,from=runtime-dev,target=/deps true',
+    'RUN --mount=type=bind,from=runtime-dev,target=/deps --mount=type=bind,from=spoa,target=/spoa true',
   ].join('\n');
   assert.deepEqual(findRequiredNamedBuildContexts(source), ['runtime', 'runtime-dev', 'spoa']);
 });
@@ -51,12 +51,13 @@ test('prepares a Buildx image invocation with all required named contexts', asyn
       buildContexts: {
         runtime: 'docker-image://localhost/forge/runtime:1.0-generic',
         'runtime-dev': 'oci-layout:///tmp/forge-runtime-dev.oci-layout@sha256:' + 'a'.repeat(64),
+        spoa: data.runtime,
       },
       cwd: data.root,
     });
     assert.equal(invocation.command, 'docker');
     assert.equal(invocation.output_mode, 'load');
-    assert.deepEqual(invocation.required_build_contexts, ['runtime', 'runtime-dev']);
+    assert.deepEqual(invocation.required_build_contexts, ['runtime', 'runtime-dev', 'spoa']);
     assert.ok(invocation.args.includes('--load'));
     assert.ok(invocation.args.includes('--build-context'));
     assert.ok(invocation.args.includes('runtime=docker-image://localhost/forge/runtime:1.0-generic'));
@@ -102,7 +103,7 @@ test('rejects missing or unused named contexts rather than building an incomplet
         tag: 'local/forge/demo:latest',
         buildContexts: { runtime: 'docker-image://localhost/forge/runtime:tag' },
       }),
-      /Missing named build context\(s\): runtime-dev/,
+      /Missing named build context\(s\): runtime-dev, spoa/,
     );
     await assert.rejects(
       prepareReferenceImageBuild({
@@ -111,6 +112,7 @@ test('rejects missing or unused named contexts rather than building an incomplet
         buildContexts: {
           runtime: 'docker-image://localhost/forge/runtime:tag',
           'runtime-dev': data.runtime,
+          spoa: data.runtime,
           typo: data.runtime,
         },
       }),
@@ -144,6 +146,7 @@ test('rejects unsafe aliases, unsupported context URI schemes and symlink direct
         buildContexts: {
           runtime: 'https://example.test/context.tar',
           'runtime-dev': data.runtime,
+          spoa: data.runtime,
         },
       }),
       /unsupported URI scheme/,
@@ -155,6 +158,7 @@ test('rejects unsafe aliases, unsupported context URI schemes and symlink direct
         buildContexts: {
           Runtime: 'docker-image://localhost/forge/runtime:tag',
           'runtime-dev': data.runtime,
+          spoa: data.runtime,
         },
       }),
       /Invalid named build context/,
@@ -174,6 +178,7 @@ test('validates image tag, platform, Containerfile, and target', async () => {
         buildContexts: {
           runtime: 'docker-image://localhost/forge/runtime:tag',
           'runtime-dev': data.runtime,
+          spoa: data.runtime,
         },
       }),
       /unsupported characters/,
@@ -186,6 +191,7 @@ test('validates image tag, platform, Containerfile, and target', async () => {
         buildContexts: {
           runtime: 'docker-image://localhost/forge/runtime:tag',
           'runtime-dev': data.runtime,
+          spoa: data.runtime,
         },
       }),
       /only linux\/amd64/,
@@ -198,6 +204,7 @@ test('validates image tag, platform, Containerfile, and target', async () => {
         buildContexts: {
           runtime: 'docker-image://localhost/forge/runtime:tag',
           'runtime-dev': data.runtime,
+          spoa: data.runtime,
         },
       }),
       /Build target contains unsupported characters/,

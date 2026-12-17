@@ -110,7 +110,7 @@ async function normalizeOciArchivePath(value, cwd) {
   return output;
 }
 
-/** Prepare a shell-free Docker Buildx invocation from a generated reference context. */
+/** Prepare a shell-free Podman or Docker Buildx invocation from a generated reference context. */
 export async function prepareReferenceImageBuild({
   contextDirectory,
   tag,
@@ -121,8 +121,10 @@ export async function prepareReferenceImageBuild({
   push = false,
   ociArchive,
   cwd = process.cwd(),
+  engine = 'buildx',
 }) {
   safeArgument(tag, 'Image tag', 255);
+  if (!['podman', 'buildx'].includes(engine)) throw new Error('Image engine must be podman or buildx');
   if (!/^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/.test(tag)) {
     throw new Error('Image tag contains unsupported characters');
   }
@@ -180,27 +182,73 @@ export async function prepareReferenceImageBuild({
   if (unused.length) {
     throw new Error('Unused named build context(s): ' + unused.sort().join(', '));
   }
-
-  const args = [
-    'buildx', 'build',
-    '--file', containerfilePath,
-    '--platform', platform,
-    '--tag', tag,
-    '--progress=plain',
-  ];
-  for (const value of normalizedBuildArgs) args.push('--build-arg', value);
-  if (target) args.push('--target', target);
-  for (const name of requiredContexts) args.push('--build-context', name + '=' + normalizedContexts[name]);
-  if (archivePath) {
-    args.push('--output', 'type=oci,dest=' + archivePath + ',name=' + tag + ',compression=gzip');
-  } else {
-    args.push(push ? '--push' : '--load');
+  if (engine === 'podman' && Object.values(normalizedContexts).some((value) => value.startsWith('oci-layout://'))) {
+    throw new Error('Podman named build contexts currently support local directories and container images, not oci-layout:// references');
   }
-  args.push(contextRoot);
+
+  let command;
+  let args;
+  let followUp = [];
+  let failureLabel;
+  let startLabel;
+  if (engine === 'buildx') {
+    command = 'docker';
+    args = [
+      'buildx', 'build',
+      '--file', containerfilePath,
+      '--platform', platform,
+      '--tag', tag,
+      '--progress=plain',
+    ];
+    for (const value of normalizedBuildArgs) args.push('--build-arg', value);
+    if (target) args.push('--target', target);
+    for (const name of requiredContexts) args.push('--build-context', name + '=' + normalizedContexts[name]);
+    if (archivePath) {
+      args.push('--output', 'type=oci,dest=' + archivePath + ',name=' + tag + ',compression=gzip');
+    } else {
+      args.push(push ? '--push' : '--load');
+    }
+    args.push(contextRoot);
+    failureLabel = 'Docker Buildx image build';
+    startLabel = 'Docker Buildx';
+  } else {
+    command = 'podman';
+    args = [
+      'build', '--format', 'oci',
+      '--file', containerfilePath,
+      '--platform', platform,
+      '--tag', tag,
+    ];
+    for (const value of normalizedBuildArgs) args.push('--build-arg', value);
+    if (target) args.push('--target', target);
+    for (const name of requiredContexts) args.push('--build-context', name + '=' + normalizedContexts[name]);
+    args.push(contextRoot);
+    failureLabel = 'Podman image build';
+    startLabel = 'Podman';
+    if (archivePath) {
+      followUp.push({
+        command: 'podman',
+        args: ['save', '--format', 'oci-archive', '--output', archivePath, tag],
+        failure_label: 'Podman OCI archive export',
+        start_label: 'Podman',
+      });
+    } else if (push) {
+      followUp.push({
+        command: 'podman',
+        args: ['push', '--format', 'oci', tag],
+        failure_label: 'Podman image push',
+        start_label: 'Podman',
+      });
+    }
+  }
 
   return {
-    command: 'docker',
+    engine,
+    command,
     args,
+    follow_up: followUp,
+    failure_label: failureLabel,
+    start_label: startLabel,
     context_directory: contextRoot,
     containerfile: containerfilePath,
     tag,
@@ -219,14 +267,16 @@ async function removeIncompleteOciArchive(invocation) {
   await rm(invocation.oci_archive, { force: true }).catch(() => {});
 }
 
-/** Run Docker Buildx without a shell; the caller explicitly chooses load, push or OCI export. */
+/** Run Podman or Docker Buildx without a shell; outputs are verified before success. */
 export async function executeReferenceImageBuild(invocation, {
   spawnImpl = spawn,
   stdio = 'inherit',
   signal,
 } = {}) {
-  if (!invocation || invocation.command !== 'docker' || !Array.isArray(invocation.args) ||
-      typeof invocation.context_directory !== 'string') {
+  if (!invocation || !['podman', 'docker'].includes(invocation.command) ||
+      !Array.isArray(invocation.args) || invocation.args.some((value) => typeof value !== 'string') ||
+      typeof invocation.context_directory !== 'string' ||
+      (invocation.follow_up !== undefined && !Array.isArray(invocation.follow_up))) {
     throw new Error('Invalid reference image build invocation');
   }
   if (signal?.aborted) throw Object.assign(new Error('Image build was cancelled'), { name: 'AbortError' });
@@ -234,9 +284,22 @@ export async function executeReferenceImageBuild(invocation, {
     throw new Error('Image build cancellation signal must be an AbortSignal');
   }
 
-  try {
+  const steps = [{
+    command: invocation.command,
+    args: invocation.args,
+    failure_label: invocation.failure_label || (invocation.command === 'podman' ? 'Podman image build' : 'Docker Buildx image build'),
+    start_label: invocation.start_label || (invocation.command === 'podman' ? 'Podman' : 'Docker Buildx'),
+  }, ...(invocation.follow_up || [])];
+
+  const runStep = async (step) => {
+    if (!step || !['podman', 'docker'].includes(step.command) ||
+        !Array.isArray(step.args) || step.args.some((value) => typeof value !== 'string') ||
+        typeof step.failure_label !== 'string' || typeof step.start_label !== 'string') {
+      throw new Error('Invalid reference image build follow-up command');
+    }
+    if (signal?.aborted) throw Object.assign(new Error('Image build was cancelled'), { name: 'AbortError' });
     await new Promise((resolvePromise, rejectPromise) => {
-      const child = spawnImpl(invocation.command, invocation.args, {
+      const child = spawnImpl(step.command, step.args, {
         cwd: invocation.context_directory,
         stdio,
         shell: false,
@@ -256,7 +319,7 @@ export async function executeReferenceImageBuild(invocation, {
         child.kill('SIGTERM');
       };
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
-      child.once('error', (error) => finish(rejectPromise, new Error('Unable to start Docker Buildx: ' + error.message)));
+      child.once('error', (error) => finish(rejectPromise, new Error('Unable to start ' + step.start_label + ': ' + error.message)));
       child.once('close', (code, processSignal) => {
         if (signal?.aborted) {
           finish(rejectPromise, Object.assign(new Error('Image build was cancelled'), { name: 'AbortError' }));
@@ -264,10 +327,14 @@ export async function executeReferenceImageBuild(invocation, {
           finish(resolvePromise);
         } else {
           const detail = processSignal ? ' (signal ' + processSignal + ')' : ' (exit code ' + code + ')';
-          finish(rejectPromise, new Error('Docker Buildx image build failed' + detail));
+          finish(rejectPromise, new Error(step.failure_label + ' failed' + detail));
         }
       });
     });
+  };
+
+  try {
+    for (const step of steps) await runStep(step);
   } catch (error) {
     await removeIncompleteOciArchive(invocation);
     throw error;
@@ -275,6 +342,7 @@ export async function executeReferenceImageBuild(invocation, {
 
   const result = {
     status: 'built',
+    engine: invocation.engine || (invocation.command === 'podman' ? 'podman' : 'buildx'),
     tag: invocation.tag,
     platform: invocation.platform,
     output_mode: invocation.output_mode,
@@ -313,5 +381,5 @@ export async function executeReferenceImageBuild(invocation, {
 export async function buildReferenceImage(options, executionOptions = {}) {
   const invocation = await prepareReferenceImageBuild(options);
   const result = await executeReferenceImageBuild(invocation, executionOptions);
-  return { ...result, command: invocation.command, args: invocation.args };
+  return { ...result, command: invocation.command, args: invocation.args, follow_up: invocation.follow_up };
 }

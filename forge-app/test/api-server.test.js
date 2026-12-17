@@ -314,6 +314,7 @@ test('API generates a profile-specific reference and builds it through the confi
     assert.ok(payload.generation.output_directory.startsWith(workspaceDirectory));
     assert.equal(payload.image.status, 'built');
     assert.equal(received.options.tag, 'local/forge/openappsec-agent:haswell');
+    assert.equal(received.options.engine, 'podman');
     assert.equal(received.options.platform, 'linux/amd64');
     assert.equal(received.options.push, false);
     assert.ok(received.options.ociArchive.startsWith(workspaceDirectory));

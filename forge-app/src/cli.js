@@ -37,7 +37,7 @@ Usage:
   forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge generate --product ID --cpu-profile PROFILE --output DIRECTORY
-  forge image --context DIRECTORY --tag IMAGE[:TAG] [--platform linux/amd64] [--build-contexts FILE] [--build-arg NAME=VALUE ...] [--target STAGE] [--push | --oci-archive FILE]
+  forge image --context DIRECTORY --tag IMAGE[:TAG] [--engine podman|buildx] [--platform linux/amd64] [--build-contexts FILE] [--build-arg NAME=VALUE ...] [--target STAGE] [--push | --oci-archive FILE]
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
   forge jobs list --store DIRECTORY [--json]
@@ -55,7 +55,7 @@ Commands:
   cpu-check   Check a complete runtime CPU/OS-state report against a profile
   context     Inspect or snapshot a declared product build context
   generate    Create a CPU-profiled copy of an existing reference build context
-  image       Build, load, push or export a generated reference image with Docker Buildx
+  image       Build, load, push or export a generated reference image with Podman or Docker Buildx
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
   jobs        Inspect durable build-job records or request local cancellation
@@ -107,7 +107,7 @@ async function doctor() {
     const marker = check.status === 'ok' ? 'PASS' : check.status === 'fail' ? 'FAIL' : 'INFO';
     process.stdout.write(`${marker.padEnd(5)} ${check.name}: ${check.detail}\n`);
   }
-  process.stdout.write(`\nForge ${VERSION}: application foundation with BuildKit OCI dependency handoff; other builders remain outstanding.\n`);
+  process.stdout.write(`\nForge ${VERSION}: reference image builds support Podman and Buildx; dependency builds use BuildKit.\n`);
   process.stdout.write(`Detected build engines: ${availableBuilders}\n`);
   return checks.some((check) => check.status === 'fail') ? 1 : 0;
 }
@@ -388,7 +388,7 @@ async function generateCommand(argv) {
 
 async function imageCommand(argv) {
   const options = parseOptions(argv);
-  const allowed = new Set(['--context', '--tag', '--platform', '--build-contexts', '--build-arg', '--target', '--push', '--oci-archive']);
+  const allowed = new Set(['--context', '--tag', '--engine', '--platform', '--build-contexts', '--build-arg', '--target', '--push', '--oci-archive']);
   for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown image option: ' + key);
   for (const key of ['--context', '--tag']) if (!options[key]) throw new Error('Missing required image option: ' + key);
   let buildContexts = {};
@@ -398,6 +398,7 @@ async function imageCommand(argv) {
   const result = await buildReferenceImage({
     contextDirectory: resolve(options['--context']),
     tag: options['--tag'],
+    engine: options['--engine'] || 'podman',
     platform: options['--platform'] || 'linux/amd64',
     buildContexts,
     buildArgs: options['--build-arg'] || [],

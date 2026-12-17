@@ -18,7 +18,7 @@ jobs:
   podman-default-image:
     name: Build and verify an OCI image with rootless Podman
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -106,6 +106,96 @@ jobs:
             required_paths: result.images[0].requirements.paths,
           }, null, 2));
           NODE
+
+      - name: Generate and build the zlib-shared reference through Forge
+        shell: bash
+        env:
+          FORGE_ZLIB_OUTPUT: ${{ runner.temp }}/forge-zlib-shared-generic
+          FORGE_ZLIB_ARCHIVE: ${{ runner.temp }}/forge-zlib-shared-generic.oci.tar
+          FORGE_ZLIB_RESULT: ${{ runner.temp }}/forge-zlib-shared-build.json
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate \
+            --product zlib-shared \
+            --cpu-profile generic \
+            --output "$FORGE_ZLIB_OUTPUT"
+
+          FORGE_ZLIB_OUTPUT="$FORGE_ZLIB_OUTPUT" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+
+          const root = process.env.FORGE_ZLIB_OUTPUT;
+          const generated = await readFile(root + '/Containerfile', 'utf8');
+          const metadata = JSON.parse(await readFile(root + '.forge-generation.json', 'utf8'));
+          assert.match(generated, /^ARG CPU_CFLAGS="-march=x86-64 -mtune=generic"$/m);
+          assert.equal(metadata.product, 'zlib-shared');
+          assert.equal(metadata.cpu_profile, 'generic');
+          assert.ok(metadata.changed_files.some((file) => file.path === 'Containerfile'));
+          NODE
+
+          node forge-app/src/cli.js image \
+            --context "$FORGE_ZLIB_OUTPUT" \
+            --tag localhost/forge/zlib-shared:generic \
+            --platform linux/amd64 \
+            --build-arg BUILD_JOBS=2 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$FORGE_ZLIB_ARCHIVE" \
+            | tee "$FORGE_ZLIB_RESULT"
+
+          jq -e '
+            .status == "built" and
+            .engine == "podman" and
+            .output_mode == "oci-archive" and
+            .archive.image_count == 1 and
+            .archive.verified_layer_count >= 1
+          ' "$FORGE_ZLIB_RESULT"
+
+          FORGE_ZLIB_ARCHIVE="$FORGE_ZLIB_ARCHIVE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.FORGE_ZLIB_ARCHIVE, {
+            requiredPaths: [
+              'opt/forge/metadata.json',
+              'opt/forge/source.lock',
+              'opt/forge/artifacts/development/usr/local/openresty/zlib/include/zlib.h',
+              'opt/forge/artifacts/development/usr/local/openresty/zlib/lib/pkgconfig/zlib.pc',
+            ],
+          }, {
+            captureFiles: {
+              'opt/forge/metadata.json': 32768,
+            },
+          });
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          const metadata = JSON.parse(result.images[0].captured_files['opt/forge/metadata.json']);
+          assert.equal(metadata.product, 'zlib-shared');
+          assert.equal(metadata.version, '1.4');
+          assert.equal(metadata.build.testsRun, true);
+          assert.equal(metadata.build.testsMode, 'make-test');
+          assert.equal(metadata.forgeBuild.cpuProfile, 'generic');
+          assert.ok(metadata.forgeBuild.cpuCompilerArgs.includes('-march=x86-64'));
+          assert.ok(metadata.forgeBuild.cpuCompilerArgs.includes('-mtune=generic'));
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            engine: 'podman',
+            cpu_profile: metadata.forgeBuild.cpuProfile,
+            upstream_tests: metadata.build.testsRun,
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+          }, null, 2));
+          NODE
+
+          {
+            echo "- Forge generated and built the pinned zlib-shared 1.4 product with the generic CPU profile using the default Podman engine."
+            echo "- The zlib upstream test suite completed inside the build; Forge verified product metadata, headers, pkg-config interface, and OCI layers."
+          } >> "$GITHUB_STEP_SUMMARY"
 
           {
             echo "## Forge Podman image acceptance"

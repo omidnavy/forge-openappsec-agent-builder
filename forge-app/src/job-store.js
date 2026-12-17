@@ -42,7 +42,7 @@ function validateResult(result) {
     if (key === 'manifest_digest' && (typeof value !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value))) throw new Error('Invalid Forge job result manifest digest');
     if (key === 'layout_digest' && (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) throw new Error('Invalid Forge job result layout digest');
     if (key === 'archive_sha256' && (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) throw new Error('Invalid Forge job result archive digest');
-    if (key === 'artifact_kind' && !['oci-image', 'shared-provider', 'host-bundle', 'attachment'].includes(value)) throw new Error('Invalid Forge job result artifact kind');
+    if (key === 'artifact_kind' && !['oci-image', 'provider', 'shared-provider', 'host-bundle', 'attachment'].includes(value)) throw new Error('Invalid Forge job result artifact kind');
   }
   if (!Object.hasOwn(result, 'manifest_digest')) throw new Error('Forge job result requires a manifest digest');
   return result;

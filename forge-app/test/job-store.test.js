@@ -120,3 +120,21 @@ test('lists jobs stably and rejects symlinked or tampered records', async () => 
     await assert.rejects(listJobs({ storeDirectory: symlinkRoot }), /real directory/);
   } finally { await data.cleanup(); }
 });
+
+
+test('accepts the provider artifact kind used by Forge build recipes in succeeded job results', async () => {
+  const data = await fixture();
+  try {
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'preparing' });
+    await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'running' });
+    await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'verifying' });
+    const succeeded = await transitionJob({
+      storeDirectory: data.store,
+      jobId: job.id,
+      nextState: 'succeeded',
+      result: { manifest_digest: 'sha256:' + 'b'.repeat(64), artifact_kind: 'provider' },
+    });
+    assert.equal(succeeded.result.artifact_kind, 'provider');
+  } finally { await data.cleanup(); }
+});

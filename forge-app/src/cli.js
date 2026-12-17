@@ -37,7 +37,7 @@ Usage:
   forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
   forge generate --product ID --cpu-profile PROFILE --output DIRECTORY
-  forge image --context DIRECTORY --tag IMAGE[:TAG] [--platform linux/amd64] [--build-contexts FILE] [--target STAGE] [--push]
+  forge image --context DIRECTORY --tag IMAGE[:TAG] [--platform linux/amd64] [--build-contexts FILE] [--target STAGE] [--push | --oci-archive FILE]
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
   forge jobs list --store DIRECTORY [--json]
@@ -55,7 +55,7 @@ Commands:
   cpu-check   Check a complete runtime CPU/OS-state report against a profile
   context     Inspect or snapshot a declared product build context
   generate    Create a CPU-profiled copy of an existing reference build context
-  image       Build an image from a generated reference context with Docker Buildx
+  image       Build, load, push or export a generated reference image with Docker Buildx
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
   jobs        Inspect durable build-job records or request local cancellation
@@ -381,7 +381,7 @@ async function generateCommand(argv) {
 
 async function imageCommand(argv) {
   const options = parseOptions(argv);
-  const allowed = new Set(['--context', '--tag', '--platform', '--build-contexts', '--target', '--push']);
+  const allowed = new Set(['--context', '--tag', '--platform', '--build-contexts', '--target', '--push', '--oci-archive']);
   for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown image option: ' + key);
   for (const key of ['--context', '--tag']) if (!options[key]) throw new Error('Missing required image option: ' + key);
   let buildContexts = {};
@@ -395,6 +395,7 @@ async function imageCommand(argv) {
     buildContexts,
     target: options['--target'],
     push: options['--push'] === true,
+    ociArchive: options['--oci-archive'],
     cwd: process.cwd(),
   });
   process.stdout.write(JSON.stringify(result, null, 2) + String.fromCharCode(10));

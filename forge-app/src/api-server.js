@@ -123,7 +123,7 @@ async function readImageRequestBody(request) {
 }
 
 function validateImageRequest(value) {
-  const allowed = new Set(['product', 'cpu_profile', 'tag', 'platform', 'build_contexts', 'target', 'push']);
+  const allowed = new Set(['product', 'cpu_profile', 'tag', 'platform', 'build_contexts', 'target', 'push', 'oci_archive']);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) throw apiInputError(400, 'BAD_REQUEST', 'The image request contains an unsupported field.');
   }
@@ -154,6 +154,12 @@ function validateImageRequest(value) {
   if (value.push !== undefined && typeof value.push !== 'boolean') {
     throw apiInputError(400, 'BAD_REQUEST', 'push must be a boolean.');
   }
+  if (value.oci_archive !== undefined && typeof value.oci_archive !== 'boolean') {
+    throw apiInputError(400, 'BAD_REQUEST', 'oci_archive must be a boolean.');
+  }
+  if (value.push === true && value.oci_archive === true) {
+    throw apiInputError(400, 'BAD_REQUEST', 'Choose either push or oci_archive output.');
+  }
   const buildContexts = value.build_contexts === undefined ? {} : value.build_contexts;
   if (!buildContexts || typeof buildContexts !== 'object' || Array.isArray(buildContexts) ||
       Object.getPrototypeOf(buildContexts) !== Object.prototype) {
@@ -176,6 +182,7 @@ function validateImageRequest(value) {
     build_contexts: buildContexts,
     ...(value.target !== undefined ? { target: value.target } : {}),
     push: value.push === true,
+    oci_archive: value.oci_archive === true,
   };
 }
 
@@ -392,6 +399,7 @@ async function handleRequest(request, response, storeDirectory, workspaceDirecto
         buildContexts: input.build_contexts,
         target: input.target,
         push: input.push,
+        ociArchive: input.oci_archive ? join(workspaceDirectory, generationId + '-' + owner.id + '-' + input.cpu_profile + '.oci.tar') : undefined,
         cwd: workspaceDirectory,
       }, { stdio: 'ignore' });
       sendJson(response, 201, {

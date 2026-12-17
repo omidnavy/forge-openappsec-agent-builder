@@ -36,6 +36,7 @@ test('prints help without requiring a product catalogue migration', () => {
   assert.match(result.stdout, /serve --store/);
   assert.match(result.stdout, /generate/);
   assert.match(result.stdout, /image --context/);
+  assert.match(result.stdout, /--oci-archive FILE/);
   assert.match(result.stdout, /render/);
   assert.match(result.stdout, /build/);
 });
@@ -101,6 +102,13 @@ test('image command requires a generated context and image tag', () => {
   const result = run('image');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing required image option: --context/);
+});
+
+test('image command recognizes the OCI archive option', () => {
+  const result = run('image', '--oci-archive', './dist/reference.oci.tar');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing required image option: --context/);
+  assert.doesNotMatch(result.stderr, /Unknown image option/);
 });
 
 test('generate command requires a product and output directory', () => {

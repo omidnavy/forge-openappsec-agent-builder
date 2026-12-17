@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { lstat, readFile, realpath } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { inspectOciArchiveFile } from './oci-archive.js';
+import { inspectOciLayerDiffIdsFile } from './oci-layer-verifier.js';
 
 function assertPlainObject(value, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -83,6 +85,25 @@ async function normalizeBuildContext(value, cwd, name) {
   return await realpath(candidate);
 }
 
+async function normalizeOciArchivePath(value, cwd) {
+  safeArgument(value, 'OCI archive path');
+  if (value.includes(',')) throw new Error('OCI archive path must not contain a comma');
+  const candidate = resolve(cwd, value);
+  const parent = dirname(candidate);
+  const parentInfo = await lstat(parent);
+  if (!parentInfo.isDirectory() || parentInfo.isSymbolicLink()) {
+    throw new Error('OCI archive parent must be an existing real directory');
+  }
+  const output = join(await realpath(parent), basename(candidate));
+  try {
+    await lstat(output);
+    throw new Error('OCI archive output already exists: ' + output);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return output;
+}
+
 /** Prepare a shell-free Docker Buildx invocation from a generated reference context. */
 export async function prepareReferenceImageBuild({
   contextDirectory,
@@ -91,6 +112,7 @@ export async function prepareReferenceImageBuild({
   buildContexts = {},
   target,
   push = false,
+  ociArchive,
   cwd = process.cwd(),
 }) {
   safeArgument(tag, 'Image tag', 255);
@@ -101,6 +123,7 @@ export async function prepareReferenceImageBuild({
     throw new Error('The current CPU-profile catalogue supports only linux/amd64 image builds');
   }
   if (typeof push !== 'boolean') throw new Error('Image push selection must be a boolean');
+  if (push && ociArchive !== undefined) throw new Error('Choose either --push or --oci-archive, not both');
   if (target !== undefined) {
     safeArgument(target, 'Build target', 128);
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(target)) throw new Error('Build target contains unsupported characters');
@@ -119,6 +142,7 @@ export async function prepareReferenceImageBuild({
   }
   const containerfileText = await readFile(containerfilePath, 'utf8');
   const requiredContexts = findRequiredNamedBuildContexts(containerfileText);
+  const archivePath = ociArchive === undefined ? null : await normalizeOciArchivePath(ociArchive, cwd);
 
   const supplied = assertPlainObject(buildContexts, 'Named build contexts');
   const normalizedContexts = {};
@@ -144,7 +168,11 @@ export async function prepareReferenceImageBuild({
   ];
   if (target) args.push('--target', target);
   for (const name of requiredContexts) args.push('--build-context', name + '=' + normalizedContexts[name]);
-  args.push(push ? '--push' : '--load');
+  if (archivePath) {
+    args.push('--output', 'type=oci,dest=' + archivePath + ',name=' + tag + ',compression=gzip');
+  } else {
+    args.push(push ? '--push' : '--load');
+  }
   args.push(contextRoot);
 
   return {
@@ -155,7 +183,8 @@ export async function prepareReferenceImageBuild({
     tag,
     platform,
     target: target || null,
-    output_mode: push ? 'push' : 'load',
+    output_mode: archivePath ? 'oci-archive' : push ? 'push' : 'load',
+    oci_archive: archivePath,
     required_build_contexts: requiredContexts,
     build_contexts: normalizedContexts,
   };
@@ -209,7 +238,7 @@ export async function executeReferenceImageBuild(invocation, {
       }
     });
   });
-  return {
+  const result = {
     status: 'built',
     tag: invocation.tag,
     platform: invocation.platform,
@@ -218,6 +247,31 @@ export async function executeReferenceImageBuild(invocation, {
     required_build_contexts: invocation.required_build_contexts,
     build_contexts: invocation.build_contexts,
   };
+  if (invocation.output_mode === 'oci-archive') {
+    if (typeof invocation.oci_archive !== 'string') throw new Error('OCI archive output path is missing from the build invocation');
+    try {
+      const file = await lstat(invocation.oci_archive);
+      if (!file.isFile() || file.isSymbolicLink()) throw new Error('OCI archive output is not a regular file');
+      const archive = await inspectOciArchiveFile(invocation.oci_archive);
+      const layers = await inspectOciLayerDiffIdsFile(invocation.oci_archive);
+      if (!layers.images.length || layers.images.some((image) => image.os !== 'linux' || image.architecture !== 'amd64')) {
+        throw new Error('OCI archive image platform does not match linux/amd64');
+      }
+      result.oci_archive = invocation.oci_archive;
+      result.archive = {
+        format: archive.format,
+        archive_size: archive.archive_size,
+        archive_sha256: archive.archive_sha256,
+        manifest_count: archive.manifest_count,
+        file_count: archive.file_count,
+        image_count: layers.image_count,
+        verified_layer_count: layers.verified_layer_count,
+      };
+    } catch (error) {
+      throw new Error('OCI archive verification failed: ' + error.message);
+    }
+  }
+  return result;
 }
 
 export async function buildReferenceImage(options, executionOptions = {}) {

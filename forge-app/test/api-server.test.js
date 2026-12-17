@@ -304,6 +304,7 @@ test('API generates a profile-specific reference and builds it through the confi
         product: 'openappsec-agent',
         cpu_profile: 'haswell',
         tag: 'local/forge/openappsec-agent:haswell',
+        oci_archive: true,
       }),
     });
     const payload = await response.json();
@@ -314,6 +315,9 @@ test('API generates a profile-specific reference and builds it through the confi
     assert.equal(payload.image.status, 'built');
     assert.equal(received.options.tag, 'local/forge/openappsec-agent:haswell');
     assert.equal(received.options.platform, 'linux/amd64');
+    assert.equal(received.options.push, false);
+    assert.ok(received.options.ociArchive.startsWith(workspaceDirectory));
+    assert.match(received.options.ociArchive, /openappsec-agent-haswell\\.oci\\.tar$/);
     assert.equal(received.execution.stdio, 'ignore');
     const containerfile = await readFile(payload.generation.containerfile, 'utf8');
     const buildScript = await readFile(join(payload.generation.output_directory, 'build.sh'), 'utf8');
@@ -354,6 +358,19 @@ test('API validates image requests and never accepts caller-selected filesystem 
       }),
     });
     assert.equal(arbitraryOutput.status, 400);
+
+    const conflictingOutput = await fetch(base + '/v1/images', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product: 'openappsec-agent',
+        tag: 'local/forge/openappsec-agent:generic',
+        push: true,
+        oci_archive: true,
+      }),
+    });
+    assert.equal(conflictingOutput.status, 400);
+    assert.equal((await conflictingOutput.json()).error.code, 'BAD_REQUEST');
 
     const method = await fetch(base + '/v1/images', { headers: auth() });
     assert.equal(method.status, 405);

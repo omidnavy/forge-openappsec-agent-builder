@@ -113,6 +113,74 @@ test('accepts a selected Dockerfile target and push output mode', async () => {
   }
 });
 
+test('prepares a verified OCI archive export without loading or pushing the image', async () => {
+  const data = await fixture();
+  const output = join(data.root, 'archives');
+  await mkdir(output);
+  const archive = join(output, 'demo.oci.tar');
+  try {
+    const invocation = await prepareReferenceImageBuild({
+      contextDirectory: data.context,
+      tag: 'local/forge/demo:haswell',
+      ociArchive: archive,
+      buildContexts: {
+        runtime: data.runtime,
+        'runtime-dev': data.runtime,
+        spoa: data.runtime,
+      },
+      cwd: data.root,
+    });
+    assert.equal(invocation.output_mode, 'oci-archive');
+    assert.equal(invocation.oci_archive, archive);
+    assert.ok(invocation.args.includes('--output'));
+    assert.ok(invocation.args.includes('type=oci,dest=' + archive + ',name=local/forge/demo:haswell,compression=gzip'));
+    assert.doesNotMatch(invocation.args.join(' '), /--load|--push/);
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('rejects unsafe, existing or combined OCI archive outputs', async () => {
+  const data = await fixture();
+  const output = join(data.root, 'archives');
+  await mkdir(output);
+  const existing = join(output, 'exists.oci.tar');
+  await writeFile(existing, 'already here');
+  const contexts = { runtime: data.runtime, 'runtime-dev': data.runtime, spoa: data.runtime };
+  try {
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context, tag: 'local/forge/demo:latest',
+        ociArchive: existing, buildContexts: contexts,
+      }),
+      /already exists/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context, tag: 'local/forge/demo:latest',
+        ociArchive: join(data.root, 'missing', 'demo.oci.tar'), buildContexts: contexts,
+      }),
+      /parent must be an existing real directory/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context, tag: 'local/forge/demo:latest',
+        ociArchive: join(output, 'bad,name.oci.tar'), buildContexts: contexts,
+      }),
+      /must not contain a comma/,
+    );
+    await assert.rejects(
+      prepareReferenceImageBuild({
+        contextDirectory: data.context, tag: 'local/forge/demo:latest',
+        push: true, ociArchive: join(output, 'push.oci.tar'), buildContexts: contexts,
+      }),
+      /Choose either --push or --oci-archive/,
+    );
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
 test('rejects missing or unused named contexts rather than building an incomplete reference', async () => {
   const data = await fixture();
   try {

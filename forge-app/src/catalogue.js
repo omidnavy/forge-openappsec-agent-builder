@@ -13,7 +13,6 @@ const schemas = {
   product: JSON.parse(await readFile(join(SCHEMA_ROOT, 'product.schema.json'), 'utf8')),
   recipe: JSON.parse(await readFile(join(SCHEMA_ROOT, 'recipe.schema.json'), 'utf8')),
   cpuProfile: JSON.parse(await readFile(join(SCHEMA_ROOT, 'cpu-profile.schema.json'), 'utf8')),
-  artifactManifest: JSON.parse(await readFile(join(SCHEMA_ROOT, 'artifact-manifest.schema.json'), 'utf8')),
 };
 
 export function validateManifest(value, kind) {

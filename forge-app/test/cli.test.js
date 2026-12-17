@@ -71,8 +71,8 @@ test('doctor recognizes the existing reference corpus', () => {
 test('catalogue command lists manifest-backed and legacy products', () => {
   const result = run('catalogue');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Forge product catalogue: 23 products/);
-  assert.match(result.stdout, /Manifest-backed: 2 \| Legacy: 21 \| Invalid: 0/);
+  assert.match(result.stdout, /Forge product catalogue: 24 products/);
+  assert.match(result.stdout, /Manifest-backed: 3 \| Legacy: 21 \| Invalid: 0/);
 });
 
 test('profiles command lists the supported x86-64 optimization levels', () => {

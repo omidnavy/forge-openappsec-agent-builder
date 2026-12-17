@@ -25,13 +25,18 @@ node forge-app/src/cli.js generate \
   --cpu-profile generic \
   --output ./generated/zlib
 
+# Generate every valid reference into its own product subdirectory
+node forge-app/src/cli.js generate \
+  --cpu-profile generic \
+  --output ./generated/all
+
 node forge-app/src/cli.js image \
   --context ./generated/zlib \
   --tag local/forge/zlib-shared:generic \
   --oci-archive ./dist/zlib-shared-generic.oci.tar
 ```
 
-The `generate` command copies the selected reference to a new directory and applies recognized CPU tuning substitutions. It does not modify the source product. The root Containerfile and top-level `build.sh` are eligible for substitutions; nested source and helper scripts remain byte-for-byte copies.
+The `generate` command copies the selected reference to a new directory and applies recognized CPU tuning substitutions. It does not modify the source product. The root Containerfile and top-level `build.sh` are eligible for substitutions; nested source and helper scripts remain byte-for-byte copies. Omit `--product` to generate every valid reference product under the requested output directory, with one subdirectory per product. Invalid catalogue entries and directories without a regular top-level `Containerfile` are reported as skipped.
 
 The `image` command uses Podman by default and invokes it without a shell. Its default output mode leaves the image in local container storage. Use `--engine buildx` to select Docker Buildx, `--push` to publish to a registry, or `--oci-archive FILE` to export an OCI image-layout tarball. These output modes are mutually exclusive. Forge verifies an exported archive's OCI layout, referenced blob digests, layer DiffIDs, and linux/amd64 image configuration before reporting success.
 

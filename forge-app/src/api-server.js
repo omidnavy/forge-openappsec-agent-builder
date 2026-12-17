@@ -1,6 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { getJob, listJobs, requestJobCancellation } from './job-store.js';
+import { createBuildPlan } from './build-planner.js';
+import { loadProductCatalogue } from './catalogue.js';
+import { inspectBuildContext } from './containerfile-generator.js';
+import { resolveDependencyGraph } from './dependency-resolver.js';
+import { getCpuProfile } from './cpu-profiles.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9._~-]{32,512}$/;
 const JOB_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -21,6 +26,176 @@ function authorized(request, expectedDigest) {
   const actualDigest = createHash('sha256').update(candidate, 'utf8').digest();
   const matches = timingSafeEqual(actualDigest, expectedDigest);
   return Boolean(match && matches);
+}
+
+
+const MAX_PLAN_BODY_BYTES = 1024 * 1024;
+const REQUEST_FIELDS = new Set([
+  'product', 'version', 'platform', 'cpu_profile', 'toolchain',
+  'compiler_version', 'compiler_report', 'include_optional',
+]);
+
+function apiInputError(statusCode, code, message) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  error.apiCode = code;
+  error.publicMessage = message;
+  return error;
+}
+
+async function readPlanRequestBody(request) {
+  const contentType = request.headers['content-type'];
+  if (typeof contentType !== 'string' || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(contentType)) {
+    request.resume();
+    throw apiInputError(415, 'UNSUPPORTED_MEDIA_TYPE', 'The plan endpoint requires application/json.');
+  }
+  const declaredLength = request.headers['content-length'];
+  if (declaredLength && Number(declaredLength) > MAX_PLAN_BODY_BYTES) {
+    request.resume();
+    throw apiInputError(413, 'PAYLOAD_TOO_LARGE', 'The plan request exceeds the 1 MiB limit.');
+  }
+
+  const chunks = [];
+  let total = 0;
+  let tooLarge = false;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > MAX_PLAN_BODY_BYTES) {
+      tooLarge = true;
+      chunks.length = 0;
+      continue;
+    }
+    if (!tooLarge) chunks.push(Buffer.from(chunk));
+  }
+  if (tooLarge) throw apiInputError(413, 'PAYLOAD_TOO_LARGE', 'The plan request exceeds the 1 MiB limit.');
+  if (total === 0) throw apiInputError(400, 'BAD_REQUEST', 'The plan request body must be a JSON object.');
+  let value;
+  try {
+    value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw apiInputError(400, 'BAD_REQUEST', 'The plan request body must contain valid JSON.');
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.getPrototypeOf(value) !== Object.prototype) {
+    throw apiInputError(400, 'BAD_REQUEST', 'The plan request body must be a JSON object.');
+  }
+  return value;
+}
+
+function validatePlanRequest(value) {
+  for (const key of Object.keys(value)) {
+    if (!REQUEST_FIELDS.has(key)) {
+      throw apiInputError(400, 'BAD_REQUEST', 'The plan request contains an unsupported field.');
+    }
+  }
+  for (const key of ['product', 'platform', 'toolchain', 'compiler_version', 'compiler_report']) {
+    if (!Object.hasOwn(value, key)) throw apiInputError(400, 'BAD_REQUEST', 'A required plan field is missing.');
+  }
+  if (typeof value.product !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(value.product)) {
+    throw apiInputError(400, 'BAD_REQUEST', 'The product identifier is invalid.');
+  }
+  if (value.version !== undefined &&
+      (typeof value.version !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/.test(value.version))) {
+    throw apiInputError(400, 'BAD_REQUEST', 'The product version is invalid.');
+  }
+  if (typeof value.platform !== 'string' || !/^[a-z0-9_]+\/[a-z0-9_]+$/.test(value.platform)) {
+    throw apiInputError(400, 'BAD_REQUEST', 'The target platform is invalid.');
+  }
+  if (value.cpu_profile !== undefined) {
+    if (typeof value.cpu_profile !== 'string' || value.cpu_profile.length > 64) {
+      throw apiInputError(400, 'BAD_REQUEST', 'The CPU profile is invalid.');
+    }
+    try { getCpuProfile(value.cpu_profile); }
+    catch { throw apiInputError(400, 'BAD_REQUEST', 'The CPU profile is unknown.'); }
+  }
+  if (!['gcc', 'clang', 'rust'].includes(value.toolchain)) {
+    throw apiInputError(400, 'BAD_REQUEST', 'The compiler toolchain is unsupported.');
+  }
+  if (typeof value.compiler_version !== 'string' || value.compiler_version.length < 1 || value.compiler_version.length > 160) {
+    throw apiInputError(400, 'BAD_REQUEST', 'The compiler version is invalid.');
+  }
+  if (value.include_optional !== undefined && typeof value.include_optional !== 'boolean') {
+    throw apiInputError(400, 'BAD_REQUEST', 'include_optional must be a boolean.');
+  }
+
+  const report = value.compiler_report;
+  if (!report || typeof report !== 'object' || Array.isArray(report) ||
+      !Array.isArray(report.results) || report.results.length < 1 || report.results.length > 256) {
+    throw apiInputError(400, 'BAD_REQUEST', 'The compiler report is missing valid probe results.');
+  }
+  const seen = new Set();
+  for (const entry of report.results) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+        typeof entry.profile !== 'string' || typeof entry.toolchain !== 'string' ||
+        typeof entry.compiler_version !== 'string' || typeof entry.target !== 'string' ||
+        !Array.isArray(entry.args) || typeof entry.supported !== 'boolean' ||
+        !Array.isArray(entry.checks) || entry.checks.length < 1 || entry.checks.length > 3) {
+      throw apiInputError(400, 'BAD_REQUEST', 'The compiler report contains an invalid probe result.');
+    }
+    try { getCpuProfile(entry.profile); }
+    catch { throw apiInputError(400, 'BAD_REQUEST', 'The compiler report contains an unknown CPU profile.'); }
+    if (!['gcc', 'clang', 'rust'].includes(entry.toolchain) ||
+        entry.compiler_version.length < 1 || entry.compiler_version.length > 160 ||
+        entry.target.length < 1 || entry.target.length > 160 ||
+        entry.args.length > 32 ||
+        entry.args.some((arg) => typeof arg !== 'string' || arg.length > 256)) {
+      throw apiInputError(400, 'BAD_REQUEST', 'The compiler report contains invalid target metadata.');
+    }
+    const key = entry.profile + ':' + entry.toolchain;
+    if (seen.has(key)) throw apiInputError(400, 'BAD_REQUEST', 'The compiler report contains duplicate profile/toolchain results.');
+    seen.add(key);
+    const expectedLanguages = entry.toolchain === 'rust' ? ['rust'] : ['c', 'c++'];
+    const receivedLanguages = entry.checks.map((check) => check?.language);
+    if (receivedLanguages.length !== expectedLanguages.length ||
+        expectedLanguages.some((language) => !receivedLanguages.includes(language))) {
+      throw apiInputError(400, 'BAD_REQUEST', 'The compiler report language probes do not match the selected toolchain.');
+    }
+    for (const check of entry.checks) {
+      if (!check || typeof check !== 'object' || Array.isArray(check) ||
+          !['c', 'c++', 'rust'].includes(check.language) ||
+          typeof check.supported !== 'boolean' ||
+          (check.error !== undefined && (typeof check.error !== 'string' || check.error.length > 4096))) {
+        throw apiInputError(400, 'BAD_REQUEST', 'The compiler report contains an invalid language probe.');
+      }
+    }
+  }
+  return value;
+}
+
+async function prepareApiBuildPlan(input) {
+  const catalogue = await loadProductCatalogue();
+  const graph = resolveDependencyGraph({
+    catalogue,
+    product: input.product,
+    version: input.version,
+    includeOptional: input.include_optional === true,
+  });
+  const productById = new Map(catalogue.products.map((item) => [item.id, item]));
+  const buildContextDigests = new Map();
+  for (const node of graph.nodes) {
+    const owner = productById.get(node.product);
+    const recipe = owner?.versions.find((item) => item.version === node.version)?.data;
+    if (recipe?.build_context) {
+      const evidence = await inspectBuildContext({
+        productRoot: resolve(catalogue.root, owner.directory),
+        recipe,
+        productId: owner.id,
+      });
+      buildContextDigests.set(node.key, evidence);
+    }
+  }
+  return createBuildPlan({
+    catalogue,
+    product: input.product,
+    version: input.version,
+    platform: input.platform,
+    cpuProfile: input.cpu_profile,
+    toolchain: input.toolchain,
+    compilerVersion: input.compiler_version,
+    compilerReport: input.compiler_report,
+    buildContextDigests,
+    includeOptional: input.include_optional === true,
+  });
 }
 
 function sendJson(response, status, value, extraHeaders = {}) {
@@ -48,21 +223,15 @@ function readIntegerParameter(url, name, fallback, minimum, maximum) {
 }
 
 async function handleRequest(request, response, storeDirectory, expectedDigest) {
-  request.resume();
   if (!authorized(request, expectedDigest)) {
+    request.resume();
     sendJson(response, 401, { error: { code: 'UNAUTHORIZED', message: 'A valid bearer token is required.' } });
     return;
   }
 
-  const hasBody = request.headers['transfer-encoding'] !== undefined ||
-    (request.headers['content-length'] !== undefined && request.headers['content-length'] !== '0');
-  if (hasBody) {
-    sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Request bodies are not supported.' } });
-    return;
-  }
-
   if (!['GET', 'POST'].includes(request.method)) {
-    sendJson(response, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET and the defined cancellation POST are supported.' } }, { Allow: 'GET, POST' });
+    request.resume();
+    sendJson(response, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET and the defined POST routes are supported.' } }, { Allow: 'GET, POST' });
     return;
   }
 
@@ -70,12 +239,54 @@ async function handleRequest(request, response, storeDirectory, expectedDigest) 
   try {
     url = new URL(request.url || '/', 'http://127.0.0.1');
   } catch {
+    request.resume();
     sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Invalid request URL.' } });
     return;
   }
 
+  if (url.pathname === '/v1/plans') {
+    if (request.method !== 'POST') {
+      request.resume();
+      sendJson(response, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Use POST to request a build plan.' } }, { Allow: 'POST' });
+      return;
+    }
+    if (url.search !== '') {
+      request.resume();
+      sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Plan requests do not accept query parameters.' } });
+      return;
+    }
+    let input;
+    try {
+      input = validatePlanRequest(await readPlanRequestBody(request));
+    } catch (error) {
+      sendJson(response, error.statusCode || 400, {
+        error: { code: error.apiCode || 'BAD_REQUEST', message: error.publicMessage || 'The plan request is invalid.' },
+      });
+      return;
+    }
+    let plan;
+    try {
+      plan = await prepareApiBuildPlan(input);
+    } catch {
+      sendJson(response, 422, { error: { code: 'PLAN_REJECTED', message: 'The requested build plan could not be validated.' } });
+      return;
+    }
+    if (plan.status !== 'ready') {
+      sendJson(response, 422, { error: { code: 'PLAN_PROVISIONAL', message: 'The dependency graph is provisional and cannot be executed.' }, plan });
+      return;
+    }
+    sendJson(response, 200, { plan });
+    return;
+  }
 
-
+  const hasBody = request.headers['transfer-encoding'] !== undefined ||
+    (request.headers['content-length'] !== undefined && request.headers['content-length'] !== '0');
+  if (hasBody) {
+    request.resume();
+    sendJson(response, 400, { error: { code: 'BAD_REQUEST', message: 'Request bodies are not supported.' } });
+    return;
+  }
+  request.resume();
   const cancelMatch = /^\/v1\/jobs\/([^/]+)\/cancel$/.exec(url.pathname);
   if (cancelMatch) {
     if (request.method !== 'POST') {

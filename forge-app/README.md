@@ -106,22 +106,32 @@ The list command shows job ID, state, product/version, current stage and update 
 
 ## Local authenticated HTTP job API
 
-Start the read-only local API with a random URL-safe token (at least 32 characters):
+Start the local API with a random URL-safe token (at least 32 characters):
 
     export FORGE_API_TOKEN="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))")"
     node forge-app/src/cli.js serve --store ./forge-output/jobs --port 8765
 
 The server binds only to 127.0.0.1; there is no option to expose it on a LAN or public interface. The token is read from the environment, is never printed or persisted, and must be sent in the Authorization: Bearer ... header. The API does not enable CORS and sends Cache-Control: no-store.
 
-Supported read-only routes:
+Supported routes:
 
     curl -H "Authorization: Bearer $FORGE_API_TOKEN" http://127.0.0.1:8765/v1/jobs
     curl -H "Authorization: Bearer $FORGE_API_TOKEN" "http://127.0.0.1:8765/v1/jobs?limit=25&offset=0"
     curl -H "Authorization: Bearer $FORGE_API_TOKEN" http://127.0.0.1:8765/v1/jobs/JOB_UUID
     curl -X POST -H "Authorization: Bearer $FORGE_API_TOKEN" http://127.0.0.1:8765/v1/jobs/JOB_UUID/cancel
+    curl -X POST -H "Authorization: Bearer $FORGE_API_TOKEN" -H "Content-Type: application/json" --data-binary @plan-request.json http://127.0.0.1:8765/v1/plans
 
-The list route returns at most 100 records per page (default 50) and a total count. The detail route returns the same validated, non-secret job record and bounded event history as the CLI. This first API increment is deliberately read-only: it does not submit builds, cancel jobs, accept arbitrary commands or build contexts, or stream process output. Use the existing CLI for build execution and cancellation.
+The list route returns at most 100 records per page (default 50) and a total count. The detail route returns the same validated, non-secret job record and bounded event history as the CLI. A body-free POST to /v1/jobs/JOB_UUID/cancel writes the existing local cancellation request; the active scheduler that owns the writer lock processes it. POST /v1/plans accepts strict JSON containing only catalogue identifiers and validated compiler evidence, with a 1 MiB request limit. It returns a ready plan marked executable=false and never starts BuildKit. Do not send filesystem paths, shell commands or arbitrary build contexts. Build submission, durable queue replay, remote cancellation and streaming process logs remain unsupported.
 
+
+
+### Requesting a validated dry-run build plan
+
+Send catalogue identifiers and the compiler capability report as JSON. No server-side file path or host command is accepted:
+
+    curl -X POST -H "Authorization: Bearer $FORGE_API_TOKEN" -H "Content-Type: application/json" --data-binary @plan-request.json http://127.0.0.1:8765/v1/plans
+
+The request is capped at 1 MiB. A successful response contains a ready plan with `executable: false`; provisional dependency graphs or unsupported compiler evidence are rejected. This endpoint inspects the existing product build contexts and runs the same planner as the CLI but never invokes BuildKit.
 
 ## Dependency-aware build scheduling
 

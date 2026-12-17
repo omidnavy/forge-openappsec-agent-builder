@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { startForgeApiServer } from '../src/api-server.js';
 import { createJob, getJob, recordJobProgress, transitionJob, acquireJobStoreLock } from '../src/job-store.js';
 import { createJobScheduler } from '../src/job-scheduler.js';
+import { resolveToolchainTarget } from '../src/cpu-profiles.js';
 
 const TOKEN = 'forge-test-token-' + 'a'.repeat(32);
 
@@ -28,6 +29,34 @@ async function withApi(callback) {
 
 function auth(token = TOKEN) {
   return { Authorization: 'Bearer ' + token };
+}
+
+
+function planRequest(overrides = {}) {
+  const target = resolveToolchainTarget('generic', 'gcc');
+  return {
+    product: 'zlib-shared',
+    version: '1.4',
+    platform: 'linux/amd64',
+    cpu_profile: 'generic',
+    toolchain: 'gcc',
+    compiler_version: 'gcc API test 15.2.0',
+    compiler_report: {
+      results: [{
+        profile: 'generic',
+        toolchain: 'gcc',
+        compiler_version: 'gcc API test 15.2.0',
+        target: target.target,
+        args: [...target.args],
+        supported: true,
+        checks: [
+          { language: 'c', supported: true },
+          { language: 'c++', supported: true },
+        ],
+      }],
+    },
+    ...overrides,
+  };
 }
 
 async function makeJob(storeDirectory, product) {
@@ -183,6 +212,69 @@ test('API cancellation requires an authenticated body-free POST to a valid job r
       method: 'POST', headers: auth(),
     });
     assert.equal(query.status, 400);
+  });
+});
+
+
+test('API creates a validated dry-run build plan from an in-memory compiler report', async () => {
+  await withApi(async (base) => {
+    const response = await fetch(base + '/v1/plans', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(planRequest()),
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.plan.status, 'ready');
+    assert.equal(payload.plan.executable, false);
+    assert.equal(payload.plan.root, 'zlib-shared');
+    assert.equal(payload.plan.root_version, '1.4');
+    assert.equal(payload.plan.build_order.length, 1);
+    assert.equal(payload.plan.build_order[0].product, 'zlib-shared');
+  });
+});
+
+test('API rejects arbitrary host paths and malformed compiler evidence in plan requests', async () => {
+  await withApi(async (base) => {
+    const withPath = await fetch(base + '/v1/plans', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(planRequest({ output_directory: '/tmp/forge-output' })),
+    });
+    assert.equal(withPath.status, 400);
+
+    const badReport = planRequest();
+    badReport.compiler_report.results[0].checks = [{ language: 'rust', supported: true }];
+    const invalidEvidence = await fetch(base + '/v1/plans', {
+      method: 'POST',
+      headers: { ...auth(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(badReport),
+    });
+    assert.equal(invalidEvidence.status, 400);
+  });
+});
+
+test('API enforces JSON content type, strict URL shape, valid JSON and a one MiB body limit for plans', async () => {
+  await withApi(async (base) => {
+    const wrongType = await fetch(base + '/v1/plans', {
+      method: 'POST', headers: { ...auth(), 'Content-Type': 'text/plain' }, body: '{}',
+    });
+    assert.equal(wrongType.status, 415);
+
+    const malformed = await fetch(base + '/v1/plans', {
+      method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: '{',
+    });
+    assert.equal(malformed.status, 400);
+
+    const query = await fetch(base + '/v1/plans?execute=true', {
+      method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(planRequest()),
+    });
+    assert.equal(query.status, 400);
+
+    const large = await fetch(base + '/v1/plans', {
+      method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: ' '.repeat(1024 * 1024 + 1),
+    });
+    assert.equal(large.status, 413);
   });
 });
 

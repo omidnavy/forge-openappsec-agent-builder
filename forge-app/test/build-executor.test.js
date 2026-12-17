@@ -8,6 +8,11 @@ import { executeBuildPlan } from '../src/build-executor.js';
 
 const digest = (character) => character.repeat(64);
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'forge-build-executor-'));
@@ -68,7 +73,9 @@ test('executes independent providers concurrently and only schedules their consu
     let active = 0;
     let maximum = 0;
     const finished = [];
-    const execution = await executeBuildPlan({
+    const bothProvidersStarted = deferred();
+    const releaseProviders = deferred();
+    const executionPromise = executeBuildPlan({
       plan,
       catalogue,
       outputDirectory: join(f.root, 'out'),
@@ -83,7 +90,10 @@ test('executes independent providers concurrently and only schedules their consu
           }
           active += 1;
           maximum = Math.max(maximum, active);
-          await delay(25);
+          if (product === 'provider-a' || product === 'provider-b') {
+            if (active === 2) bothProvidersStarted.resolve();
+            await releaseProviders.promise;
+          }
           active -= 1;
           finished.push(product);
           const hash = product === 'provider-a' ? digest('a') : product === 'provider-b' ? digest('b') : digest('c');
@@ -100,6 +110,13 @@ test('executes independent providers concurrently and only schedules their consu
         },
       }),
     });
+    await Promise.race([
+      bothProvidersStarted.promise,
+      delay(5000).then(() => { throw new Error('Independent provider jobs did not start concurrently'); }),
+    ]);
+    assert.equal(maximum, 2);
+    releaseProviders.resolve();
+    const execution = await executionPromise;
 
     assert.equal(maximum, 2);
     assert.deepEqual(execution.build_order.map((item) => item.product), ['provider-a', 'provider-b', 'consumer']);

@@ -57,6 +57,7 @@ test('runs queued jobs in FIFO order and never exceeds configured concurrency', 
     assert.deepEqual(starts, ['forge-test-1', 'forge-test-2', 'forge-test-3', 'forge-test-4']);
     assert.equal(maximum, 2);
     for (const job of jobs) assert.equal((await getJob({ storeDirectory: f.directory, jobId: job.id })).state, 'succeeded');
+    await scheduler.shutdown();
   } finally { await f.cleanup(); }
 });
 
@@ -78,6 +79,7 @@ test('cancels a queued job without invoking its runner', async () => {
     await scheduler.waitForIdle();
     assert.deepEqual(starts, ['forge-test-1']);
     assert.equal((await getJob({ storeDirectory: f.directory, jobId: first.id })).state, 'succeeded');
+    await scheduler.shutdown();
   } finally { await f.cleanup(); }
 });
 
@@ -98,6 +100,7 @@ test('aborts a running job and persists cancelled rather than failed', async () 
     await scheduler.waitForIdle();
     assert.equal(observedSignal.aborted, true);
     assert.equal((await getJob({ storeDirectory: f.directory, jobId: job.id })).state, 'cancelled');
+    await scheduler.shutdown();
   } finally { await f.cleanup(); }
 });
 
@@ -114,6 +117,7 @@ test('records structured failure evidence without persisting exception messages'
     assert.equal(stored.state, 'failed');
     assert.deepEqual(stored.failure, { code: 'PROVIDER_BUILD_FAILED', stage: 'build' });
     assert.equal(JSON.stringify(stored).includes('contains private output'), false);
+    await scheduler.shutdown();
   } finally { await f.cleanup(); }
 });
 

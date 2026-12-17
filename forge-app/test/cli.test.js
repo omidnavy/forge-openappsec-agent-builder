@@ -174,6 +174,33 @@ test('generate batch refuses output paths inside the source products directory',
   }
 });
 
+test('generate single product refuses output paths inside the source products directory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-generate-single-boundary-'));
+  const productsRoot = join(root, 'products');
+  const productRoot = join(productsRoot, 'alpha');
+  const output = join(productsRoot, 'alpha-generated');
+  try {
+    await mkdir(productRoot, { recursive: true });
+    await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\n');
+    const result = spawnSync(process.execPath, [
+      cli,
+      'generate',
+      '--product', 'alpha',
+      '--cpu-profile', 'generic',
+      '--output', output,
+    ], {
+      cwd: resolve(appRoot, '..'),
+      encoding: 'utf8',
+      env: { ...process.env, FORGE_PRODUCTS_ROOT: productsRoot },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /must be outside the reference products directory/);
+    await assert.rejects(readFile(join(output, 'Containerfile')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('generate creates a profiled copy of an existing legacy product reference', async () => {
   const root = await mkdtemp(join(tmpdir(), 'forge-cli-generate-'));
   const output = join(root, 'openappsec-agent-haswell');

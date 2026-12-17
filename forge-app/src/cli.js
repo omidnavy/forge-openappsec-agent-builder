@@ -4,7 +4,7 @@ import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { loadProductCatalogue } from './catalogue.js';
 import { cpuProfileArchitecture, getCpuProfile, listCpuProfiles } from './cpu-profiles.js';
 import { assessRuntimeCpuCompatibility } from './runtime-cpu-compatibility.js';
@@ -36,7 +36,7 @@ Usage:
   forge cpu-probe --output FILE
   forge cpu-check --profile PROFILE --report FILE
   forge context --product ID [--version VERSION] --output DIRECTORY
-  forge generate --product ID --cpu-profile PROFILE --output DIRECTORY
+  forge generate [--product ID] [--cpu-profile PROFILE] --output DIRECTORY
   forge image --context DIRECTORY --tag IMAGE[:TAG] [--engine podman|buildx] [--platform linux/amd64] [--build-contexts FILE] [--build-arg NAME=VALUE ...] [--target STAGE] [--push | --oci-archive FILE]
   forge render --product ID --cpu-profile PROFILE --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE --output DIRECTORY
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
@@ -54,7 +54,7 @@ Commands:
   cpu-probe   Collect per-CPU CPUID flags and XCR0/AMX OS state on Linux x86-64
   cpu-check   Check a complete runtime CPU/OS-state report against a profile
   context     Inspect or snapshot a declared product build context
-  generate    Create a CPU-profiled copy of an existing reference build context
+  generate    Create CPU-profiled copies of all references or one selected product
   image       Build, load, push or export a generated reference image (Podman default; --engine buildx selects Docker Buildx)
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
@@ -374,18 +374,47 @@ async function generateCommand(argv) {
   const options = parseOptions(argv);
   const allowed = new Set(['--product', '--cpu-profile', '--output']);
   for (const key of Object.keys(options)) if (!allowed.has(key)) throw new Error('Unknown generate option: ' + key);
-  for (const key of ['--product', '--output']) if (!options[key]) throw new Error('Missing required generate option: ' + key);
+  if (!options['--output']) throw new Error('Missing required generate option: --output');
+
   const profile = getCpuProfile(options['--cpu-profile'] || 'generic');
   const catalogue = await loadProductCatalogue();
-  const owner = catalogue.products.find((item) => item.id === options['--product']);
-  if (!owner || owner.status === 'invalid') throw new Error('Reference product is missing or invalid: ' + options['--product']);
-  const result = await generateReferenceBuildContext({
-    productRoot: resolve(catalogue.root, owner.directory),
-    productId: owner.id,
-    profileId: profile.id,
-    outputDirectory: resolve(options['--output']),
-  });
-  process.stdout.write(JSON.stringify(result, null, 2) + String.fromCharCode(10));
+  const outputRoot = resolve(options['--output']);
+
+  if (options['--product']) {
+    const owner = catalogue.products.find((item) => item.id === options['--product']);
+    if (!owner || owner.status === 'invalid') throw new Error('Reference product is missing or invalid: ' + options['--product']);
+    const result = await generateReferenceBuildContext({
+      productRoot: resolve(catalogue.root, owner.directory),
+      productId: owner.id,
+      profileId: profile.id,
+      outputDirectory: outputRoot,
+    });
+    process.stdout.write(JSON.stringify(result, null, 2) + String.fromCharCode(10));
+    return 0;
+  }
+
+  if (outputRoot === catalogue.root || outputRoot.startsWith(catalogue.root + sep)) {
+    throw new Error('Batch generation output directory must be outside the reference products directory');
+  }
+  const products = catalogue.products.filter((item) => item.status !== 'invalid');
+  if (products.length === 0) throw new Error('The reference catalogue has no valid products to generate');
+  const results = [];
+  for (const owner of products) {
+    results.push(await generateReferenceBuildContext({
+      productRoot: resolve(catalogue.root, owner.directory),
+      productId: owner.id,
+      profileId: profile.id,
+      outputDirectory: resolve(outputRoot, owner.id),
+    }));
+  }
+  const summary = {
+    cpu_profile: profile.id,
+    output_directory: outputRoot,
+    total: results.length,
+    skipped_invalid: catalogue.products.filter((item) => item.status === 'invalid').map((item) => item.id),
+    generated: results,
+  };
+  process.stdout.write(JSON.stringify(summary, null, 2) + String.fromCharCode(10));
   return 0;
 }
 

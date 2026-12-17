@@ -267,7 +267,8 @@ async function handleRequest(request, response, storeDirectory, expectedDigest) 
     let plan;
     try {
       plan = await prepareApiBuildPlan(input);
-    } catch {
+    } catch (error) {
+      process.stderr.write('Forge API plan preparation diagnostic: ' + String(error?.message || 'unknown error') + String.fromCharCode(10));
       sendJson(response, 422, { error: { code: 'PLAN_REJECTED', message: 'The requested build plan could not be validated.' } });
       return;
     }

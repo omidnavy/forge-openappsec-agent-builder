@@ -1,0 +1,5905 @@
+{
+  "schemaVersion": 4,
+  "kind": "resolved-dependency-graph",
+  "note": "Resolver choices and immutable source identities are captured during actual LuaRocks fetch/install operations, including superseded versions. External build-input pins and clean replay are still required before this becomes a reproducibility lock.",
+  "runtime": {
+    "provider": "apisix-runtime",
+    "interpreter": "OpenResty LuaJIT",
+    "luaVersion": "5.1"
+  },
+  "sourceFetches": [
+    {
+      "kind": "rock",
+      "name": "lua-resty-ctxdump",
+      "version": "0.1-0",
+      "url": "https://luarocks.org/lua-resty-ctxdump-0.1-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-ctxdump-0.1-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "ee5789d374f074dc1c1c39cf869f7a4995e82c857430b0dbd7e973fde3602470",
+      "sequence": 1
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-websocket",
+      "version": "0.2.0-0",
+      "url": "https://luarocks.org/api7-lua-resty-websocket-0.2.0-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-websocket-0.2.0-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "9b68d44b1adabc2306cfe2c5036990ed58d4e43d685b7cff539348fe2ed90c91",
+      "sequence": 2
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-redis-connector",
+      "version": "0.13.0-0",
+      "url": "https://luarocks.org/api7-lua-resty-redis-connector-0.13.0-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-redis-connector-0.13.0-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "dd08f0a10c76cd7f14ec791ea3bb1d88c6fcda9f96ab8adcdb8c9262e60531b1",
+      "sequence": 3
+    },
+    {
+      "kind": "rock",
+      "name": "lyaml",
+      "version": "6.2.8-1",
+      "url": "https://luarocks.org/lyaml-6.2.8-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lyaml-6.2.8-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "5f790238816157af992b8a54b5742a08c3fe7fcf10bebbdd04a54afd3bb9dcae",
+      "sequence": 4
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-dns-client",
+      "version": "7.1.2-0",
+      "url": "https://luarocks.org/api7-lua-resty-dns-client-7.1.2-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-dns-client-7.1.2-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "6e8ee8b11eca88354076ab2155ca290072a2fe8de308665b29077d2c416b3309",
+      "sequence": 5
+    },
+    {
+      "kind": "rock",
+      "name": "penlight",
+      "version": "1.15.0-1",
+      "url": "https://luarocks.org/penlight-1.15.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "penlight-1.15.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "ba138b8bbc916f42adb5b876c48d254114f416e8867902f8c34fea2788140973",
+      "sequence": 6
+    },
+    {
+      "kind": "rock",
+      "name": "luafilesystem",
+      "version": "1.9.0-1",
+      "url": "https://luarocks.org/luafilesystem-1.9.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luafilesystem-1.9.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "3de68d619f6ad95a27f4728814375447d921305194b7050dee6199057c31282f",
+      "sequence": 7
+    },
+    {
+      "kind": "rock",
+      "name": "lrandom",
+      "version": "20180729-1",
+      "url": "https://luarocks.org/lrandom-20180729-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lrandom-20180729-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "9b77af41202feb38b09cb4a99cd49680ea9dbc9df3e640f801be378dd286eab8",
+      "sequence": 8
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-timer",
+      "version": "1.1.0-1",
+      "url": "https://luarocks.org/lua-resty-timer-1.1.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-timer-1.1.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "1632f948b330837c86daeebec84605cd805ccd643d9097926022c7af8003b064",
+      "sequence": 9
+    },
+    {
+      "kind": "rock",
+      "name": "binaryheap",
+      "version": "0.4-1",
+      "url": "https://luarocks.org/binaryheap-0.4-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "binaryheap-0.4-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "ecce14dedfa7a1938aa2383c83036b98461876934f169384a2cec6bb46462d87",
+      "sequence": 10
+    },
+    {
+      "kind": "rock",
+      "name": "luaxxhash",
+      "version": "1.0.0-1",
+      "url": "https://luarocks.org/luaxxhash-1.0.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luaxxhash-1.0.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "a599976208b9aa047a83a017dee22d6066a17f38585e41b8acd005a888a6d8df",
+      "sequence": 11
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-template",
+      "version": "2.0-1",
+      "url": "https://luarocks.org/lua-resty-template-2.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-template-2.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "7c5d6996113ba6566962dfc380b34e66a4ccd4988f6f3f6e4e0f22d950c148b3",
+      "sequence": 12
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-etcd",
+      "version": "1.10.6-0",
+      "url": "https://luarocks.org/lua-resty-etcd-1.10.6-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-etcd-1.10.6-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "d5ccf53724df9af1ac02474e0b0763449314aed5f39616eafbb33f8657384566",
+      "sequence": 13
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-http",
+      "version": "0.2.2-0",
+      "url": "https://luarocks.org/api7-lua-resty-http-0.2.2-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-http-0.2.2-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "495a63db2e714f186742b2c7cca5ef2af2ce80c9503f1a024d3fd6ce00e9accc",
+      "sequence": 14
+    },
+    {
+      "kind": "rock",
+      "name": "lua-protobuf",
+      "version": "0.4.1-1",
+      "url": "https://luarocks.org/lua-protobuf-0.4.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-protobuf-0.4.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "61a7cec0fed4c4267e837a77fdde949597224a2f3217045f2caa70d83a04ba35",
+      "sequence": 15
+    },
+    {
+      "kind": "rock",
+      "name": "luafilesystem",
+      "version": "1.7.0-2",
+      "url": "https://luarocks.org/luafilesystem-1.7.0-2.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luafilesystem-1.7.0-2.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "65e6d437e577a1d6cd509b6cd224d2cb9501d58d32a72cafbd4fd3f911681576",
+      "sequence": 16
+    },
+    {
+      "kind": "rock",
+      "name": "penlight",
+      "version": "1.9.2-1",
+      "url": "https://luarocks.org/penlight-1.9.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "penlight-1.9.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "49e7778ba84a5a8ac67fc2a30357f0975fe11241d7cc86df05a5abb18071d5fb",
+      "sequence": 17
+    },
+    {
+      "kind": "git",
+      "name": "lua-typeof",
+      "version": "0.1-0",
+      "url": "https://github.com/iresty/lua-typeof",
+      "protocol": "git+https",
+      "tag": "v0.1",
+      "branch": "",
+      "file": "",
+      "dir": "lua-typeof",
+      "immutableCommit": "c480757524957ca78e2945908292e146339ee0b4",
+      "sequence": 18
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-http",
+      "version": "0.2.4-0",
+      "url": "https://luarocks.org/api7-lua-resty-http-0.2.4-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-http-0.2.4-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "a8c4143ca7b2e748bac4cb31fc2e513a8c09f4ea1d01bc051b613a2f600467d1",
+      "sequence": 19
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-balancer",
+      "version": "0.05-0",
+      "url": "https://luarocks.org/lua-resty-balancer-0.05-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-balancer-0.05-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "925482dd2408e3d5d127901e4720f322307cc1df22fd7050b2f393c9c10deb63",
+      "sequence": 20
+    },
+    {
+      "kind": "git",
+      "name": "lua-resty-ngxvar",
+      "version": "0.5.2-0",
+      "url": "https://github.com/api7/lua-var-nginx-module",
+      "protocol": "git+https",
+      "tag": "v0.5.2",
+      "branch": "",
+      "file": "",
+      "dir": "lua-var-nginx-module",
+      "immutableCommit": "53fe749f0a446d4beb89e002c7e20e57df5ba381",
+      "sequence": 21
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-jit-uuid",
+      "version": "0.0.7-2",
+      "url": "https://luarocks.org/lua-resty-jit-uuid-0.0.7-2.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-jit-uuid-0.0.7-2.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "9d03d5d4936d922147d37e31ebe72806d684819afc4c17ea49fdeb1a0c3292b6",
+      "sequence": 22
+    },
+    {
+      "kind": "git",
+      "name": "lua-resty-ksuid",
+      "version": "1.0.1-0",
+      "url": "https://github.com/maqtulio/lua-resty-ksuid",
+      "protocol": "git+https",
+      "tag": "v1.0.1",
+      "branch": "",
+      "file": "",
+      "dir": "lua-resty-ksuid",
+      "immutableCommit": "0e2cdb32df55ac67c985eef6354fd7c927a69db8",
+      "sequence": 23
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-openssl",
+      "version": "1.10.1-1",
+      "url": "https://luarocks.org/lua-resty-openssl-1.10.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-openssl-1.10.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "ee1f54841dd4598d73362902afed4df57b9cfc9489cc9b37555d9b71c4c18fd4",
+      "sequence": 24
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-healthcheck-api7",
+      "version": "3.2.4-0",
+      "url": "https://luarocks.org/lua-resty-healthcheck-api7-3.2.4-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-healthcheck-api7-3.2.4-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "b9fdccd33dbf82be858129813db9ddc8026105c1d4789007b645a8b6e06c5738",
+      "sequence": 25
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-jwt",
+      "version": "0.2.6-0",
+      "url": "https://luarocks.org/api7-lua-resty-jwt-0.2.6-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-jwt-0.2.6-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "d222da27c1b19edccad3ce4973db58c6bc7f8a7fb3d1e5c3b23e4fd30d09ea08",
+      "sequence": 26
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-hmac-ffi",
+      "version": "0.06-1",
+      "url": "https://luarocks.org/lua-resty-hmac-ffi-0.06-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-hmac-ffi-0.06-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "cb568ed1802ae0b5bba55db14fd6a76c37c109536235c59400112688445ec0cd",
+      "sequence": 27
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-cookie",
+      "version": "0.4.1-1",
+      "url": "https://luarocks.org/lua-resty-cookie-0.4.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-cookie-0.4.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "47e9744f4234dc468a220d9fae354e151d48bd59f30423404599009f64c5206b",
+      "sequence": 28
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-session",
+      "version": "4.2.0-1",
+      "url": "https://luarocks.org/lua-resty-session-4.2.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-session-4.2.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "01d9e87882106a36564a25ae6d13ea126f89a76f49597a212ca1940aa2a02b44",
+      "sequence": 29
+    },
+    {
+      "kind": "rock",
+      "name": "lua-ffi-zlib",
+      "version": "0.6-0",
+      "url": "https://luarocks.org/lua-ffi-zlib-0.6-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-ffi-zlib-0.6-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "4f5f624c9fe15919798aec77f3b902574ca6bceafde56ab3e6a3d147b130c1ab",
+      "sequence": 30
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-openapi-validator",
+      "version": "1.0.6-1",
+      "url": "https://luarocks.org/lua-resty-openapi-validator-1.0.6-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-openapi-validator-1.0.6-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "a40f6530ebb0f430cdcb7f49f4108a96dfe808a5fcdd2e2199b16957830f68de",
+      "sequence": 31
+    },
+    {
+      "kind": "rock",
+      "name": "jsonschema",
+      "version": "0.9.13-0",
+      "url": "https://luarocks.org/jsonschema-0.9.13-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "jsonschema-0.9.13-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "c820751edf54d1bbb40c5fa1be43d9254ca38db13dbd7d4a714eead3722c35fc",
+      "sequence": 32
+    },
+    {
+      "kind": "rock",
+      "name": "net-url",
+      "version": "1.3-1",
+      "url": "https://luarocks.org/net-url-1.3-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "net-url-1.3-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "e91bd00782349da793f8078e18f1c606de460c561126891b1f59c3239757da78",
+      "sequence": 33
+    },
+    {
+      "kind": "rock",
+      "name": "lrexlib-pcre",
+      "version": "2.9.1-1",
+      "url": "https://luarocks.org/lrexlib-pcre-2.9.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lrexlib-pcre-2.9.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "9f9a331ae624bee293f167922763706147361c0459e26b9243b9746547c84a67",
+      "sequence": 34
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-radixtree",
+      "version": "2.9.3-0",
+      "url": "https://luarocks.org/lua-resty-radixtree-2.9.3-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-radixtree-2.9.3-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "dad7513220373b47cc4a418cf8f6f2ddd165d1e9fa5be7557ebcc9d6aa989d44",
+      "sequence": 35
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-ipmatcher",
+      "version": "0.6.1-0",
+      "url": "https://luarocks.org/lua-resty-ipmatcher-0.6.1-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-ipmatcher-0.6.1-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "c0539662f659eab58e3a7130718b19a097dce67a80952f37ea730c9b2332f656",
+      "sequence": 36
+    },
+    {
+      "kind": "git",
+      "name": "lua-resty-expr",
+      "version": "1.3.0-0",
+      "url": "https://github.com/api7/lua-resty-expr",
+      "protocol": "git+https",
+      "tag": "v1.3.0",
+      "branch": "",
+      "file": "",
+      "dir": "lua-resty-expr",
+      "immutableCommit": "2e80892d20c1b4cf67dcdedc304e0de680ee88e4",
+      "sequence": 37
+    },
+    {
+      "kind": "git",
+      "name": "opentracing-openresty",
+      "version": "0.1-0",
+      "url": "https://github.com/iresty/opentracing-openresty.git",
+      "protocol": "git+https",
+      "tag": "v0.1",
+      "branch": "",
+      "file": "",
+      "dir": "opentracing-openresty",
+      "immutableCommit": "6b336fbe01e8bd20cdfc310f5e488ffe99426556",
+      "sequence": 38
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-radixtree",
+      "version": "2.9.2-0",
+      "url": "https://luarocks.org/lua-resty-radixtree-2.9.2-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-radixtree-2.9.2-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "3485f55d255d4444e8de3c989805172280f6a60b2de431ee7f40b39bec6755f3",
+      "sequence": 39
+    },
+    {
+      "kind": "rock",
+      "name": "lua-protobuf",
+      "version": "0.5.3-1",
+      "url": "https://luarocks.org/lua-protobuf-0.5.3-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-protobuf-0.5.3-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "3d9e11d7546dd4733f6d3a5b49d9ad80955e0dd724bc6018095e0b9125a6571b",
+      "sequence": 40
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-openidc",
+      "version": "1.9.3-1",
+      "url": "https://luarocks.org/lua-resty-openidc-1.9.3-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-openidc-1.9.3-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "07b9075d3974d2e039b9af537bc1c2f190652b4b56e8794a45e8c83d869fe414",
+      "sequence": 41
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-http",
+      "version": "0.18.0-0",
+      "url": "https://luarocks.org/lua-resty-http-0.18.0-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-http-0.18.0-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "9059fb963c1db4a2328b65307f5b09fd0decfa414da7bf842d95795e845d6827",
+      "sequence": 42
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-jwt",
+      "version": "0.4.0-1",
+      "url": "https://luarocks.org/lua-resty-jwt-0.4.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-jwt-0.4.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "8662b0b142899e9e3e3d04edf7c189a46aff13f1b4bd87180d16e8fcfd9e1e45",
+      "sequence": 43
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-saml",
+      "version": "0.2.7-0",
+      "url": "https://luarocks.org/lua-resty-saml-0.2.7-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-saml-0.2.7-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "b9e891b8993049cc82dea4ad5fffd683497543a8dd1ca0e134902aa80488c3ca",
+      "sequence": 44
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-http",
+      "version": "0.2.0-0",
+      "url": "https://luarocks.org/api7-lua-resty-http-0.2.0-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-http-0.2.0-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "438284d2dcf0768500f5e326ff2f244d654a327399fbd6da64c5cdd9e002d239",
+      "sequence": 45
+    },
+    {
+      "kind": "rock",
+      "name": "luafilesystem",
+      "version": "1.8.0-1",
+      "url": "https://luarocks.org/luafilesystem-1.8.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luafilesystem-1.8.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "576270a55752894254c2cba0d49d73595d37ec4ea8a75e557fdae7aff80e19cf",
+      "sequence": 46
+    },
+    {
+      "kind": "rock",
+      "name": "nginx-lua-prometheus-api7",
+      "version": "1.1.1-1",
+      "url": "https://luarocks.org/nginx-lua-prometheus-api7-1.1.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "nginx-lua-prometheus-api7-1.1.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "90fbf50574420c3c91413ced9c1d9322735527647a36958c7d27e86a154ed4b0",
+      "sequence": 47
+    },
+    {
+      "kind": "git",
+      "name": "lua-resty-kafka",
+      "version": "0.23-0",
+      "url": "https://github.com/doujiang24/lua-resty-kafka",
+      "protocol": "git+https",
+      "tag": "v0.23",
+      "branch": "",
+      "file": "",
+      "dir": "lua-resty-kafka",
+      "immutableCommit": "5a3496415b9a676b2e139770154b9c4ed01601e4",
+      "sequence": 48
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-logger-socket",
+      "version": "2.0.3-0",
+      "url": "https://luarocks.org/lua-resty-logger-socket-2.0.3-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-logger-socket-2.0.3-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "008eb048f394ed7ba6386670a7cdee617815291228bca62f80557f88e28f81d3",
+      "sequence": 49
+    },
+    {
+      "kind": "git",
+      "name": "skywalking-nginx-lua",
+      "version": "1.0.1-0",
+      "url": "https://github.com/apache/skywalking-nginx-lua",
+      "protocol": "git+https",
+      "tag": "v1.0.1",
+      "branch": "",
+      "file": "",
+      "dir": "skywalking-nginx-lua",
+      "immutableCommit": "a00d0a0fa41f1a28282e06ccb3113833db1c87f4",
+      "sequence": 50
+    },
+    {
+      "kind": "rock",
+      "name": "base64",
+      "version": "1.5-3",
+      "url": "https://luarocks.org/base64-1.5-3.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "base64-1.5-3.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "afba23d35b94ac2d23d2a1c01f4db7eb155372fe3cc078001b4601b629d68ae8",
+      "sequence": 51
+    },
+    {
+      "kind": "rock",
+      "name": "api7-dkjson",
+      "version": "0.1.1-0",
+      "url": "https://luarocks.org/api7-dkjson-0.1.1-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-dkjson-0.1.1-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "c15c627ba87d094a36f98bcfab58dfd3e5b59e713d740a93368d8b4478ddc670",
+      "sequence": 52
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-redis-cluster",
+      "version": "1.3.4-0",
+      "url": "https://luarocks.org/lua-resty-redis-cluster-1.3.4-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-redis-cluster-1.3.4-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "c15f6d2167d3bec10fa037835fe3f1eb719ed84bb9717563aff982e1c448c364",
+      "sequence": 53
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-expr",
+      "version": "1.3.2-0",
+      "url": "https://luarocks.org/lua-resty-expr-1.3.2-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-expr-1.3.2-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "d09d7555c53aca7c1e4e1126f7c890d87debdac680d4afa383de08fca6efcc93",
+      "sequence": 54
+    },
+    {
+      "kind": "rock",
+      "name": "graphql",
+      "version": "0.0.2-1",
+      "url": "https://luarocks.org/graphql-0.0.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "graphql-0.0.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "a68867fb84dd41de38881aa803785e4416fafd0a52da3017a3c4a46264cc5aaa",
+      "sequence": 55
+    },
+    {
+      "kind": "rock",
+      "name": "lpeg",
+      "version": "1.1.0-2",
+      "url": "https://luarocks.org/lpeg-1.1.0-2.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lpeg-1.1.0-2.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "836d315b920a5cdd62e21786c6c9fad547c4faa131d5583ebca64f0b6595ee76",
+      "sequence": 56
+    },
+    {
+      "kind": "rock",
+      "name": "argparse",
+      "version": "0.7.1-1",
+      "url": "https://luarocks.org/argparse-0.7.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "argparse-0.7.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "ea30d0643586a20aeb6349ca8cb7db63aefc21d9aa007c7b7168a7c564817879",
+      "sequence": 57
+    },
+    {
+      "kind": "rock",
+      "name": "luasocket",
+      "version": "3.1.0-1",
+      "url": "https://luarocks.org/luasocket-3.1.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luasocket-3.1.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "f4a207f50a3f99ad65def8e29c54ac9aac668b216476f7fae3fae92413398ed2",
+      "sequence": 58
+    },
+    {
+      "kind": "rock",
+      "name": "luasec",
+      "version": "1.3.2-1",
+      "url": "https://luarocks.org/luasec-1.3.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luasec-1.3.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "f93bf9927bd34a5d4f897f4488b285a12bee89c0e7d54b3b36dfcbf43a7ad4e5",
+      "sequence": 59
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-consul",
+      "version": "0.4-0",
+      "url": "https://luarocks.org/lua-resty-consul-0.4-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-consul-0.4-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "cc45b05595afb21d7024c25a960f90db116c562550b3f5683f61a80ecd17c819",
+      "sequence": 60
+    },
+    {
+      "kind": "rock",
+      "name": "penlight",
+      "version": "1.14.0-3",
+      "url": "https://luarocks.org/penlight-1.14.0-3.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "penlight-1.14.0-3.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "84e4d23126694a57997d5499490023468190a4b14a64931da61de627ce4fe0c2",
+      "sequence": 61
+    },
+    {
+      "kind": "rock",
+      "name": "ext-plugin-proto",
+      "version": "0.6.1-0",
+      "url": "https://luarocks.org/ext-plugin-proto-0.6.1-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "ext-plugin-proto-0.6.1-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "2832b16bc20d19ea3f7e700f5a55364395e6e386ec3c99d0901118c5c63f5c70",
+      "sequence": 62
+    },
+    {
+      "kind": "git",
+      "name": "casbin",
+      "version": "1.46.0-1",
+      "url": "https://github.com/casbin/lua-casbin.git",
+      "protocol": "git+https",
+      "tag": "v1.46.0",
+      "branch": "",
+      "file": "",
+      "dir": "lua-casbin",
+      "immutableCommit": "76375a89739557ded4d3caf56649ab067eed4f18",
+      "sequence": 63
+    },
+    {
+      "kind": "rock",
+      "name": "lualogging",
+      "version": "1.8.2-1",
+      "url": "https://luarocks.org/lualogging-1.8.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lualogging-1.8.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "7bc2dcd13dbe85e48de50f05000b391e467a54d537b44ed856c1f7ad29c3549a",
+      "sequence": 64
+    },
+    {
+      "kind": "rock",
+      "name": "lrexlib-pcre2",
+      "version": "2.9.4-1",
+      "url": "https://luarocks.org/lrexlib-pcre2-2.9.4-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lrexlib-pcre2-2.9.4-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "d41d736a309b14fed859ed4d3a49de89ef8f6565a7143570ed0cf1ccdbaebf29",
+      "sequence": 65
+    },
+    {
+      "kind": "rock",
+      "name": "luaposix",
+      "version": "35.1-1",
+      "url": "https://luarocks.org/luaposix-35.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luaposix-35.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "787bf51e2f86a05aa848816b7c2821122017c39f4e02393d912c020999b5d3cf",
+      "sequence": 66
+    },
+    {
+      "kind": "rock",
+      "name": "bit32",
+      "version": "5.3.5.1-1",
+      "url": "https://luarocks.org/bit32-5.3.5.1-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "bit32-5.3.5.1-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "0e273427f2b877270f9cec5642ebe2670242926ba9638d4e6df7e4e1263ca12c",
+      "sequence": 67
+    },
+    {
+      "kind": "archive",
+      "name": "inspect",
+      "version": "3.1.3-0",
+      "url": "https://github.com/kikito/inspect.lua/archive/v3.1.3.tar.gz",
+      "protocol": "https",
+      "tag": "",
+      "branch": "",
+      "file": "v3.1.3.tar.gz",
+      "dir": "inspect.lua-3.1.3",
+      "archiveSha256": "43386a613f9916186af4919f36392d8b8dad8c4428a5f8c85ebac80acba71eeb",
+      "sequence": 68
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-rocketmq",
+      "version": "0.4.2-0",
+      "url": "https://luarocks.org/lua-resty-rocketmq-0.4.2-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-rocketmq-0.4.2-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "67e21144171ede1d503b9c5f29ce99d61c22956c98ab66ec924463d358ad4a1a",
+      "sequence": 69
+    },
+    {
+      "kind": "git",
+      "name": "opentelemetry-lua",
+      "version": "0.2-6",
+      "url": "https://github.com/yangxikun/opentelemetry-lua",
+      "protocol": "git+https",
+      "tag": "",
+      "branch": "v0.2.6",
+      "file": "",
+      "dir": "opentelemetry-lua",
+      "immutableCommit": "e5875d97299f77333535d410682180b79171dff5",
+      "sequence": 70
+    },
+    {
+      "kind": "rock",
+      "name": "lua-protobuf",
+      "version": "0.3.3-1",
+      "url": "https://luarocks.org/lua-protobuf-0.3.3-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-protobuf-0.3.3-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "6f11ccb5c55494273784355c15a3634391c6bcb0588098dd71b713e9b40b1ccc",
+      "sequence": 71
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-http",
+      "version": "0.16.1-0",
+      "url": "https://luarocks.org/lua-resty-http-0.16.1-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-http-0.16.1-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "72beccb11f9a42db1d4dd6f9dd2a5972301ed0fbe640a319d30db04b978ab058",
+      "sequence": 72
+    },
+    {
+      "kind": "rock",
+      "name": "net-url",
+      "version": "1.2-1",
+      "url": "https://luarocks.org/net-url-1.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "net-url-1.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "7c97cb94bdb73c861404f5dfa8475bd623ac35c2a6eff11283d5aff3cc7b23df",
+      "sequence": 73
+    },
+    {
+      "kind": "rock",
+      "name": "xml2lua",
+      "version": "1.6-2",
+      "url": "https://luarocks.org/xml2lua-1.6-2.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "xml2lua-1.6-2.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "bc9bdcda5715171041c537af7e228d3075416a406eda91cc992245fe5efa78bd",
+      "sequence": 74
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-mediador",
+      "version": "0.1.2-1",
+      "url": "https://luarocks.org/lua-resty-mediador-0.1.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-mediador-0.1.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "e6223f024e66da1131f84030a25d5d04f540acee918e9e87dbe0170255dea29b",
+      "sequence": 75
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-ldap",
+      "version": "0.3.1-0",
+      "url": "https://luarocks.org/lua-resty-ldap-0.3.1-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-ldap-0.3.1-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "2af6e3e69d5b0046b36f24cb766136ed3ea10ebf9c8d8c35e22e9f6e36334032",
+      "sequence": 76
+    },
+    {
+      "kind": "rock",
+      "name": "lua_pack",
+      "version": "2.0.0-0",
+      "url": "https://luarocks.org/lua_pack-2.0.0-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua_pack-2.0.0-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "1c525ff397898a8b6a9c5eda40876c2789a158715b9a7592eb2abfbdc2c69d2f",
+      "sequence": 77
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-t1k",
+      "version": "1.2.1-0",
+      "url": "https://luarocks.org/lua-resty-t1k-1.2.1-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-t1k-1.2.1-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "82698e199e1b9d2d874b70632b4ec3cfb90b06a33b71e455f9076b66ce26c9ad",
+      "sequence": 78
+    },
+    {
+      "kind": "git",
+      "name": "brotli-ffi",
+      "version": "0.3-1",
+      "url": "https://github.com/GenessyX/brotli-ffi",
+      "protocol": "git+https",
+      "tag": "v0.3-1",
+      "branch": "",
+      "file": "",
+      "dir": "brotli-ffi",
+      "immutableCommit": "5559325437917f5d712e1eff66c6a5f932e9c04d",
+      "sequence": 79
+    },
+    {
+      "kind": "git",
+      "name": "jsonpath",
+      "version": "1.0-1",
+      "url": "https://github.com/hy05190134/lua-jsonpath",
+      "protocol": "git+https",
+      "tag": "1.0",
+      "branch": "",
+      "file": "",
+      "dir": "lua-jsonpath",
+      "immutableCommit": "2612f7f2debd046c25d4984b62343469af1647d6",
+      "sequence": 80
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-resty-aws",
+      "version": "2.0.2-1",
+      "url": "https://luarocks.org/api7-lua-resty-aws-2.0.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-resty-aws-2.0.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "925c462c2aaaa5cc798fa8854911c2fd585bc733a9b4f558e6051e471423d7a9",
+      "sequence": 81
+    },
+    {
+      "kind": "rock",
+      "name": "lua-resty-luasocket",
+      "version": "1.1.2-1",
+      "url": "https://luarocks.org/lua-resty-luasocket-1.1.2-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "lua-resty-luasocket-1.1.2-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "d4bf438bcbee150cd9f343cf3c7af14d2059e53362bb0d84e74b618c5f41cde3",
+      "sequence": 82
+    },
+    {
+      "kind": "rock",
+      "name": "luatz",
+      "version": "0.4-1",
+      "url": "https://luarocks.org/luatz-0.4-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luatz-0.4-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "7af997097d18842faa5fe87dfe4cced375c7f302f1c914d8d69c01183079f39a",
+      "sequence": 83
+    },
+    {
+      "kind": "rock",
+      "name": "multipart",
+      "version": "0.5.11-1",
+      "url": "https://luarocks.org/multipart-0.5.11-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "multipart-0.5.11-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "c3105e8c17f0a06ffb5ac3128a197af7495e460226b1a2e71d3b83793218a479",
+      "sequence": 84
+    },
+    {
+      "kind": "rock",
+      "name": "luautf8",
+      "version": "0.2.0-1",
+      "url": "https://luarocks.org/luautf8-0.2.0-1.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "luautf8-0.2.0-1.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "36d930b3548d4b1bd87aa607e68b9aca08e23aa27309c34100e3b114d0f45b09",
+      "sequence": 85
+    },
+    {
+      "kind": "rock",
+      "name": "api7-lua-rapidjson",
+      "version": "0.7.2-0",
+      "url": "https://luarocks.org/api7-lua-rapidjson-0.7.2-0.src.rock",
+      "protocol": "src.rock",
+      "tag": "",
+      "branch": "",
+      "file": "api7-lua-rapidjson-0.7.2-0.src.rock",
+      "dir": "",
+      "rockArchiveSha256": "1e31399081e940d4d72ba2dac4f02185747e65d88625f5acbdeaa30988d9b1a1",
+      "sequence": 86
+    },
+    {
+      "kind": "git",
+      "name": "apisix",
+      "version": "master-0",
+      "url": "https://github.com/apache/apisix",
+      "protocol": "git",
+      "tag": "3.21.0",
+      "branch": "",
+      "file": "",
+      "dir": "",
+      "immutableCommit": "07446140f87b475330ab86f280b94eaf2aeda020",
+      "resolution": "product-source-lock",
+      "sequence": 87
+    }
+  ],
+  "resolver": {
+    "source": "instrumented-luarocks-3.13.0",
+    "edgeCount": 169,
+    "installedParentEventCount": 163,
+    "supersededParentEventCount": 6,
+    "unavailableSelectionCount": 7,
+    "events": [
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ctxdump",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 1,
+        "constraint": "lua-resty-ctxdump 0.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-websocket",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 2,
+        "constraint": "api7-lua-resty-websocket 0.2.0-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.2.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-lua-resty-redis-connector",
+        "sequence": 3,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.13.0-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-redis-connector",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 4,
+        "constraint": "api7-lua-resty-redis-connector 0.13.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.13.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lyaml",
+        "sequence": 5,
+        "constraint": "lua >= 5.1, < 5.5",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "6.2.8-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lyaml",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 6,
+        "constraint": "lyaml 6.2.8-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "6.2.8-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-lua-resty-dns-client",
+        "sequence": 7,
+        "constraint": "lua >= 5.1, < 5.4",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "7.1.2-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luafilesystem",
+        "sequence": 8,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": false,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.9.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luafilesystem",
+        "provider": "rock",
+        "parent": "penlight",
+        "sequence": 9,
+        "constraint": "luafilesystem",
+        "parentPresentInFinalInventory": false,
+        "selectedPresentInFinalInventory": false,
+        "parentVersion": "1.15.0-1",
+        "selectedVersion": "1.9.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "penlight",
+        "provider": "rock",
+        "parent": "api7-lua-resty-dns-client",
+        "sequence": 10,
+        "constraint": "penlight ~> 1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": false,
+        "parentVersion": "7.1.2-0",
+        "selectedVersion": "1.15.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lrandom",
+        "sequence": 11,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "20180729-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lrandom",
+        "provider": "rock",
+        "parent": "api7-lua-resty-dns-client",
+        "sequence": 12,
+        "constraint": "lrandom",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "7.1.2-0",
+        "selectedVersion": "20180729-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-timer",
+        "provider": "rock",
+        "parent": "api7-lua-resty-dns-client",
+        "sequence": 13,
+        "constraint": "lua-resty-timer ~> 1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "7.1.2-0",
+        "selectedVersion": "1.1.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "binaryheap",
+        "sequence": 14,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "binaryheap",
+        "provider": "rock",
+        "parent": "api7-lua-resty-dns-client",
+        "sequence": 15,
+        "constraint": "binaryheap >= 0.4",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "7.1.2-0",
+        "selectedVersion": "0.4-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luaxxhash",
+        "provider": "rock",
+        "parent": "api7-lua-resty-dns-client",
+        "sequence": 16,
+        "constraint": "luaxxhash >= 1.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "7.1.2-0",
+        "selectedVersion": "1.0.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-dns-client",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 17,
+        "constraint": "api7-lua-resty-dns-client 7.1.2-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "7.1.2-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-template",
+        "sequence": 18,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-template",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 19,
+        "constraint": "lua-resty-template 2.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "2.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-lua-resty-http",
+        "sequence": 20,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.2-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-http",
+        "provider": "rock",
+        "parent": "lua-resty-etcd",
+        "sequence": 21,
+        "constraint": "api7-lua-resty-http 0.2.2-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.10.6-0",
+        "selectedVersion": "0.2.2-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-protobuf",
+        "sequence": 22,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4.1-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-protobuf",
+        "provider": "rock",
+        "parent": "lua-resty-etcd",
+        "sequence": 23,
+        "constraint": "lua-protobuf 0.4.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.10.6-0",
+        "selectedVersion": "0.4.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luafilesystem",
+        "sequence": 24,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.7.0-2",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luafilesystem",
+        "provider": "rock",
+        "parent": "lua-resty-etcd",
+        "sequence": 25,
+        "constraint": "luafilesystem 1.7.0-2",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.10.6-0",
+        "selectedVersion": "1.7.0-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luafilesystem",
+        "provider": "rock",
+        "parent": "penlight",
+        "sequence": 26,
+        "constraint": "luafilesystem",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.9.2-1",
+        "selectedVersion": "1.7.0-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "penlight",
+        "provider": "rock",
+        "parent": "lua-resty-etcd",
+        "sequence": 27,
+        "constraint": "penlight 1.9.2-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.10.6-0",
+        "selectedVersion": "1.9.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-typeof",
+        "provider": "rock",
+        "parent": "lua-resty-etcd",
+        "sequence": 28,
+        "constraint": "lua-typeof 0.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.10.6-0",
+        "selectedVersion": "0.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-etcd",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 29,
+        "constraint": "lua-resty-etcd 1.10.6-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.10.6-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-lua-resty-http",
+        "sequence": 30,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.4-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-http",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 31,
+        "constraint": "api7-lua-resty-http 0.2.4-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.2.4-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-balancer",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 32,
+        "constraint": "lua-resty-balancer 0.05-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.05-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ngxvar",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 33,
+        "constraint": "lua-resty-ngxvar 0.5.2-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.5.2-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-jit-uuid",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 34,
+        "constraint": "lua-resty-jit-uuid 0.0.7-2",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.0.7-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-ksuid",
+        "sequence": 35,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.0.1-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openssl",
+        "provider": "rock",
+        "parent": "lua-resty-ksuid",
+        "sequence": 36,
+        "constraint": "lua-resty-openssl >= 0.8.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.0.1-0",
+        "selectedVersion": "1.10.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ksuid",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 37,
+        "constraint": "lua-resty-ksuid 1.0.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.0.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "penlight",
+        "provider": "rock",
+        "parent": "lua-resty-healthcheck-api7",
+        "sequence": 38,
+        "constraint": "penlight >= 1.9.2",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "3.2.4-0",
+        "selectedVersion": "1.9.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-timer",
+        "provider": "rock",
+        "parent": "lua-resty-healthcheck-api7",
+        "sequence": 39,
+        "constraint": "lua-resty-timer ~> 1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "3.2.4-0",
+        "selectedVersion": "1.1.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-healthcheck-api7",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 40,
+        "constraint": "lua-resty-healthcheck-api7 3.2.4-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "3.2.4-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-lua-resty-jwt",
+        "sequence": 41,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.6-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openssl",
+        "provider": "rock",
+        "parent": "api7-lua-resty-jwt",
+        "sequence": 42,
+        "constraint": "lua-resty-openssl >= 0.6.8",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.6-0",
+        "selectedVersion": "1.10.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-jwt",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 43,
+        "constraint": "api7-lua-resty-jwt 0.2.6-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.2.6-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-hmac-ffi",
+        "sequence": 44,
+        "constraint": "lua 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.06-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-hmac-ffi",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 45,
+        "constraint": "lua-resty-hmac-ffi 0.06-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.06-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-cookie",
+        "sequence": 46,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4.1-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-cookie",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 47,
+        "constraint": "lua-resty-cookie 0.4.1-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.4.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-session",
+        "sequence": 48,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "4.2.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-ffi-zlib",
+        "sequence": 49,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.6-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-ffi-zlib",
+        "provider": "rock",
+        "parent": "lua-resty-session",
+        "sequence": 50,
+        "constraint": "lua-ffi-zlib >= 0.5",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "4.2.0-1",
+        "selectedVersion": "0.6-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openssl",
+        "provider": "rock",
+        "parent": "lua-resty-session",
+        "sequence": 51,
+        "constraint": "lua-resty-openssl >= 1.5.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "4.2.0-1",
+        "selectedVersion": "1.10.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-session",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 52,
+        "constraint": "lua-resty-session 4.2.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "4.2.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-openapi-validator",
+        "sequence": 53,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.0.6-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "net-url",
+        "sequence": 54,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": false,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.3-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "net-url",
+        "provider": "rock",
+        "parent": "jsonschema",
+        "sequence": 55,
+        "constraint": "net-url",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": false,
+        "parentVersion": "0.9.13-0",
+        "selectedVersion": "1.3-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lrexlib-pcre",
+        "sequence": 56,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.9.1-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lrexlib-pcre",
+        "provider": "rock",
+        "parent": "jsonschema",
+        "sequence": 57,
+        "constraint": "lrexlib-pcre 2.9.1-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.9.13-0",
+        "selectedVersion": "2.9.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "jsonschema",
+        "provider": "rock",
+        "parent": "lua-resty-openapi-validator",
+        "sequence": 58,
+        "constraint": "jsonschema",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.0.6-1",
+        "selectedVersion": "0.9.13-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ipmatcher",
+        "provider": "rock",
+        "parent": "lua-resty-radixtree",
+        "sequence": 59,
+        "constraint": "lua-resty-ipmatcher",
+        "parentPresentInFinalInventory": false,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.9.3-0",
+        "selectedVersion": "0.6.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-expr",
+        "provider": "rock",
+        "parent": "lua-resty-radixtree",
+        "sequence": 60,
+        "constraint": "lua-resty-expr 1.3.0",
+        "parentPresentInFinalInventory": false,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.9.3-0",
+        "selectedVersion": "1.3.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-radixtree",
+        "provider": "rock",
+        "parent": "lua-resty-openapi-validator",
+        "sequence": 61,
+        "constraint": "lua-resty-radixtree",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": false,
+        "parentVersion": "1.0.6-1",
+        "selectedVersion": "2.9.3-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openapi-validator",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 62,
+        "constraint": "lua-resty-openapi-validator 1.0.6-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.0.6-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "opentracing-openresty",
+        "sequence": 63,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.1-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "opentracing-openresty",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 64,
+        "constraint": "opentracing-openresty 0.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ipmatcher",
+        "provider": "rock",
+        "parent": "lua-resty-radixtree",
+        "sequence": 65,
+        "constraint": "lua-resty-ipmatcher",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.9.2-0",
+        "selectedVersion": "0.6.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-expr",
+        "provider": "rock",
+        "parent": "lua-resty-radixtree",
+        "sequence": 66,
+        "constraint": "lua-resty-expr 1.3.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.9.2-0",
+        "selectedVersion": "1.3.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-radixtree",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 67,
+        "constraint": "lua-resty-radixtree 2.9.2-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "2.9.2-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-protobuf",
+        "sequence": 68,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.5.3-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-protobuf",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 69,
+        "constraint": "lua-protobuf 0.5.3-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.5.3-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-openidc",
+        "sequence": 70,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.9.3-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-http",
+        "sequence": 71,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": false,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.18.0-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-http",
+        "provider": "rock",
+        "parent": "lua-resty-openidc",
+        "sequence": 72,
+        "constraint": "lua-resty-http >= 0.08",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": false,
+        "parentVersion": "1.9.3-1",
+        "selectedVersion": "0.18.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-session",
+        "provider": "rock",
+        "parent": "lua-resty-openidc",
+        "sequence": 73,
+        "constraint": "lua-resty-session 4.2.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.9.3-1",
+        "selectedVersion": "4.2.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-jwt",
+        "sequence": 74,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openssl",
+        "provider": "rock",
+        "parent": "lua-resty-jwt",
+        "sequence": 75,
+        "constraint": "lua-resty-openssl >= 1.1.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4.0-1",
+        "selectedVersion": "1.10.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-jwt",
+        "provider": "rock",
+        "parent": "lua-resty-openidc",
+        "sequence": 76,
+        "constraint": "lua-resty-jwt >= 0.2.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.9.3-1",
+        "selectedVersion": "0.4.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openssl",
+        "provider": "rock",
+        "parent": "lua-resty-openidc",
+        "sequence": 77,
+        "constraint": "lua-resty-openssl >= 1.8.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.9.3-1",
+        "selectedVersion": "1.10.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openidc",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 78,
+        "constraint": "lua-resty-openidc 1.9.3-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.9.3-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-lua-resty-http",
+        "sequence": 79,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.0-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-http",
+        "provider": "rock",
+        "parent": "lua-resty-saml",
+        "sequence": 80,
+        "constraint": "api7-lua-resty-http 0.2.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.7-0",
+        "selectedVersion": "0.2.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-jit-uuid",
+        "provider": "rock",
+        "parent": "lua-resty-saml",
+        "sequence": 81,
+        "constraint": "lua-resty-jit-uuid 0.0.7",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.7-0",
+        "selectedVersion": "0.0.7-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-session",
+        "provider": "rock",
+        "parent": "lua-resty-saml",
+        "sequence": 82,
+        "constraint": "lua-resty-session >= 4.1.5",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.7-0",
+        "selectedVersion": "4.2.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-saml",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 83,
+        "constraint": "lua-resty-saml 0.2.7",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.2.7-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luafilesystem",
+        "sequence": 84,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.8.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luafilesystem",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 85,
+        "constraint": "luafilesystem 1.8.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.8.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "nginx-lua-prometheus-api7",
+        "sequence": 86,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.1.1-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "nginx-lua-prometheus-api7",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 87,
+        "constraint": "nginx-lua-prometheus-api7 1.1.1-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.1.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "jsonschema",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 88,
+        "constraint": "jsonschema 0.9.13-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.9.13-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ipmatcher",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 89,
+        "constraint": "lua-resty-ipmatcher 0.6.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.6.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-kafka",
+        "sequence": 90,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.23-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-kafka",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 91,
+        "constraint": "lua-resty-kafka 0.23-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.23-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-logger-socket",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 92,
+        "constraint": "lua-resty-logger-socket 2.0.3-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "2.0.3-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-http",
+        "provider": "rock",
+        "parent": "skywalking-nginx-lua",
+        "sequence": 93,
+        "constraint": "lua-resty-http >= 0.15",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": false,
+        "parentVersion": "1.0.1-0",
+        "selectedVersion": "0.18.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-jit-uuid",
+        "provider": "rock",
+        "parent": "skywalking-nginx-lua",
+        "sequence": 94,
+        "constraint": "lua-resty-jit-uuid >= 0.0.7",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.0.1-0",
+        "selectedVersion": "0.0.7-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "skywalking-nginx-lua",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 95,
+        "constraint": "skywalking-nginx-lua 1.0.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.0.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "base64",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 96,
+        "constraint": "base64 1.5-3",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.5-3"
+      },
+      {
+        "kind": "dependencies",
+        "name": "binaryheap",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 97,
+        "constraint": "binaryheap 0.4-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.4-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-dkjson",
+        "sequence": 98,
+        "constraint": "lua >= 5.1, < 5.4",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.1.1-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-dkjson",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 99,
+        "constraint": "api7-dkjson 0.1.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.1.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-redis-cluster",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 100,
+        "constraint": "lua-resty-redis-cluster 1.3.4-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.3.4-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ipmatcher",
+        "provider": "rock",
+        "parent": "lua-resty-expr",
+        "sequence": 101,
+        "constraint": "lua-resty-ipmatcher 0.6.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.3.2-0",
+        "selectedVersion": "0.6.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-expr",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 102,
+        "constraint": "lua-resty-expr 1.3.2",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.3.2-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "graphql",
+        "sequence": 103,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.0.2-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lpeg",
+        "sequence": 104,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.1.0-2",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lpeg",
+        "provider": "rock",
+        "parent": "graphql",
+        "sequence": 105,
+        "constraint": "lpeg",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.0.2-1",
+        "selectedVersion": "1.1.0-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "graphql",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 106,
+        "constraint": "graphql 0.0.2-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.0.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "argparse",
+        "sequence": 107,
+        "constraint": "lua >= 5.1, < 5.5",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.7.1-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "argparse",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 108,
+        "constraint": "argparse 0.7.1-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.7.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luasocket",
+        "sequence": 109,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "3.1.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luasocket",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 110,
+        "constraint": "luasocket 3.1.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "3.1.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luasec",
+        "sequence": 111,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.3.2-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luasocket",
+        "provider": "rock",
+        "parent": "luasec",
+        "sequence": 112,
+        "constraint": "luasocket",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.3.2-1",
+        "selectedVersion": "3.1.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luasec",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 113,
+        "constraint": "luasec 1.3.2-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.3.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-consul",
+        "sequence": 114,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-http",
+        "provider": "rock",
+        "parent": "lua-resty-consul",
+        "sequence": 115,
+        "constraint": "lua-resty-http",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": false,
+        "parentVersion": "0.4-0",
+        "selectedVersion": "0.18.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-consul",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 116,
+        "constraint": "lua-resty-consul 0.4-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.4-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luafilesystem",
+        "provider": "rock",
+        "parent": "penlight",
+        "sequence": 117,
+        "constraint": "luafilesystem",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.14.0-3",
+        "selectedVersion": "1.8.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "penlight",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 118,
+        "constraint": "penlight 1.14.0-3",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.14.0-3"
+      },
+      {
+        "kind": "dependencies",
+        "name": "ext-plugin-proto",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 119,
+        "constraint": "ext-plugin-proto 0.6.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.6.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "casbin",
+        "sequence": 120,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.46.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luasocket",
+        "provider": "rock",
+        "parent": "lualogging",
+        "sequence": 121,
+        "constraint": "luasocket",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.8.2-1",
+        "selectedVersion": "3.1.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lualogging",
+        "provider": "rock",
+        "parent": "casbin",
+        "sequence": 122,
+        "constraint": "lualogging >= 1.5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.46.0-1",
+        "selectedVersion": "1.8.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lrexlib-pcre2",
+        "sequence": 123,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.9.4-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lrexlib-pcre2",
+        "provider": "rock",
+        "parent": "casbin",
+        "sequence": 124,
+        "constraint": "lrexlib-pcre2 >= 2.9.2",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.46.0-1",
+        "selectedVersion": "2.9.4-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luaposix",
+        "sequence": 125,
+        "constraint": "lua >= 5.1, < 5.5",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "35.1-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "bit32",
+        "sequence": 126,
+        "constraint": "lua >= 5.1, < 5.5",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "5.3.5.1-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "bit32",
+        "provider": "rock",
+        "parent": "luaposix",
+        "sequence": 127,
+        "constraint": "bit32",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "35.1-1",
+        "selectedVersion": "5.3.5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luaposix",
+        "provider": "rock",
+        "parent": "casbin",
+        "sequence": 128,
+        "constraint": "luaposix 35.1-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.46.0-1",
+        "selectedVersion": "35.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "casbin",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 129,
+        "constraint": "casbin 1.46.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.46.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "inspect",
+        "sequence": 130,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "3.1.3-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "inspect",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 131,
+        "constraint": "inspect 3.1.3-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "3.1.3-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-rocketmq",
+        "sequence": 132,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4.2-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-hmac-ffi",
+        "provider": "rock",
+        "parent": "lua-resty-rocketmq",
+        "sequence": 133,
+        "constraint": "lua-resty-hmac-ffi >= 0.05-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4.2-0",
+        "selectedVersion": "0.06-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-rocketmq",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 134,
+        "constraint": "lua-resty-rocketmq 0.4.2-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.4.2-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-protobuf",
+        "sequence": 135,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.3.3-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-protobuf",
+        "provider": "rock",
+        "parent": "opentelemetry-lua",
+        "sequence": 136,
+        "constraint": "lua-protobuf 0.3.3",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2-6",
+        "selectedVersion": "0.3.3-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-http",
+        "sequence": 137,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.16.1-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-http",
+        "provider": "rock",
+        "parent": "opentelemetry-lua",
+        "sequence": 138,
+        "constraint": "lua-resty-http 0.16.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2-6",
+        "selectedVersion": "0.16.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "opentelemetry-lua",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 139,
+        "constraint": "opentelemetry-lua 0.2-6",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.2-6"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "net-url",
+        "sequence": 140,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.2-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "net-url",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 141,
+        "constraint": "net-url 1.2-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "xml2lua",
+        "sequence": 142,
+        "constraint": "lua >= 5.1, <= 5.4",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.6-2",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "xml2lua",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 143,
+        "constraint": "xml2lua 1.6-2",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.6-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luabitop",
+        "provider": "apisix-runtime",
+        "parent": "lua-resty-mediador",
+        "sequence": 144,
+        "constraint": "luabitop",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.1.2-1",
+        "selectedVersion": "2.1.ROLLING-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-mediador",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 145,
+        "constraint": "lua-resty-mediador 0.1.2-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.1.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "lua_pack",
+        "sequence": 146,
+        "constraint": "lua >= 5.1, < 5.3",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.0.0-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua_pack",
+        "provider": "rock",
+        "parent": "lua-resty-ldap",
+        "sequence": 147,
+        "constraint": "lua_pack >= 2.0.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.3.1-0",
+        "selectedVersion": "2.0.0-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lpeg",
+        "provider": "rock",
+        "parent": "lua-resty-ldap",
+        "sequence": 148,
+        "constraint": "lpeg >= 1.0.2",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.3.1-0",
+        "selectedVersion": "1.1.0-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-ldap",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 149,
+        "constraint": "lua-resty-ldap 0.3.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.3.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-t1k",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 150,
+        "constraint": "lua-resty-t1k 1.2.1-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.2.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "brotli-ffi",
+        "sequence": 151,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.3-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "brotli-ffi",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 152,
+        "constraint": "brotli-ffi 0.3-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.3-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-ffi-zlib",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 153,
+        "constraint": "lua-ffi-zlib 0.6-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.6-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "jsonpath",
+        "sequence": 154,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lpeg",
+        "provider": "rock",
+        "parent": "jsonpath",
+        "sequence": 155,
+        "constraint": "lpeg >= 1.0.0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "1.0-1",
+        "selectedVersion": "1.1.0-2"
+      },
+      {
+        "kind": "dependencies",
+        "name": "jsonpath",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 156,
+        "constraint": "jsonpath 1.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "1.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "penlight",
+        "provider": "rock",
+        "parent": "api7-lua-resty-aws",
+        "sequence": 157,
+        "constraint": "penlight ~> 1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.0.2-1",
+        "selectedVersion": "1.14.0-3"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-http",
+        "provider": "rock",
+        "parent": "api7-lua-resty-aws",
+        "sequence": 158,
+        "constraint": "lua-resty-http >= 0.16",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.0.2-1",
+        "selectedVersion": "0.16.1-0"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-luasocket",
+        "provider": "rock",
+        "parent": "api7-lua-resty-aws",
+        "sequence": 159,
+        "constraint": "lua-resty-luasocket ~> 1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.0.2-1",
+        "selectedVersion": "1.1.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua-resty-openssl",
+        "provider": "rock",
+        "parent": "api7-lua-resty-aws",
+        "sequence": 160,
+        "constraint": "lua-resty-openssl >= 0.8.17",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.0.2-1",
+        "selectedVersion": "1.10.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luatz",
+        "sequence": 161,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.4-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luatz",
+        "provider": "rock",
+        "parent": "api7-lua-resty-aws",
+        "sequence": 162,
+        "constraint": "luatz 0.4-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "2.0.2-1",
+        "selectedVersion": "0.4-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-resty-aws",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 163,
+        "constraint": "api7-lua-resty-aws 2.0.2-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "2.0.2-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "multipart",
+        "sequence": 164,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.5.11-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "multipart",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 165,
+        "constraint": "multipart 0.5.11-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.5.11-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "luautf8",
+        "sequence": 166,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.2.0-1",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "luautf8",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 167,
+        "constraint": "luautf8 0.2.0-1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.2.0-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "lua",
+        "provider": "apisix-runtime",
+        "parent": "api7-lua-rapidjson",
+        "sequence": 168,
+        "constraint": "lua >= 5.1",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "0.7.2-0",
+        "selectedVersion": "5.1-1"
+      },
+      {
+        "kind": "dependencies",
+        "name": "api7-lua-rapidjson",
+        "provider": "rock",
+        "parent": "apisix",
+        "sequence": 169,
+        "constraint": "api7-lua-rapidjson 0.7.2-0",
+        "parentPresentInFinalInventory": true,
+        "selectedPresentInFinalInventory": true,
+        "parentVersion": "master-0",
+        "selectedVersion": "0.7.2-0"
+      }
+    ]
+  },
+  "rocks": [
+    {
+      "name": "api7-dkjson",
+      "version": "0.1.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-dkjson/0.1.1-0/api7-dkjson-0.1.1-0.rockspec",
+      "rockspecSha256": "3c74d94345be743dee0ade028c9f26c5e7adde08a413b0ca181054fc1341eb62",
+      "source": {
+        "url": "git://github.com/api7/test-toolkit",
+        "protocol": "git",
+        "branch": "v0.1.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "c15c627ba87d094a36f98bcfab58dfd3e5b59e713d740a93368d8b4478ddc670"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, < 5.4"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-rapidjson",
+      "version": "0.7.2-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-rapidjson/0.7.2-0/api7-lua-rapidjson-0.7.2-0.rockspec",
+      "rockspecSha256": "1a9ea5500e2d7f4be8c077c2b009c9f00e5cf2c1295861bcdb9e812e4bce7397",
+      "source": {
+        "url": "git://github.com/api7/lua-rapidjson",
+        "protocol": "git",
+        "tag": "v0.7.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "1e31399081e940d4d72ba2dac4f02185747e65d88625f5acbdeaa30988d9b1a1"
+      },
+      "buildType": "cmake",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-aws",
+      "version": "2.0.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-aws/2.0.2-1/api7-lua-resty-aws-2.0.2-1.rockspec",
+      "rockspecSha256": "340345a0a539d5468a605f6b20e851e4d0b7b2391e932375cc930a12c6db8aa2",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-aws.git",
+        "protocol": "git",
+        "tag": "2.0.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "925c462c2aaaa5cc798fa8854911c2fd585bc733a9b4f558e6051e471423d7a9"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua-resty-http",
+          "version": "0.16.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-http >= 0.16"
+        },
+        {
+          "name": "lua-resty-luasocket",
+          "version": "1.1.2-1",
+          "provider": "rock",
+          "constraint": "lua-resty-luasocket ~> 1"
+        },
+        {
+          "name": "lua-resty-openssl",
+          "version": "1.10.1-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openssl >= 0.8.17"
+        },
+        {
+          "name": "luatz",
+          "version": "0.4-1",
+          "provider": "rock",
+          "constraint": "luatz 0.4-1"
+        },
+        {
+          "name": "penlight",
+          "version": "1.14.0-3",
+          "provider": "rock",
+          "constraint": "penlight ~> 1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-dns-client",
+      "version": "7.1.2-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-dns-client/7.1.2-0/api7-lua-resty-dns-client-7.1.2-0.rockspec",
+      "rockspecSha256": "8dc40cd56fd26c03dfa8d79cec9e50c7b0057d3dcf95cc3f399e8aed33faa384",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-dns-client",
+        "protocol": "git",
+        "tag": "v7.1.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "6e8ee8b11eca88354076ab2155ca290072a2fe8de308665b29077d2c416b3309"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "binaryheap",
+          "version": "0.4-1",
+          "provider": "rock",
+          "constraint": "binaryheap >= 0.4"
+        },
+        {
+          "name": "lrandom",
+          "version": "20180729-1",
+          "provider": "rock",
+          "constraint": "lrandom"
+        },
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, < 5.4"
+        },
+        {
+          "name": "lua-resty-timer",
+          "version": "1.1.0-1",
+          "provider": "rock",
+          "constraint": "lua-resty-timer ~> 1"
+        },
+        {
+          "name": "luaxxhash",
+          "version": "1.0.0-1",
+          "provider": "rock",
+          "constraint": "luaxxhash >= 1.0"
+        },
+        {
+          "name": "penlight",
+          "version": "1.15.0-1",
+          "provider": "rock",
+          "constraint": "penlight ~> 1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-http",
+      "version": "0.2.0-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-http/0.2.0-0/api7-lua-resty-http-0.2.0-0.rockspec",
+      "rockspecSha256": "1c5517154cf41ab1cae6d53863f422e195deede97abf6b256d2101122654c15d",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-http",
+        "protocol": "git",
+        "tag": "v0.2.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "438284d2dcf0768500f5e326ff2f244d654a327399fbd6da64c5cdd9e002d239"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-http",
+      "version": "0.2.2-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-http/0.2.2-0/api7-lua-resty-http-0.2.2-0.rockspec",
+      "rockspecSha256": "70287b2a9b42b6c15bd6cd7862542e1122cf8e9b53684fee764b578b70008a55",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-http",
+        "protocol": "git",
+        "tag": "v0.2.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "495a63db2e714f186742b2c7cca5ef2af2ce80c9503f1a024d3fd6ce00e9accc"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-http",
+      "version": "0.2.4-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-http/0.2.4-0/api7-lua-resty-http-0.2.4-0.rockspec",
+      "rockspecSha256": "fa662f1cd0dcb5f9320d436e6933200a6163ed3c64b7ed9c05b62947d05c2563",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-http",
+        "protocol": "git",
+        "tag": "v0.2.4",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "a8c4143ca7b2e748bac4cb31fc2e513a8c09f4ea1d01bc051b613a2f600467d1"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-jwt",
+      "version": "0.2.6-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-jwt/0.2.6-0/api7-lua-resty-jwt-0.2.6-0.rockspec",
+      "rockspecSha256": "d87671fbdb6a917e0d94fa657c91845aa075205268a63af0082c0433fc6feea5",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-jwt",
+        "protocol": "git",
+        "tag": "v0.2.6",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "d222da27c1b19edccad3ce4973db58c6bc7f8a7fb3d1e5c3b23e4fd30d09ea08"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-resty-openssl",
+          "version": "1.10.1-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openssl >= 0.6.8"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-redis-connector",
+      "version": "0.13.0-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-redis-connector/0.13.0-0/api7-lua-resty-redis-connector-0.13.0-0.rockspec",
+      "rockspecSha256": "1139d1d77d663094a73f634d5cebdbade3109196b44c1a5802aaf86e7224f0e1",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-redis-connector",
+        "protocol": "git",
+        "tag": "v0.13.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "dd08f0a10c76cd7f14ec791ea3bb1d88c6fcda9f96ab8adcdb8c9262e60531b1"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "api7-lua-resty-websocket",
+      "version": "0.2.0-0",
+      "rockspec": "lib/luarocks/rocks-5.1/api7-lua-resty-websocket/0.2.0-0/api7-lua-resty-websocket-0.2.0-0.rockspec",
+      "rockspecSha256": "c36e08a8df2e623bd822152651549f9fe7a91bfe2434fc527157b19f7772b990",
+      "source": {
+        "url": "git+https://github.com/api7/lua-resty-websocket",
+        "protocol": "git+https",
+        "tag": "v0.2.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "9b68d44b1adabc2306cfe2c5036990ed58d4e43d685b7cff539348fe2ed90c91"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "apisix",
+      "version": "master-0",
+      "rockspec": "lib/luarocks/rocks-5.1/apisix/master-0/apisix-master-0.rockspec",
+      "rockspecSha256": "c0f8ca380b34e51aaef56376fcd1b35beb2a94c3aaf8a9074f6325edea75ef11",
+      "source": {
+        "url": "git://github.com/apache/apisix",
+        "protocol": "git",
+        "branch": "master",
+        "immutableCommit": "07446140f87b475330ab86f280b94eaf2aeda020",
+        "resolution": "product-source-lock"
+      },
+      "buildType": "make",
+      "dependencies": [
+        {
+          "name": "api7-dkjson",
+          "version": "0.1.1-0",
+          "provider": "rock",
+          "constraint": "api7-dkjson 0.1.1-0"
+        },
+        {
+          "name": "api7-lua-rapidjson",
+          "version": "0.7.2-0",
+          "provider": "rock",
+          "constraint": "api7-lua-rapidjson 0.7.2-0"
+        },
+        {
+          "name": "api7-lua-resty-aws",
+          "version": "2.0.2-1",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-aws 2.0.2-1"
+        },
+        {
+          "name": "api7-lua-resty-dns-client",
+          "version": "7.1.2-0",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-dns-client 7.1.2-0"
+        },
+        {
+          "name": "api7-lua-resty-http",
+          "version": "0.2.4-0",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-http 0.2.4-0"
+        },
+        {
+          "name": "api7-lua-resty-jwt",
+          "version": "0.2.6-0",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-jwt 0.2.6-0"
+        },
+        {
+          "name": "api7-lua-resty-redis-connector",
+          "version": "0.13.0-0",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-redis-connector 0.13.0"
+        },
+        {
+          "name": "api7-lua-resty-websocket",
+          "version": "0.2.0-0",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-websocket 0.2.0-0"
+        },
+        {
+          "name": "argparse",
+          "version": "0.7.1-1",
+          "provider": "rock",
+          "constraint": "argparse 0.7.1-1"
+        },
+        {
+          "name": "base64",
+          "version": "1.5-3",
+          "provider": "rock",
+          "constraint": "base64 1.5-3"
+        },
+        {
+          "name": "binaryheap",
+          "version": "0.4-1",
+          "provider": "rock",
+          "constraint": "binaryheap 0.4-1"
+        },
+        {
+          "name": "brotli-ffi",
+          "version": "0.3-1",
+          "provider": "rock",
+          "constraint": "brotli-ffi 0.3-1"
+        },
+        {
+          "name": "casbin",
+          "version": "1.46.0-1",
+          "provider": "rock",
+          "constraint": "casbin 1.46.0-1"
+        },
+        {
+          "name": "ext-plugin-proto",
+          "version": "0.6.1-0",
+          "provider": "rock",
+          "constraint": "ext-plugin-proto 0.6.1-0"
+        },
+        {
+          "name": "graphql",
+          "version": "0.0.2-1",
+          "provider": "rock",
+          "constraint": "graphql 0.0.2-1"
+        },
+        {
+          "name": "inspect",
+          "version": "3.1.3-0",
+          "provider": "rock",
+          "constraint": "inspect 3.1.3-0"
+        },
+        {
+          "name": "jsonpath",
+          "version": "1.0-1",
+          "provider": "rock",
+          "constraint": "jsonpath 1.0-1"
+        },
+        {
+          "name": "jsonschema",
+          "version": "0.9.13-0",
+          "provider": "rock",
+          "constraint": "jsonschema 0.9.13-0"
+        },
+        {
+          "name": "lua-ffi-zlib",
+          "version": "0.6-0",
+          "provider": "rock",
+          "constraint": "lua-ffi-zlib 0.6-0"
+        },
+        {
+          "name": "lua-protobuf",
+          "version": "0.5.3-1",
+          "provider": "rock",
+          "constraint": "lua-protobuf 0.5.3-1"
+        },
+        {
+          "name": "lua-resty-balancer",
+          "version": "0.05-0",
+          "provider": "rock",
+          "constraint": "lua-resty-balancer 0.05-0"
+        },
+        {
+          "name": "lua-resty-consul",
+          "version": "0.4-0",
+          "provider": "rock",
+          "constraint": "lua-resty-consul 0.4-0"
+        },
+        {
+          "name": "lua-resty-cookie",
+          "version": "0.4.1-1",
+          "provider": "rock",
+          "constraint": "lua-resty-cookie 0.4.1-1"
+        },
+        {
+          "name": "lua-resty-ctxdump",
+          "version": "0.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-ctxdump 0.1-0"
+        },
+        {
+          "name": "lua-resty-etcd",
+          "version": "1.10.6-0",
+          "provider": "rock",
+          "constraint": "lua-resty-etcd 1.10.6-0"
+        },
+        {
+          "name": "lua-resty-expr",
+          "version": "1.3.2-0",
+          "provider": "rock",
+          "constraint": "lua-resty-expr 1.3.2"
+        },
+        {
+          "name": "lua-resty-healthcheck-api7",
+          "version": "3.2.4-0",
+          "provider": "rock",
+          "constraint": "lua-resty-healthcheck-api7 3.2.4-0"
+        },
+        {
+          "name": "lua-resty-hmac-ffi",
+          "version": "0.06-1",
+          "provider": "rock",
+          "constraint": "lua-resty-hmac-ffi 0.06-1"
+        },
+        {
+          "name": "lua-resty-ipmatcher",
+          "version": "0.6.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-ipmatcher 0.6.1-0"
+        },
+        {
+          "name": "lua-resty-jit-uuid",
+          "version": "0.0.7-2",
+          "provider": "rock",
+          "constraint": "lua-resty-jit-uuid 0.0.7-2"
+        },
+        {
+          "name": "lua-resty-kafka",
+          "version": "0.23-0",
+          "provider": "rock",
+          "constraint": "lua-resty-kafka 0.23-0"
+        },
+        {
+          "name": "lua-resty-ksuid",
+          "version": "1.0.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-ksuid 1.0.1-0"
+        },
+        {
+          "name": "lua-resty-ldap",
+          "version": "0.3.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-ldap 0.3.1-0"
+        },
+        {
+          "name": "lua-resty-logger-socket",
+          "version": "2.0.3-0",
+          "provider": "rock",
+          "constraint": "lua-resty-logger-socket 2.0.3-0"
+        },
+        {
+          "name": "lua-resty-mediador",
+          "version": "0.1.2-1",
+          "provider": "rock",
+          "constraint": "lua-resty-mediador 0.1.2-1"
+        },
+        {
+          "name": "lua-resty-ngxvar",
+          "version": "0.5.2-0",
+          "provider": "rock",
+          "constraint": "lua-resty-ngxvar 0.5.2-0"
+        },
+        {
+          "name": "lua-resty-openapi-validator",
+          "version": "1.0.6-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openapi-validator 1.0.6-1"
+        },
+        {
+          "name": "lua-resty-openidc",
+          "version": "1.9.3-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openidc 1.9.3-1"
+        },
+        {
+          "name": "lua-resty-radixtree",
+          "version": "2.9.2-0",
+          "provider": "rock",
+          "constraint": "lua-resty-radixtree 2.9.2-0"
+        },
+        {
+          "name": "lua-resty-redis-cluster",
+          "version": "1.3.4-0",
+          "provider": "rock",
+          "constraint": "lua-resty-redis-cluster 1.3.4-0"
+        },
+        {
+          "name": "lua-resty-rocketmq",
+          "version": "0.4.2-0",
+          "provider": "rock",
+          "constraint": "lua-resty-rocketmq 0.4.2-0"
+        },
+        {
+          "name": "lua-resty-saml",
+          "version": "0.2.7-0",
+          "provider": "rock",
+          "constraint": "lua-resty-saml 0.2.7"
+        },
+        {
+          "name": "lua-resty-session",
+          "version": "4.2.0-1",
+          "provider": "rock",
+          "constraint": "lua-resty-session 4.2.0-1"
+        },
+        {
+          "name": "lua-resty-t1k",
+          "version": "1.2.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-t1k 1.2.1-0"
+        },
+        {
+          "name": "lua-resty-template",
+          "version": "2.0-1",
+          "provider": "rock",
+          "constraint": "lua-resty-template 2.0-1"
+        },
+        {
+          "name": "luafilesystem",
+          "version": "1.8.0-1",
+          "provider": "rock",
+          "constraint": "luafilesystem 1.8.0-1"
+        },
+        {
+          "name": "luasec",
+          "version": "1.3.2-1",
+          "provider": "rock",
+          "constraint": "luasec 1.3.2-1"
+        },
+        {
+          "name": "luasocket",
+          "version": "3.1.0-1",
+          "provider": "rock",
+          "constraint": "luasocket 3.1.0-1"
+        },
+        {
+          "name": "luautf8",
+          "version": "0.2.0-1",
+          "provider": "rock",
+          "constraint": "luautf8 0.2.0-1"
+        },
+        {
+          "name": "lyaml",
+          "version": "6.2.8-1",
+          "provider": "rock",
+          "constraint": "lyaml 6.2.8-1"
+        },
+        {
+          "name": "multipart",
+          "version": "0.5.11-1",
+          "provider": "rock",
+          "constraint": "multipart 0.5.11-1"
+        },
+        {
+          "name": "net-url",
+          "version": "1.2-1",
+          "provider": "rock",
+          "constraint": "net-url 1.2-1"
+        },
+        {
+          "name": "nginx-lua-prometheus-api7",
+          "version": "1.1.1-1",
+          "provider": "rock",
+          "constraint": "nginx-lua-prometheus-api7 1.1.1-1"
+        },
+        {
+          "name": "opentelemetry-lua",
+          "version": "0.2-6",
+          "provider": "rock",
+          "constraint": "opentelemetry-lua 0.2-6"
+        },
+        {
+          "name": "opentracing-openresty",
+          "version": "0.1-0",
+          "provider": "rock",
+          "constraint": "opentracing-openresty 0.1-0"
+        },
+        {
+          "name": "penlight",
+          "version": "1.14.0-3",
+          "provider": "rock",
+          "constraint": "penlight 1.14.0-3"
+        },
+        {
+          "name": "skywalking-nginx-lua",
+          "version": "1.0.1-0",
+          "provider": "rock",
+          "constraint": "skywalking-nginx-lua 1.0.1-0"
+        },
+        {
+          "name": "xml2lua",
+          "version": "1.6-2",
+          "provider": "rock",
+          "constraint": "xml2lua 1.6-2"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "argparse",
+      "version": "0.7.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/argparse/0.7.1-1/argparse-0.7.1-1.rockspec",
+      "rockspecSha256": "e8450862c5a19b6f7194bf1aacfff70d0a118ffd42616c6cfc9f3e833f53d184",
+      "source": {
+        "url": "https://github.com/luarocks/argparse/archive/0.7.1.zip",
+        "protocol": "https",
+        "md5": "3393e3336b47dade24e0f273c6ae4ddb",
+        "file": "0.7.1.zip",
+        "dir": "argparse-0.7.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "ea30d0643586a20aeb6349ca8cb7db63aefc21d9aa007c7b7168a7c564817879"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, < 5.5"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "base64",
+      "version": "1.5-3",
+      "rockspec": "lib/luarocks/rocks-5.1/base64/1.5-3/base64-1.5-3.rockspec",
+      "rockspecSha256": "8cc5ae8030c930e7daa4fc84595ac2d9fac5db8312afca4bb0db702bd7a32f03",
+      "source": {
+        "url": "git://github.com/iskolbin/lbase64",
+        "protocol": "git",
+        "tag": "v1.5.3",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "afba23d35b94ac2d23d2a1c01f4db7eb155372fe3cc078001b4601b629d68ae8"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "binaryheap",
+      "version": "0.4-1",
+      "rockspec": "lib/luarocks/rocks-5.1/binaryheap/0.4-1/binaryheap-0.4-1.rockspec",
+      "rockspecSha256": "84e2c566dd4c79c0219f883f78ab71169f4e973cfaf9e297112bd7a9213d03aa",
+      "source": {
+        "url": "https://github.com/Tieske/binaryheap.lua/archive/version_0v4.tar.gz",
+        "protocol": "https",
+        "file": "version_0v4.tar.gz",
+        "dir": "binaryheap.lua-version_0v4",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "ecce14dedfa7a1938aa2383c83036b98461876934f169384a2cec6bb46462d87"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "bit32",
+      "version": "5.3.5.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/bit32/5.3.5.1-1/bit32-5.3.5.1-1.rockspec",
+      "rockspecSha256": "a1c88310b5d5776c9f4c1ff4a934be497b03237c21d5aaf88422d1582b04af86",
+      "source": {
+        "url": "https://github.com/keplerproject/lua-compat-5.3/archive/v0.10.zip",
+        "protocol": "https",
+        "file": "v0.10.zip",
+        "dir": "lua-compat-5.3-0.10",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "0e273427f2b877270f9cec5642ebe2670242926ba9638d4e6df7e4e1263ca12c"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, < 5.5"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "brotli-ffi",
+      "version": "0.3-1",
+      "rockspec": "lib/luarocks/rocks-5.1/brotli-ffi/0.3-1/brotli-ffi-0.3-1.rockspec",
+      "rockspecSha256": "2e5cb8bfd69f3ede0eebe957c64c48e311a81abbd42f3d2b84eed08763302dcf",
+      "source": {
+        "url": "git://github.com/GenessyX/brotli-ffi",
+        "protocol": "git",
+        "tag": "v0.3-1",
+        "immutableCommit": "5559325437917f5d712e1eff66c6a5f932e9c04d",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "casbin",
+      "version": "1.46.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/casbin/1.46.0-1/casbin-1.46.0-1.rockspec",
+      "rockspecSha256": "7743e5c3eec159bba83c714a8b58c570a7d5c61e6cb001b109754fab4257db7c",
+      "source": {
+        "url": "git+https://github.com/casbin/lua-casbin.git",
+        "protocol": "git+https",
+        "tag": "v1.46.0",
+        "immutableCommit": "76375a89739557ded4d3caf56649ab067eed4f18",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lrexlib-pcre2",
+          "version": "2.9.4-1",
+          "provider": "rock",
+          "constraint": "lrexlib-pcre2 >= 2.9.2"
+        },
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lualogging",
+          "version": "1.8.2-1",
+          "provider": "rock",
+          "constraint": "lualogging >= 1.5.1"
+        },
+        {
+          "name": "luaposix",
+          "version": "35.1-1",
+          "provider": "rock",
+          "constraint": "luaposix 35.1-1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "ext-plugin-proto",
+      "version": "0.6.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/ext-plugin-proto/0.6.1-0/ext-plugin-proto-0.6.1-0.rockspec",
+      "rockspecSha256": "f638be8889400604f8f35be18e4c20954a6b2a3783b75b16947274c29d911b58",
+      "source": {
+        "url": "git://github.com/api7/ext-plugin-proto",
+        "protocol": "git",
+        "branch": "v0.6.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "2832b16bc20d19ea3f7e700f5a55364395e6e386ec3c99d0901118c5c63f5c70"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "graphql",
+      "version": "0.0.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/graphql/0.0.2-1/graphql-0.0.2-1.rockspec",
+      "rockspecSha256": "4040eeecae8d1066a45ba9d0571628dfb8d827df4a73f1aab59dae03a15e0355",
+      "source": {
+        "url": "git://github.com/bjornbytes/graphql-lua.git",
+        "protocol": "git",
+        "tag": "v0.0.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "a68867fb84dd41de38881aa803785e4416fafd0a52da3017a3c4a46264cc5aaa"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lpeg",
+          "version": "1.1.0-2",
+          "provider": "rock",
+          "constraint": "lpeg"
+        },
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "inspect",
+      "version": "3.1.3-0",
+      "rockspec": "lib/luarocks/rocks-5.1/inspect/3.1.3-0/inspect-3.1.3-0.rockspec",
+      "rockspecSha256": "dac6f2b2362abe381daaa92448fc3518752937c75e57c15465ea825fa5583bc6",
+      "source": {
+        "url": "https://github.com/kikito/inspect.lua/archive/v3.1.3.tar.gz",
+        "protocol": "https",
+        "file": "v3.1.3.tar.gz",
+        "dir": "inspect.lua-3.1.3",
+        "archiveSha256": "43386a613f9916186af4919f36392d8b8dad8c4428a5f8c85ebac80acba71eeb",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "jsonpath",
+      "version": "1.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/jsonpath/1.0-1/jsonpath-1.0-1.rockspec",
+      "rockspecSha256": "00b84d487bafbfc559e885f5f5ac48c8cac6b2720454fd8d759be052d3bf3ac4",
+      "source": {
+        "url": "git://github.com/hy05190134/lua-jsonpath",
+        "protocol": "git",
+        "tag": "1.0",
+        "immutableCommit": "2612f7f2debd046c25d4984b62343469af1647d6",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lpeg",
+          "version": "1.1.0-2",
+          "provider": "rock",
+          "constraint": "lpeg >= 1.0.0"
+        },
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "jsonschema",
+      "version": "0.9.13-0",
+      "rockspec": "lib/luarocks/rocks-5.1/jsonschema/0.9.13-0/jsonschema-0.9.13-0.rockspec",
+      "rockspecSha256": "0a2c225623e38560cbe2c7fbc92ae455f309937673fdf57ba91f6667dca7bb06",
+      "source": {
+        "url": "git+https://github.com/api7/jsonschema.git",
+        "protocol": "git+https",
+        "tag": "v0.9.13",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "c820751edf54d1bbb40c5fa1be43d9254ca38db13dbd7d4a714eead3722c35fc"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lrexlib-pcre",
+          "version": "2.9.1-1",
+          "provider": "rock",
+          "constraint": "lrexlib-pcre 2.9.1-1"
+        },
+        {
+          "name": "net-url",
+          "version": "1.3-1",
+          "provider": "rock",
+          "constraint": "net-url"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lpeg",
+      "version": "1.1.0-2",
+      "rockspec": "lib/luarocks/rocks-5.1/lpeg/1.1.0-2/lpeg-1.1.0-2.rockspec",
+      "rockspecSha256": "442986da58c9804396929dd1b26b72df7ffb6b8aaa2dfa5cd0884e1cbab60b3d",
+      "source": {
+        "url": "https://www.inf.puc-rio.br/~roberto/lpeg/lpeg-1.1.0.tar.gz",
+        "protocol": "https",
+        "md5": "842a538b403b5639510c9b6fffd2c75b",
+        "file": "lpeg-1.1.0.tar.gz",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "836d315b920a5cdd62e21786c6c9fad547c4faa131d5583ebca64f0b6595ee76"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lrandom",
+      "version": "20180729-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lrandom/20180729-1/lrandom-20180729-1.rockspec",
+      "rockspecSha256": "93cdb70be7e830873dcf9ff94afaf804de2e3a271bf36ac04154d0ccdc91f740",
+      "source": {
+        "url": "http://webserver2.tecgraf.puc-rio.br/~lhf/ftp/lua/ar/lrandom-100.tar.gz",
+        "protocol": "http",
+        "md5": "1de4cb0fef30e6bf81788627a02c1e15",
+        "file": "lrandom-100.tar.gz",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "9b77af41202feb38b09cb4a99cd49680ea9dbc9df3e640f801be378dd286eab8"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lrexlib-pcre",
+      "version": "2.9.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lrexlib-pcre/2.9.1-1/lrexlib-pcre-2.9.1-1.rockspec",
+      "rockspecSha256": "44c5b40863a133b111e307c1ddd7d1804c5471ecc7dcb19008b6d3abfa11d30c",
+      "source": {
+        "url": "git://github.com/rrthomas/lrexlib.git",
+        "protocol": "git",
+        "tag": "rel-2-9-1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "9f9a331ae624bee293f167922763706147361c0459e26b9243b9746547c84a67"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": {
+        "PCRE": {
+          "library": "pcre",
+          "header": "pcre.h"
+        }
+      },
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lrexlib-pcre2",
+      "version": "2.9.4-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lrexlib-pcre2/2.9.4-1/lrexlib-pcre2-2.9.4-1.rockspec",
+      "rockspecSha256": "85156588dd70480dc02b99d6fdc1a4cbf8b8b0a9f9a3febf524e3b193094756b",
+      "source": {
+        "url": "git+https://github.com/rrthomas/lrexlib.git",
+        "protocol": "git+https",
+        "tag": "rel-2-9-4",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "d41d736a309b14fed859ed4d3a49de89ef8f6565a7143570ed0cf1ccdbaebf29"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": {
+        "PCRE2": {
+          "library": "pcre2-8",
+          "header": "pcre2.h"
+        }
+      },
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-ffi-zlib",
+      "version": "0.6-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-ffi-zlib/0.6-0/lua-ffi-zlib-0.6-0.rockspec",
+      "rockspecSha256": "645ca4b5042c37885a6f147ea1805f665250317f664b37828e39b8120e531a18",
+      "source": {
+        "url": "git://github.com/hamishforbes/lua-ffi-zlib",
+        "protocol": "git",
+        "tag": "v0.6",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "4f5f624c9fe15919798aec77f3b902574ca6bceafde56ab3e6a3d147b130c1ab"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-protobuf",
+      "version": "0.3.3-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-protobuf/0.3.3-1/lua-protobuf-0.3.3-1.rockspec",
+      "rockspecSha256": "82219d68563365386fd00eb4fe918e9610ba222bca38ec6cede34b3b106ab506",
+      "source": {
+        "url": "git://github.com/starwing/lua-protobuf.git",
+        "protocol": "git",
+        "tag": "0.3.3",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "6f11ccb5c55494273784355c15a3634391c6bcb0588098dd71b713e9b40b1ccc"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-protobuf",
+      "version": "0.4.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-protobuf/0.4.1-1/lua-protobuf-0.4.1-1.rockspec",
+      "rockspecSha256": "31817b6cadedcc381ea9a5e38a95ad7d73ba95b04fb8dfd0cacd08bf202d692c",
+      "source": {
+        "url": "git+https://github.com/starwing/lua-protobuf.git",
+        "protocol": "git+https",
+        "tag": "0.4.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "61a7cec0fed4c4267e837a77fdde949597224a2f3217045f2caa70d83a04ba35"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-protobuf",
+      "version": "0.5.3-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-protobuf/0.5.3-1/lua-protobuf-0.5.3-1.rockspec",
+      "rockspecSha256": "5052855bfc1cfc03ff9c038048d39e733b6a8d854f62eea7753fd8e45af7e34b",
+      "source": {
+        "url": "git+https://github.com/starwing/lua-protobuf.git",
+        "protocol": "git+https",
+        "tag": "0.5.3",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "3d9e11d7546dd4733f6d3a5b49d9ad80955e0dd724bc6018095e0b9125a6571b"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-balancer",
+      "version": "0.05-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-balancer/0.05-0/lua-resty-balancer-0.05-0.rockspec",
+      "rockspecSha256": "a2415d37e355e82309d2aae6c5289849097c20c0518d7f0cbd9f4ac031fea106",
+      "source": {
+        "url": "git://github.com/openresty/lua-resty-balancer",
+        "protocol": "git",
+        "tag": "v0.05",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "925482dd2408e3d5d127901e4720f322307cc1df22fd7050b2f393c9c10deb63"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-consul",
+      "version": "0.4-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-consul/0.4-0/lua-resty-consul-0.4-0.rockspec",
+      "rockspecSha256": "8c0077e9b16d69e56d9a3b1102ce41084a190e4dd55e28db52b57d5c83457381",
+      "source": {
+        "url": "git+https://github.com/hamishforbes/lua-resty-consul.git",
+        "protocol": "git+https",
+        "tag": "v0.4.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "cc45b05595afb21d7024c25a960f90db116c562550b3f5683f61a80ecd17c819"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-resty-http",
+          "version": "0.18.0-0",
+          "provider": "rock",
+          "constraint": "lua-resty-http"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-cookie",
+      "version": "0.4.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-cookie/0.4.1-1/lua-resty-cookie-0.4.1-1.rockspec",
+      "rockspecSha256": "e9cbd5f589cbbcf7ecb2257fa76cd801908c64a48079ca0656b6478c50c3ff9a",
+      "source": {
+        "url": "git+https://github.com/utix/lua-resty-cookie",
+        "protocol": "git+https",
+        "tag": "v0.4.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "47e9744f4234dc468a220d9fae354e151d48bd59f30423404599009f64c5206b"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-ctxdump",
+      "version": "0.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-ctxdump/0.1-0/lua-resty-ctxdump-0.1-0.rockspec",
+      "rockspecSha256": "1275c82b828fda721c0c51408490a59c6bdb709eb50f969d22ac1d63bc52bdad",
+      "source": {
+        "url": "git://github.com/tokers/lua-resty-ctxdump",
+        "protocol": "git",
+        "tag": "v0.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "ee5789d374f074dc1c1c39cf869f7a4995e82c857430b0dbd7e973fde3602470"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-etcd",
+      "version": "1.10.6-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-etcd/1.10.6-0/lua-resty-etcd-1.10.6-0.rockspec",
+      "rockspecSha256": "abc50da062e0fd12db83db653046c53e4eb80c8b1839a9302c67d3e8f2d5c283",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-etcd",
+        "protocol": "git",
+        "tag": "v1.10.6",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "d5ccf53724df9af1ac02474e0b0763449314aed5f39616eafbb33f8657384566"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "api7-lua-resty-http",
+          "version": "0.2.2-0",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-http 0.2.2-0"
+        },
+        {
+          "name": "lua-protobuf",
+          "version": "0.4.1-1",
+          "provider": "rock",
+          "constraint": "lua-protobuf 0.4.1"
+        },
+        {
+          "name": "lua-typeof",
+          "version": "0.1-0",
+          "provider": "rock",
+          "constraint": "lua-typeof 0.1"
+        },
+        {
+          "name": "luafilesystem",
+          "version": "1.7.0-2",
+          "provider": "rock",
+          "constraint": "luafilesystem 1.7.0-2"
+        },
+        {
+          "name": "penlight",
+          "version": "1.9.2-1",
+          "provider": "rock",
+          "constraint": "penlight 1.9.2-1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-expr",
+      "version": "1.3.0-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-expr/1.3.0-0/lua-resty-expr-1.3.0-0.rockspec",
+      "rockspecSha256": "96ef6069827dc601a5c60cb5168f9b2bb1a381c4fd1c5e52c5b5058208c1d613",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-expr",
+        "protocol": "git",
+        "tag": "v1.3.0",
+        "immutableCommit": "2e80892d20c1b4cf67dcdedc304e0de680ee88e4",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-expr",
+      "version": "1.3.2-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-expr/1.3.2-0/lua-resty-expr-1.3.2-0.rockspec",
+      "rockspecSha256": "1def0be971c33f8b1167068c9ed51fddfc9b6c0fb5e454317325edf3c3a1c8de",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-expr",
+        "protocol": "git",
+        "tag": "v1.3.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "d09d7555c53aca7c1e4e1126f7c890d87debdac680d4afa383de08fca6efcc93"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua-resty-ipmatcher",
+          "version": "0.6.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-ipmatcher 0.6.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-healthcheck-api7",
+      "version": "3.2.4-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-healthcheck-api7/3.2.4-0/lua-resty-healthcheck-api7-3.2.4-0.rockspec",
+      "rockspecSha256": "eaa49a6befc96901ec360adf7f0f92ab0f157f9e2db34ad0352f5f7dbd7002e9",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-healthcheck",
+        "protocol": "git",
+        "branch": "v3.2.4",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "b9fdccd33dbf82be858129813db9ddc8026105c1d4789007b645a8b6e06c5738"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua-resty-timer",
+          "version": "1.1.0-1",
+          "provider": "rock",
+          "constraint": "lua-resty-timer ~> 1"
+        },
+        {
+          "name": "penlight",
+          "version": "1.9.2-1",
+          "provider": "rock",
+          "constraint": "penlight >= 1.9.2"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-hmac-ffi",
+      "version": "0.06-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-hmac-ffi/0.06-1/lua-resty-hmac-ffi-0.06-1.rockspec",
+      "rockspecSha256": "93b436f68a642ad1799816b382ad5f43b99a35d95525c808d5028f8d5d76d0f6",
+      "source": {
+        "url": "git://github.com/jkeys089/lua-resty-hmac",
+        "protocol": "git",
+        "tag": "0.06-1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "cb568ed1802ae0b5bba55db14fd6a76c37c109536235c59400112688445ec0cd"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-http",
+      "version": "0.16.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-http/0.16.1-0/lua-resty-http-0.16.1-0.rockspec",
+      "rockspecSha256": "1c550e6a186316963137b162380707fbb0441c67c0e4c1e8ca76ffd498fde590",
+      "source": {
+        "url": "git://github.com/ledgetech/lua-resty-http",
+        "protocol": "git",
+        "tag": "v0.16.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "72beccb11f9a42db1d4dd6f9dd2a5972301ed0fbe640a319d30db04b978ab058"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-ipmatcher",
+      "version": "0.6.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-ipmatcher/0.6.1-0/lua-resty-ipmatcher-0.6.1-0.rockspec",
+      "rockspecSha256": "b5c9d5559ce22558770c0edee55db24585616328805fc9e0d27c82eb30d450c4",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-ipmatcher",
+        "protocol": "git",
+        "tag": "v0.6.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "c0539662f659eab58e3a7130718b19a097dce67a80952f37ea730c9b2332f656"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-jit-uuid",
+      "version": "0.0.7-2",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-jit-uuid/0.0.7-2/lua-resty-jit-uuid-0.0.7-2.rockspec",
+      "rockspecSha256": "92811a120097902b05010c3e930a48c5f4882d215568ff864c9dc61dfef65707",
+      "source": {
+        "url": "git+https://github.com/thibaultcha/lua-resty-jit-uuid",
+        "protocol": "git+https",
+        "tag": "0.0.7",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "9d03d5d4936d922147d37e31ebe72806d684819afc4c17ea49fdeb1a0c3292b6"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-jwt",
+      "version": "0.4.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-jwt/0.4.0-1/lua-resty-jwt-0.4.0-1.rockspec",
+      "rockspecSha256": "bd85f6899d7d1391881a6b966594c3c5450e7e626953b48f51c09f01e1156d15",
+      "source": {
+        "url": "git+https://github.com/cdbattags/lua-resty-jwt.git",
+        "protocol": "git+https",
+        "tag": "v0.4.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "8662b0b142899e9e3e3d04edf7c189a46aff13f1b4bd87180d16e8fcfd9e1e45"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-resty-openssl",
+          "version": "1.10.1-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openssl >= 1.1.0"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-kafka",
+      "version": "0.23-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-kafka/0.23-0/lua-resty-kafka-0.23-0.rockspec",
+      "rockspecSha256": "6c92545a3bc6c51dbfd1b19252d3fa54877fb0878b8d216a20fe21903cd6123d",
+      "source": {
+        "url": "git+https://github.com/doujiang24/lua-resty-kafka",
+        "protocol": "git+https",
+        "tag": "v0.23",
+        "immutableCommit": "5a3496415b9a676b2e139770154b9c4ed01601e4",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-ksuid",
+      "version": "1.0.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-ksuid/1.0.1-0/lua-resty-ksuid-1.0.1-0.rockspec",
+      "rockspecSha256": "13bd37b28f108fa865943bee1b3841b9861478a425493425e0ef84c4f1fe1941",
+      "source": {
+        "url": "git+https://github.com/maqtulio/lua-resty-ksuid",
+        "protocol": "git+https",
+        "tag": "v1.0.1",
+        "immutableCommit": "0e2cdb32df55ac67c985eef6354fd7c927a69db8",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-resty-openssl",
+          "version": "1.10.1-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openssl >= 0.8.0"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-ldap",
+      "version": "0.3.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-ldap/0.3.1-0/lua-resty-ldap-0.3.1-0.rockspec",
+      "rockspecSha256": "4409282ff50c876ffb1dcfefe07d5a81f64249d1475543d7e32701afb8cb175f",
+      "source": {
+        "url": "git+https://github.com/api7/lua-resty-ldap",
+        "protocol": "git+https",
+        "tag": "v0.3.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "2af6e3e69d5b0046b36f24cb766136ed3ea10ebf9c8d8c35e22e9f6e36334032"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lpeg",
+          "version": "1.1.0-2",
+          "provider": "rock",
+          "constraint": "lpeg >= 1.0.2"
+        },
+        {
+          "name": "lua_pack",
+          "version": "2.0.0-0",
+          "provider": "rock",
+          "constraint": "lua_pack >= 2.0.0"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-logger-socket",
+      "version": "2.0.3-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-logger-socket/2.0.3-0/lua-resty-logger-socket-2.0.3-0.rockspec",
+      "rockspecSha256": "50906cfcb54e84075f1e8e529b4666184ae17e396c43b36308ae1d22791f6fba",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-logger-socket",
+        "protocol": "git",
+        "tag": "v2.0.3",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "008eb048f394ed7ba6386670a7cdee617815291228bca62f80557f88e28f81d3"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-luasocket",
+      "version": "1.1.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-luasocket/1.1.2-1/lua-resty-luasocket-1.1.2-1.rockspec",
+      "rockspecSha256": "456222f1a6679c619c204cb306cff619fb727d04cf13614b1b595bdf01c0793f",
+      "source": {
+        "url": "git+https://github.com/Tieske/lua-resty-luasocket.git",
+        "protocol": "git+https",
+        "tag": "v1.1.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "d4bf438bcbee150cd9f343cf3c7af14d2059e53362bb0d84e74b618c5f41cde3"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-mediador",
+      "version": "0.1.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-mediador/0.1.2-1/lua-resty-mediador-0.1.2-1.rockspec",
+      "rockspecSha256": "a7b4d181510bc266b34279ce7c1cfb840251e00c3219df615f5aea3fb0668727",
+      "source": {
+        "url": "git://github.com/mashape/lua-resty-mediador.git",
+        "protocol": "git",
+        "branch": "v0.1.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "e6223f024e66da1131f84030a25d5d04f540acee918e9e87dbe0170255dea29b"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "luabitop",
+          "version": "2.1.ROLLING-1",
+          "provider": "apisix-runtime",
+          "constraint": "luabitop"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-ngxvar",
+      "version": "0.5.2-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-ngxvar/0.5.2-0/lua-resty-ngxvar-0.5.2-0.rockspec",
+      "rockspecSha256": "b9d5ce996c90f92a31c433fce9d07125d1dc51d45fbfdbad46997edef9e452d8",
+      "source": {
+        "url": "git://github.com/api7/lua-var-nginx-module",
+        "protocol": "git",
+        "tag": "v0.5.2",
+        "immutableCommit": "53fe749f0a446d4beb89e002c7e20e57df5ba381",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-openapi-validator",
+      "version": "1.0.6-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-openapi-validator/1.0.6-1/lua-resty-openapi-validator-1.0.6-1.rockspec",
+      "rockspecSha256": "a792f481cebc22c90087c194a9bc19f09e1e10b8c83c0414b475c3659dec061d",
+      "source": {
+        "url": "git+https://github.com/api7/lua-resty-openapi-validator.git",
+        "protocol": "git+https",
+        "tag": "v1.0.6",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "a40f6530ebb0f430cdcb7f49f4108a96dfe808a5fcdd2e2199b16957830f68de"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "jsonschema",
+          "version": "0.9.13-0",
+          "provider": "rock",
+          "constraint": "jsonschema"
+        },
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-resty-radixtree",
+          "version": "2.9.3-0",
+          "provider": "rock",
+          "constraint": "lua-resty-radixtree"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-openidc",
+      "version": "1.9.3-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-openidc/1.9.3-1/lua-resty-openidc-1.9.3-1.rockspec",
+      "rockspecSha256": "88e65f2f77605e4f31ea61d734f4f9ec351d361c58c03ceda9acd3114871fa4f",
+      "source": {
+        "url": "git+https://github.com/zmartzone/lua-resty-openidc",
+        "protocol": "git+https",
+        "tag": "v1.9.3",
+        "dir": "lua-resty-openidc",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "07b9075d3974d2e039b9af537bc1c2f190652b4b56e8794a45e8c83d869fe414"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-resty-http",
+          "version": "0.18.0-0",
+          "provider": "rock",
+          "constraint": "lua-resty-http >= 0.08"
+        },
+        {
+          "name": "lua-resty-jwt",
+          "version": "0.4.0-1",
+          "provider": "rock",
+          "constraint": "lua-resty-jwt >= 0.2.0"
+        },
+        {
+          "name": "lua-resty-openssl",
+          "version": "1.10.1-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openssl >= 1.8.0"
+        },
+        {
+          "name": "lua-resty-session",
+          "version": "4.2.0-1",
+          "provider": "rock",
+          "constraint": "lua-resty-session 4.2.0-1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-openssl",
+      "version": "1.10.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-openssl/1.10.1-1/lua-resty-openssl-1.10.1-1.rockspec",
+      "rockspecSha256": "25f6d0d705e66ee08e10b8f665232bf35cb05d6e6f117faf1c75d9aff3ee3064",
+      "source": {
+        "url": "git+https://github.com/fffonion/lua-resty-openssl.git",
+        "protocol": "git+https",
+        "tag": "1.10.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "ee1f54841dd4598d73362902afed4df57b9cfc9489cc9b37555d9b71c4c18fd4"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-radixtree",
+      "version": "2.9.2-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-radixtree/2.9.2-0/lua-resty-radixtree-2.9.2-0.rockspec",
+      "rockspecSha256": "7b32e2e0d97a605fe7afc7c9d385fda278cb6ccc3ea602041ed53d3cc30364ff",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-radixtree",
+        "protocol": "git",
+        "branch": "v2.9.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "3485f55d255d4444e8de3c989805172280f6a60b2de431ee7f40b39bec6755f3"
+      },
+      "buildType": "make",
+      "dependencies": [
+        {
+          "name": "lua-resty-expr",
+          "version": "1.3.0-0",
+          "provider": "rock",
+          "constraint": "lua-resty-expr 1.3.0"
+        },
+        {
+          "name": "lua-resty-ipmatcher",
+          "version": "0.6.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-ipmatcher"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-redis-cluster",
+      "version": "1.3.4-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-redis-cluster/1.3.4-0/lua-resty-redis-cluster-1.3.4-0.rockspec",
+      "rockspecSha256": "c14f69d9804f1bf28082eb4cc181f7b5d86a6da4a7ab9fd378fb6a4f0f87ce8d",
+      "source": {
+        "url": "git+https://github.com/iresty/lua-resty-redis-cluster.git",
+        "protocol": "git+https",
+        "tag": "v1.3.4",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "c15f6d2167d3bec10fa037835fe3f1eb719ed84bb9717563aff982e1c448c364"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-rocketmq",
+      "version": "0.4.2-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-rocketmq/0.4.2-0/lua-resty-rocketmq-0.4.2-0.rockspec",
+      "rockspecSha256": "1929bd14f0569e1914cccdcbb5c1dbec0be9d5e3983f6c80239457fe9ffdfe8a",
+      "source": {
+        "url": "git://github.com/yuz10/lua-resty-rocketmq.git",
+        "protocol": "git",
+        "tag": "0.4.2-0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "67e21144171ede1d503b9c5f29ce99d61c22956c98ab66ec924463d358ad4a1a"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-resty-hmac-ffi",
+          "version": "0.06-1",
+          "provider": "rock",
+          "constraint": "lua-resty-hmac-ffi >= 0.05-0"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-saml",
+      "version": "0.2.7-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-saml/0.2.7-0/lua-resty-saml-0.2.7-0.rockspec",
+      "rockspecSha256": "7f59afed1b8a6ff4eb1c35950120a977e5d49f866ad519a73857428cfe8278a6",
+      "source": {
+        "url": "git://github.com/api7/lua-resty-saml",
+        "protocol": "git",
+        "tag": "v0.2.7",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "b9e891b8993049cc82dea4ad5fffd683497543a8dd1ca0e134902aa80488c3ca"
+      },
+      "buildType": "make",
+      "dependencies": [
+        {
+          "name": "api7-lua-resty-http",
+          "version": "0.2.0-0",
+          "provider": "rock",
+          "constraint": "api7-lua-resty-http 0.2.0"
+        },
+        {
+          "name": "lua-resty-jit-uuid",
+          "version": "0.0.7-2",
+          "provider": "rock",
+          "constraint": "lua-resty-jit-uuid 0.0.7"
+        },
+        {
+          "name": "lua-resty-session",
+          "version": "4.2.0-1",
+          "provider": "rock",
+          "constraint": "lua-resty-session >= 4.1.5"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-session",
+      "version": "4.2.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-session/4.2.0-1/lua-resty-session-4.2.0-1.rockspec",
+      "rockspecSha256": "6ea9c8d270a6933faf847f8d99985dcb8abedfd0a6506863c59dfcd69234faf6",
+      "source": {
+        "url": "git+https://github.com/bungle/lua-resty-session.git",
+        "protocol": "git+https",
+        "tag": "v4.2.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "01d9e87882106a36564a25ae6d13ea126f89a76f49597a212ca1940aa2a02b44"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "lua-ffi-zlib",
+          "version": "0.6-0",
+          "provider": "rock",
+          "constraint": "lua-ffi-zlib >= 0.5"
+        },
+        {
+          "name": "lua-resty-openssl",
+          "version": "1.10.1-1",
+          "provider": "rock",
+          "constraint": "lua-resty-openssl >= 1.5.0"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-t1k",
+      "version": "1.2.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-t1k/1.2.1-0/lua-resty-t1k-1.2.1-0.rockspec",
+      "rockspecSha256": "601ad3bbfdc19fecbf481cd54e73d8991193740ac07a4de94c86e6508da30be1",
+      "source": {
+        "url": "git://github.com/chaitin/lua-resty-t1k",
+        "protocol": "git",
+        "tag": "v1.2.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "82698e199e1b9d2d874b70632b4ec3cfb90b06a33b71e455f9076b66ce26c9ad"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-template",
+      "version": "2.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-template/2.0-1/lua-resty-template-2.0-1.rockspec",
+      "rockspecSha256": "2e01f6af9b71b6ca8d5dff925659aef4cc2576582fa10b8f68707764b50d8b49",
+      "source": {
+        "url": "git://github.com/bungle/lua-resty-template.git",
+        "protocol": "git",
+        "branch": "v2.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "7c5d6996113ba6566962dfc380b34e66a4ccd4988f6f3f6e4e0f22d950c148b3"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-resty-timer",
+      "version": "1.1.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-resty-timer/1.1.0-1/lua-resty-timer-1.1.0-1.rockspec",
+      "rockspecSha256": "389de5d8d03ecf624317d02b10e09259c83034f64a380bea72c2e89417cb3110",
+      "source": {
+        "url": "git://github.com/kong/lua-resty-timer",
+        "protocol": "git",
+        "tag": "1.1.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "1632f948b330837c86daeebec84605cd805ccd643d9097926022c7af8003b064"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua-typeof",
+      "version": "0.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua-typeof/0.1-0/lua-typeof-0.1-0.rockspec",
+      "rockspecSha256": "f748d27287759a4e7d2c2dba4893a9d45acf0a1c44fc2272d715872c4583b711",
+      "source": {
+        "url": "git://github.com/iresty/lua-typeof",
+        "protocol": "git",
+        "tag": "v0.1",
+        "immutableCommit": "c480757524957ca78e2945908292e146339ee0b4",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lua_pack",
+      "version": "2.0.0-0",
+      "rockspec": "lib/luarocks/rocks-5.1/lua_pack/2.0.0-0/lua_pack-2.0.0-0.rockspec",
+      "rockspecSha256": "0d1d50cbb552bf46dcb9a738b39eb41c91ed4be99412779fcbc93c123de81a84",
+      "source": {
+        "url": "git://github.com/mashape/lua-pack",
+        "protocol": "git",
+        "tag": "2.0.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "1c525ff397898a8b6a9c5eda40876c2789a158715b9a7592eb2abfbdc2c69d2f"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, < 5.3"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luafilesystem",
+      "version": "1.7.0-2",
+      "rockspec": "lib/luarocks/rocks-5.1/luafilesystem/1.7.0-2/luafilesystem-1.7.0-2.rockspec",
+      "rockspecSha256": "0667691981eb354bd3a7d08d9a7d8cb79607c966324b305479a1cfb5907d3b76",
+      "source": {
+        "url": "git://github.com/keplerproject/luafilesystem",
+        "protocol": "git",
+        "tag": "v1_7_0_2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "65e6d437e577a1d6cd509b6cd224d2cb9501d58d32a72cafbd4fd3f911681576"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luafilesystem",
+      "version": "1.8.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/luafilesystem/1.8.0-1/luafilesystem-1.8.0-1.rockspec",
+      "rockspecSha256": "ca559fbf3df9bfaf0bf526bdd9b4070df17295a4bb3c4999afad9c05f454d3a2",
+      "source": {
+        "url": "git://github.com/keplerproject/luafilesystem",
+        "protocol": "git",
+        "tag": "v1_8_0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "576270a55752894254c2cba0d49d73595d37ec4ea8a75e557fdae7aff80e19cf"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lualogging",
+      "version": "1.8.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lualogging/1.8.2-1/lualogging-1.8.2-1.rockspec",
+      "rockspecSha256": "bde2e69c57f823fa96c9e4949546ea8f30ee11a95c88b51c525eecc95f278c98",
+      "source": {
+        "url": "git://github.com/lunarmodules/lualogging.git",
+        "protocol": "git",
+        "tag": "v1.8.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "7bc2dcd13dbe85e48de50f05000b391e467a54d537b44ed856c1f7ad29c3549a"
+      },
+      "buildType": "none",
+      "dependencies": [
+        {
+          "name": "luasocket",
+          "version": "3.1.0-1",
+          "provider": "rock",
+          "constraint": "luasocket"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luaposix",
+      "version": "35.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/luaposix/35.1-1/luaposix-35.1-1.rockspec",
+      "rockspecSha256": "01f692124c3cb903aad254f10aef1c27a69b5777c8c15565495ec8a53c3eccd8",
+      "source": {
+        "url": "http://github.com/luaposix/luaposix/archive/v35.1.zip",
+        "protocol": "http",
+        "file": "v35.1.zip",
+        "dir": "luaposix-35.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "787bf51e2f86a05aa848816b7c2821122017c39f4e02393d912c020999b5d3cf"
+      },
+      "buildType": "command",
+      "dependencies": [
+        {
+          "name": "bit32",
+          "version": "5.3.5.1-1",
+          "provider": "rock",
+          "constraint": "bit32"
+        },
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, < 5.5"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luasec",
+      "version": "1.3.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/luasec/1.3.2-1/luasec-1.3.2-1.rockspec",
+      "rockspecSha256": "63404950f85bc6cff65af5a6dd731555532b7bd90736064e5c01afca80d1d826",
+      "source": {
+        "url": "git+https://github.com/brunoos/luasec",
+        "protocol": "git+https",
+        "tag": "v1.3.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "f93bf9927bd34a5d4f897f4488b285a12bee89c0e7d54b3b36dfcbf43a7ad4e5"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        },
+        {
+          "name": "luasocket",
+          "version": "3.1.0-1",
+          "provider": "rock",
+          "constraint": "luasocket"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": {
+        "OPENSSL": {
+          "header": "openssl/ssl.h",
+          "library": "ssl"
+        }
+      },
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luasocket",
+      "version": "3.1.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/luasocket/3.1.0-1/luasocket-3.1.0-1.rockspec",
+      "rockspecSha256": "9974f72e2afdb60be0f1d642758903af98c3078a1ea99ff2914f7ccfca38e971",
+      "source": {
+        "url": "git+https://github.com/lunarmodules/luasocket.git",
+        "protocol": "git+https",
+        "tag": "v3.1.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "f4a207f50a3f99ad65def8e29c54ac9aac668b216476f7fae3fae92413398ed2"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luatz",
+      "version": "0.4-1",
+      "rockspec": "lib/luarocks/rocks-5.1/luatz/0.4-1/luatz-0.4-1.rockspec",
+      "rockspecSha256": "4b71cbd7db131a8eb4e556e1dc7a1038fe08fdc6308ecf60b3b4420ab8712f49",
+      "source": {
+        "url": "https://github.com/daurnimator/luatz/archive/v0.4.tar.gz",
+        "protocol": "https",
+        "file": "v0.4.tar.gz",
+        "dir": "luatz-0.4",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "7af997097d18842faa5fe87dfe4cced375c7f302f1c914d8d69c01183079f39a"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luautf8",
+      "version": "0.2.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/luautf8/0.2.0-1/luautf8-0.2.0-1.rockspec",
+      "rockspecSha256": "35011636a80cdcff410f844f8edb38a392486c96690d97c6f12f02664f13958e",
+      "source": {
+        "url": "https://github.com/starwing/luautf8/archive/refs/tags/0.2.0.tar.gz",
+        "protocol": "https",
+        "file": "0.2.0.tar.gz",
+        "dir": "luautf8-0.2.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "36d930b3548d4b1bd87aa607e68b9aca08e23aa27309c34100e3b114d0f45b09"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "luaxxhash",
+      "version": "1.0.0-1",
+      "rockspec": "lib/luarocks/rocks-5.1/luaxxhash/1.0.0-1/luaxxhash-1.0.0-1.rockspec",
+      "rockspecSha256": "a2aa0ed9e6ca8056b34e3b82310d584f4ad99b0dd75c34845dacbae6ad6cd4ca",
+      "source": {
+        "url": "git://github.com/szensk/luaxxhash",
+        "protocol": "git",
+        "tag": "1.0.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "a599976208b9aa047a83a017dee22d6066a17f38585e41b8acd005a888a6d8df"
+      },
+      "buildType": "builtin",
+      "dependencies": [],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "lyaml",
+      "version": "6.2.8-1",
+      "rockspec": "lib/luarocks/rocks-5.1/lyaml/6.2.8-1/lyaml-6.2.8-1.rockspec",
+      "rockspecSha256": "21fa2c00806cc37781711721c760130068853c465d079f50c1d3152a27381034",
+      "source": {
+        "url": "http://github.com/gvvaughan/lyaml/archive/v6.2.8.zip",
+        "protocol": "http",
+        "file": "v6.2.8.zip",
+        "dir": "lyaml-6.2.8",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "5f790238816157af992b8a54b5742a08c3fe7fcf10bebbdd04a54afd3bb9dcae"
+      },
+      "buildType": "command",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, < 5.5"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": {
+        "YAML": {
+          "library": "yaml"
+        }
+      },
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "multipart",
+      "version": "0.5.11-1",
+      "rockspec": "lib/luarocks/rocks-5.1/multipart/0.5.11-1/multipart-0.5.11-1.rockspec",
+      "rockspecSha256": "d260b2ec8296c6b080c36a91f7f9b8b8436a63c043c965724a3d99c204df9dec",
+      "source": {
+        "url": "git://github.com/Kong/lua-multipart",
+        "protocol": "git",
+        "tag": "0.5.11-1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "c3105e8c17f0a06ffb5ac3128a197af7495e460226b1a2e71d3b83793218a479"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "net-url",
+      "version": "1.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/net-url/1.2-1/net-url-1.2-1.rockspec",
+      "rockspecSha256": "338e93a89f1bccbebc9b63a4f421baef62c7391f8d66a53239727066c8361abf",
+      "source": {
+        "url": "git://github.com/golgote/neturl.git",
+        "protocol": "git",
+        "tag": "v1.2-1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "7c97cb94bdb73c861404f5dfa8475bd623ac35c2a6eff11283d5aff3cc7b23df"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "nginx-lua-prometheus-api7",
+      "version": "1.1.1-1",
+      "rockspec": "lib/luarocks/rocks-5.1/nginx-lua-prometheus-api7/1.1.1-1/nginx-lua-prometheus-api7-1.1.1-1.rockspec",
+      "rockspecSha256": "d43cadc3d29f63196fbe5385596290b5eb5be3727376ac58decc8c36b75e512d",
+      "source": {
+        "url": "git+https://github.com/api7/nginx-lua-prometheus.git",
+        "protocol": "git+https",
+        "tag": "1.1.1",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "90fbf50574420c3c91413ced9c1d9322735527647a36958c7d27e86a154ed4b0"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "opentelemetry-lua",
+      "version": "0.2-6",
+      "rockspec": "lib/luarocks/rocks-5.1/opentelemetry-lua/0.2-6/opentelemetry-lua-0.2-6.rockspec",
+      "rockspecSha256": "6f31246a4305174423fdcb9b7839bd787e5262b283b59ed5edfd586c474fa889",
+      "source": {
+        "url": "git://github.com/yangxikun/opentelemetry-lua",
+        "protocol": "git",
+        "branch": "v0.2.6",
+        "immutableCommit": "e5875d97299f77333535d410682180b79171dff5",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua-protobuf",
+          "version": "0.3.3-1",
+          "provider": "rock",
+          "constraint": "lua-protobuf 0.3.3"
+        },
+        {
+          "name": "lua-resty-http",
+          "version": "0.16.1-0",
+          "provider": "rock",
+          "constraint": "lua-resty-http 0.16.1-0"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "opentracing-openresty",
+      "version": "0.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/opentracing-openresty/0.1-0/opentracing-openresty-0.1-0.rockspec",
+      "rockspecSha256": "924b557de2ebdbfeebbf8ef8fb1cec85340b2c5e6fd6004026f51e0c30c6bbda",
+      "source": {
+        "url": "git://github.com/iresty/opentracing-openresty.git",
+        "protocol": "git",
+        "tag": "v0.1",
+        "immutableCommit": "6b336fbe01e8bd20cdfc310f5e488ffe99426556",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "penlight",
+      "version": "1.9.2-1",
+      "rockspec": "lib/luarocks/rocks-5.1/penlight/1.9.2-1/penlight-1.9.2-1.rockspec",
+      "rockspecSha256": "68bd7165851616a9393b9263c13cba7362f85074569ced562fce05948031e444",
+      "source": {
+        "url": "git://github.com/lunarmodules/Penlight.git",
+        "protocol": "git",
+        "tag": "1.9.2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "49e7778ba84a5a8ac67fc2a30357f0975fe11241d7cc86df05a5abb18071d5fb"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "luafilesystem",
+          "version": "1.7.0-2",
+          "provider": "rock",
+          "constraint": "luafilesystem"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "penlight",
+      "version": "1.14.0-3",
+      "rockspec": "lib/luarocks/rocks-5.1/penlight/1.14.0-3/penlight-1.14.0-3.rockspec",
+      "rockspecSha256": "f1c9170c0aac6e02fdcce207ddbe073b16ac7405c6cc19ebf9b47a9e4007ace1",
+      "source": {
+        "url": "git+https://github.com/lunarmodules/penlight.git",
+        "protocol": "git+https",
+        "branch": "1.14.0",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "84e4d23126694a57997d5499490023468190a4b14a64931da61de627ce4fe0c2"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "luafilesystem",
+          "version": "1.8.0-1",
+          "provider": "rock",
+          "constraint": "luafilesystem"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "skywalking-nginx-lua",
+      "version": "1.0.1-0",
+      "rockspec": "lib/luarocks/rocks-5.1/skywalking-nginx-lua/1.0.1-0/skywalking-nginx-lua-1.0.1-0.rockspec",
+      "rockspecSha256": "d04a5db80893ed6c8da3ae0bf5c3641aac99877020dbbfcd4ef49f0c8f97c391",
+      "source": {
+        "url": "git+https://github.com/apache/skywalking-nginx-lua",
+        "protocol": "git+https",
+        "tag": "v1.0.1",
+        "immutableCommit": "a00d0a0fa41f1a28282e06ccb3113833db1c87f4",
+        "resolution": "captured-during-luarocks-fetch"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua-resty-http",
+          "version": "0.18.0-0",
+          "provider": "rock",
+          "constraint": "lua-resty-http >= 0.15"
+        },
+        {
+          "name": "lua-resty-jit-uuid",
+          "version": "0.0.7-2",
+          "provider": "rock",
+          "constraint": "lua-resty-jit-uuid >= 0.0.7"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    },
+    {
+      "name": "xml2lua",
+      "version": "1.6-2",
+      "rockspec": "lib/luarocks/rocks-5.1/xml2lua/1.6-2/xml2lua-1.6-2.rockspec",
+      "rockspecSha256": "96b93d93fb7abccf778f73d6817ec195daf59723b9c26410c128a892f63c05ba",
+      "source": {
+        "url": "git://github.com/manoelcampos/xml2lua",
+        "protocol": "git",
+        "tag": "v1.6-2",
+        "resolution": "captured-source-rock-sha256",
+        "rockArchiveSha256": "bc9bdcda5715171041c537af7e228d3075416a406eda91cc992245fe5efa78bd"
+      },
+      "buildType": "builtin",
+      "dependencies": [
+        {
+          "name": "lua",
+          "version": "5.1-1",
+          "provider": "apisix-runtime",
+          "constraint": "lua >= 5.1, <= 5.4"
+        }
+      ],
+      "buildDependencies": [],
+      "externalDependencies": [],
+      "rocksProvided": {
+        "lua": "5.1-1"
+      }
+    }
+  ],
+  "snapshot": {
+    "sourceCommit": "07446140f87b475330ab86f280b94eaf2aeda020",
+    "workflowRunId": 48990709697,
+    "platform": "linux/amd64",
+    "cpuTarget": "generic",
+    "installedRockCount": 82,
+    "uniqueRockNames": 75
+  }
+}

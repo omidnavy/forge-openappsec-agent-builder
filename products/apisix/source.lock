@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "product": "apisix",
+  "version": "3.21.0",
+  "source": {
+    "repository": "https://github.com/apache/apisix",
+    "tag": "3.21.0",
+    "commit": "07446140f87b475330ab86f280b94eaf2aeda020",
+    "rockspec": "apisix-master-0.rockspec",
+    "runtimeRequirement": "APISIX_RUNTIME=1.4.3"
+  },
+  "runtime": {
+    "product": "apisix-runtime",
+    "version": "1.4.3",
+    "providerRef": "localhost/forge/apisix-runtime:1.4.3-generic",
+    "prefix": "/usr/local/openresty"
+  },
+  "dependencies": {
+    "luarocks": {
+      "version": "3.13.0",
+      "repository": "https://github.com/luarocks/luarocks",
+      "tag": "v3.13.0",
+      "commit": "3421bedc2ce2b64e79530bb97497531b014899a8",
+      "luaVersion": "5.1",
+      "interpreter": "OpenResty LuaJIT"
+    },
+    "openssl": {
+      "product": "openssl-3",
+      "version": "3.5.10",
+      "prefix": "/usr/local/openresty/openssl3",
+      "linkage": "shared"
+    },
+    "pcre2": {
+      "product": "pcre2-shared",
+      "version": "10.49",
+      "prefix": "/usr/local/openresty/pcre2",
+      "linkage": "shared",
+      "jit": true
+    },
+    "pcre1": {
+      "version": "8.45",
+      "sourceArchive": "https://downloads.sourceforge.net/project/pcre/pcre/8.45/pcre-8.45.tar.gz",
+      "sha256": "4e6ce03e0336e8b4a3d6c2b70b1c5e18590a5673a98186da90d4f33c23defc09",
+      "purpose": "Pinned APISIX jsonschema -> lrexlib-pcre CLI compatibility; private to APISIX and not used by OpenResty NGINX",
+      "linkage": "shared",
+      "jit": true,
+      "endOfLife": true
+    },
+    "libyaml": {
+      "buildSource": "Debian Trixie snapshot package libyaml-dev",
+      "purpose": "lyaml LuaRocks native binding"
+    },
+    "brotli": {
+      "product": "brotli-shared",
+      "version": "1.2.1",
+      "providerRef": "localhost/forge/brotli-shared:1.2.1-generic",
+      "repository": "https://github.com/google/brotli",
+      "tag": "v1.2.1",
+      "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
+      "linkage": "shared"
+    },
+    "zlib": {
+      "product": "zlib-shared",
+      "version": "1.4",
+      "providerRef": "localhost/forge/zlib-shared:1.4-generic",
+      "repository": "https://github.com/madler/zlib",
+      "tag": "v1.4",
+      "commit": "99623ef7097352da7993ba614161fd6a311e046e",
+      "linkage": "shared",
+      "alsoBuiltStaticInto": "apisix-runtime"
+    },
+    "xmlsec": {
+      "version": "1.2.28",
+      "repository": "https://github.com/api7/xmlsec-fork",
+      "tag": "1.2.28",
+      "commit": "c3d32c56e6e6406b6f170f12d6815253ee40a8f5",
+      "purpose": "Pinned API7 XMLSec source required by lua-resty-saml; generate build-system files from this commit instead of trusting an unverified release asset."
+    }
+  },
+  "build": {
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "debianSnapshot": "20261209T000000Z",
+    "rockspecDependencyVersions": "LuaRocks 3.13.0 is instrumented at its resolver and source-fetch boundaries. The version-aware graph captures exact selected dependency edges and Git commit/archive SHA-256 identities at fetch time, including superseded rock versions. This is not yet a reproducibility lock: external build-input pins and clean replay remain required.",
+    "compressionProviders": "Brotli 1.2.1 and zlib 1.4 source-built shared providers; zlib 1.4 is also statically compiled into the matching OpenResty NGINX runtime",
+    "artifactInterfaces": {
+      "runtime": "/opt/forge/artifacts/runtime",
+      "development": "/opt/forge/artifacts/development"
+    },
+    "buildTools": [
+      "build-essential",
+      "ca-certificates",
+      "cmake",
+      "curl",
+      "file",
+      "git",
+      "gawk",
+      "jq",
+      "libldap2-dev",
+      "libxml2-dev",
+      "libxslt1-dev",
+      "libyaml-dev",
+      "make",
+      "pkg-config",
+      "perl",
+      "unzip",
+      "wget"
+    ]
+  }
+}

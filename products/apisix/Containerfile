@@ -1,0 +1,66 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG BUILD_JOBS=4
+ARG CPU_TARGET=generic
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Import the exact OpenResty runtime and matching development interfaces.
+COPY --from=runtime /usr/local/openresty/ /usr/local/openresty/
+# Development headers stay outside the runtime prefix so they cannot leak into the final artifact.
+COPY --from=runtime-dev /usr/local/openresty/luajit/include/ /opt/forge/apisix-dev/luajit/include/
+COPY --from=runtime-dev /usr/local/openresty/openssl3/include/ /opt/forge/apisix-dev/openssl3/include/
+COPY --from=runtime-dev /usr/local/openresty/openssl3/lib/ /opt/forge/apisix-dev/openssl3/lib/
+COPY --from=runtime-dev /usr/local/openresty/pcre2/include/ /opt/forge/apisix-dev/pcre2/include/
+COPY --from=runtime-dev /usr/local/openresty/pcre2/lib/ /opt/forge/apisix-dev/pcre2/lib/
+COPY --from=brotli /artifacts/runtime/ /
+COPY --from=brotli /artifacts/development/usr/local/openresty/brotli/include/ /opt/forge/apisix-dev/brotli/include/
+COPY --from=brotli /artifacts/development/usr/local/openresty/brotli/lib/pkgconfig/ /opt/forge/apisix-dev/brotli/lib/pkgconfig/
+COPY --from=brotli /metadata.json /opt/forge/provider-metadata/brotli-shared.json
+COPY --from=brotli /licenses/ /opt/forge/licenses/brotli-shared/
+COPY --from=zlib /artifacts/runtime/ /
+COPY --from=zlib /artifacts/development/usr/local/openresty/zlib/include/ /opt/forge/apisix-dev/zlib/include/
+COPY --from=zlib /artifacts/development/usr/local/openresty/zlib/lib/pkgconfig/ /opt/forge/apisix-dev/zlib/lib/pkgconfig/
+COPY --from=zlib /metadata.json /opt/forge/provider-metadata/zlib-shared.json
+COPY --from=zlib /licenses/ /opt/forge/licenses/zlib-shared/
+COPY --from=runtime-dev /usr/share/forge/licenses/ /opt/forge/licenses/openresty/
+COPY source.lock /usr/share/forge/source.lock
+COPY lock-rocks.lua /usr/share/forge/lock-rocks.lua
+COPY luarocks-dependency-trace.patch /usr/share/forge/luarocks-dependency-trace.patch
+COPY build.sh /usr/local/bin/forge-build-apisix
+COPY xmlsec-wget.sh /opt/forge/bin/wget
+COPY xmlsec-compat.h /opt/forge/xmlsec-compat.h
+COPY xmlsec-gcc.sh /opt/forge/bin/gcc
+COPY prepare-replay.sh /usr/local/bin/forge-prepare-apisix-replay
+RUN chmod 0755 /opt/forge/bin/wget /opt/forge/bin/gcc /usr/local/bin/forge-build-apisix /usr/local/bin/forge-prepare-apisix-replay && \
+    BUILD_JOBS="${BUILD_JOBS}" CPU_TARGET="${CPU_TARGET}" \
+    BUILD_BASE_IMAGE="${BUILD_BASE_IMAGE}" DEBIAN_SNAPSHOT="${DEBIAN_SNAPSHOT}" \
+    /usr/local/bin/forge-build-apisix
+
+# The replay stage has no network access. It reconstructs the LuaRocks tree
+# from the immutable inputs staged by the builder and validates the exact result.
+# Rebuild the recorded LuaRocks source graph from staged sources in an isolated, network-disabled stage.
+FROM builder AS replay
+COPY replay-rocks.sh /usr/local/bin/forge-replay-apisix
+RUN chmod 0755 /usr/local/bin/forge-replay-apisix
+RUN --network=none /usr/local/bin/forge-replay-apisix \
+    /tmp/forge-apisix/resolved-rocks.graph.json \
+    /opt/forge/replay-inputs \
+    /usr/local/apisix/deps \
+    /tmp/forge-apisix/resolved-rocks.lock \
+    /tmp/forge-apisix-replay-tree
+
+FROM scratch AS artifact
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - Apache APISIX artifact" \
+      org.opencontainers.image.description="Source-built Apache APISIX 3.21.0 with pinned LuaRocks dependencies and APISIX Runtime 1.4.3" \
+      org.opencontainers.image.version="3.21.0" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="apisix" io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=replay /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=replay /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=replay /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=replay /opt/forge/licenses/ /opt/forge/licenses/

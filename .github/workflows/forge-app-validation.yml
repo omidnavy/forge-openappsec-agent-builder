@@ -69,6 +69,25 @@ jobs:
           docker export "$container" | tar -tf - > "$RUNNER_TEMP/forge-reference-zlib-rootfs.tar.list"
           grep -Fx 'opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1' "$RUNNER_TEMP/forge-reference-zlib-rootfs.tar.list"
           grep -Fx 'opt/forge/metadata.json' "$RUNNER_TEMP/forge-reference-zlib-rootfs.tar.list"
+      - name: Generate and inspect a multi-context APISIX reference
+        env:
+          FORGE_APISIX_OUTPUT: ${{ runner.temp }}/forge-reference-apisix
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate --product apisix --cpu-profile x86-64-v3 --output "$FORGE_APISIX_OUTPUT"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { findRequiredNamedBuildContexts } from './forge-app/src/reference-image-builder.js';
+          const root = process.env.FORGE_APISIX_OUTPUT;
+          const containerfile = await readFile(root + '/Containerfile', 'utf8');
+          const buildScript = await readFile(root + '/build.sh', 'utf8');
+          assert.match(containerfile, /^ARG CPU_TARGET=x86-64-v3$/m);
+          assert.match(buildScript, /x86-64-v3\\) cpu_flags="-march=x86-64-v3 -mtune=generic"/);
+          const contexts = findRequiredNamedBuildContexts(containerfile);
+          assert.deepEqual(contexts, ['brotli', 'runtime', 'runtime-dev', 'zlib']);
+          console.log(JSON.stringify({ product: 'apisix', cpu_profile: 'x86-64-v3', required_build_contexts: contexts }));
+          NODE
       - name: Probe all declared CPU targets with GCC, Clang and Rust
         run: node scripts/probe-forge-cpu-targets.js
       - name: Build real zlib, jemalloc and Brotli provider artifacts

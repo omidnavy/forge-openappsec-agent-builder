@@ -1,0 +1,117 @@
+diff --git a/src/luarocks/deps.lua b/src/luarocks/deps.lua
+index 90c11bd..0000000 100644
+--- a/src/luarocks/deps.lua
++++ b/src/luarocks/deps.lua
+@@ -15,0 +16,14 @@
++-- Forge records actual resolver choices instead of reconstructing edges later.
++local function forge_trace_dependency(parent, parent_version, depskey, dep, selected, provider)
++   local filename = os.getenv("FORGE_LUAROCKS_TRACE")
++   if not filename then return end
++   local file, err = io.open(filename, "a")
++   assert(file, "cannot append LuaRocks resolver trace: " .. tostring(err))
++   local fields = { tostring(parent), tostring(parent_version), tostring(depskey), tostring(dep.name), tostring(selected), tostring(provider), tostring(dep) }
++   for _, value in ipairs(fields) do
++      assert(not value:find("[\t\r\n]"), "invalid control character in resolver trace field")
++   end
++   file:write(table.concat(fields, "\t"), "\n")
++   file:close()
++end
++
+@@ -309,0 +324,1 @@
++         forge_trace_dependency(name, version, depskey, depq, errfullfill, (rocks_provided and rocks_provided[depq.name]) and "apisix-runtime" or "rock")
+@@ -333,0 +349,1 @@
++         forge_trace_dependency(name, version, depskey, depq, version_or_err, (rocks_provided and rocks_provided[depq.name]) and "apisix-runtime" or "rock")
+diff --git a/src/luarocks/fetch.lua b/src/luarocks/fetch.lua
+--- a/src/luarocks/fetch.lua
++++ b/src/luarocks/fetch.lua
+@@ -3,0 +4,28 @@
++-- Hash source rocks at the common download boundary, before unpacking.
++local function forge_trace_source_rock(url, rock_file)
++   local trace = os.getenv("FORGE_LUAROCKS_SOURCE_TRACE")
++   if not trace or not rock_file then return end
++   local fs = require("luarocks.fs")
++   local filename = tostring(url):match("([^/]+)$") or tostring(url)
++   filename = filename:gsub("[?#].*$", "")
++   if not filename:match("%.src%.rock$") then return end
++   local name, version = require("luarocks.path").parse_name(filename)
++   assert(name and version, "cannot identify downloaded source rock: " .. tostring(url))
++   local absolute = fs.absolute_name(rock_file)
++   local pipe, err = io.popen("sha256sum " .. fs.Q(absolute) .. " 2>&1")
++   assert(pipe, "cannot hash downloaded source rock: " .. tostring(err))
++   local output = pipe:read("*l")
++   local ok, why, code = pipe:close()
++   assert(ok, "sha256sum failed for source rock: " .. tostring(why) .. "/" .. tostring(code))
++   local digest = output and output:match("^([0-9a-fA-F]+)")
++   assert(digest and #digest == 64, "invalid source-rock SHA-256: " .. tostring(url))
++   local fields = { name:lower(), version, "src.rock", url, "", "", filename, "", "rock", digest:lower() }
++   for i, value in ipairs(fields) do
++      fields[i] = tostring(value)
++      assert(not fields[i]:find("[\t\r\n]"), "invalid control character in source-rock trace")
++   end
++   local file, file_err = io.open(trace, "a")
++   assert(file, "cannot append source-rock trace: " .. tostring(file_err))
++   file:write(table.concat(fields, "\t"), "\n")
++   file:close()
++end
+@@ -231,0 +259,1 @@
++         forge_trace_source_rock(url, pathname)
+@@ -265,0 +294,3 @@
++      local rock_path = file
++      if not rock_path:match("^/") then rock_path = dir.path(temp_dir, rock_path) end
++      forge_trace_source_rock(url, rock_path)
+@@ -583,0 +615,40 @@
++-- Forge records immutable source identity while the fetched source is still available.
++local function forge_trace_source(rockspec, source_file, store_dir)
++   local filename = os.getenv("FORGE_LUAROCKS_SOURCE_TRACE")
++   if not filename then return end
++   local source = rockspec.source
++   local kind, digest
++   if source.forge_commit then
++      kind, digest = "git", source.forge_commit
++      assert(digest:match("^[0-9a-fA-F]+$") and #digest == 40,
++         "invalid fetched Git commit for " .. rockspec.name .. "-" .. rockspec.version)
++   else
++      kind = "archive"
++      local path = source_file
++      if not path:match("^/") then path = dir.path(store_dir, path) end
++      path = fs.absolute_name(path)
++      local pipe, err = io.popen("sha256sum " .. fs.Q(path) .. " 2>&1")
++      assert(pipe, "cannot hash fetched source archive: " .. tostring(err))
++      local output = pipe:read("*l")
++      local ok, why, code = pipe:close()
++      assert(ok, "sha256sum failed: " .. tostring(why) .. "/" .. tostring(code))
++      digest = output and output:match("^([0-9a-fA-F]+)")
++      assert(digest and #digest == 64,
++         "invalid SHA-256 for fetched source " .. tostring(source_file))
++      digest = digest:lower()
++   end
++   local fields = {
++      rockspec.name:lower(), rockspec.version, source.protocol or "", source.url or "",
++      source.tag or "", source.branch or "", source.file or "", source.dir or "",
++      kind, digest
++   }
++   for i, value in ipairs(fields) do
++      fields[i] = tostring(value)
++      assert(not fields[i]:find("[\t\r\n]"),
++         "invalid control character in fetched-source trace field")
++   end
++   local file, err = io.open(filename, "a")
++   assert(file, "cannot append LuaRocks source trace: " .. tostring(err))
++   file:write(table.concat(fields, "\t"), "\n")
++   file:close()
++end
+@@ -619,0 +691,1 @@
++   forge_trace_source(rockspec, source_file, store_dir)
+diff --git a/src/luarocks/fetch/git.lua b/src/luarocks/fetch/git.lua
+--- a/src/luarocks/fetch/git.lua
++++ b/src/luarocks/fetch/git.lua
+@@ -158,0 +159,9 @@
++   -- Capture the resolved checkout before LuaRocks removes its .git metadata.
++   local pd = io.popen(fs.command_at(fs.current_dir(), fs.Q(git_cmd) .. " rev-parse HEAD"))
++   if not pd then return nil, "Failed reading fetched Git commit." end
++   local commit = pd:read("*l")
++   local git_ok, git_why, git_code = pd:close()
++   if not git_ok or not commit or not commit:match("^[0-9a-fA-F]+$") or #commit ~= 40 then
++      return nil, "Failed resolving immutable Git source commit: " .. tostring(git_why) .. "/" .. tostring(git_code)
++   end
++   rockspec.source.forge_commit = commit:lower()

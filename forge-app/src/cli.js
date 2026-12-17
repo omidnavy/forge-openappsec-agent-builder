@@ -16,7 +16,7 @@ import { assessCompilerCapability } from './compiler-capabilities.js';
 import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
 import { executeBuildPlan } from './build-executor.js';
-import { getJob, listJobs, recoverInterruptedJobs } from './job-store.js';
+import { getJob, listJobs, recoverInterruptedJobs, requestJobCancellation } from './job-store.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -37,6 +37,7 @@ Usage:
   forge build --product ID --platform OS/ARCH --toolchain TOOLCHAIN --compiler-version VERSION --compiler-report FILE --output DIRECTORY [--driver buildctl|buildx] [--builder NAME] [--concurrency N] [--job-store DIRECTORY] [--execute]
   forge jobs list --store DIRECTORY [--json]
   forge jobs show --store DIRECTORY --id JOB_ID [--json]
+  forge jobs cancel --store DIRECTORY --id JOB_ID [--json]
   forge jobs recover --store DIRECTORY [--json]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
@@ -49,7 +50,7 @@ Commands:
   context     Inspect or snapshot a declared product build context
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
-  jobs        Inspect durable build-job records (read-only)
+  jobs        Inspect durable build-job records or request local cancellation
   plan        Produce a non-executable, compatibility-checked build plan
 
 BuildKit OCI export supports provider dependency graphs with digest-pinned named contexts; use --execute to run builds.
@@ -187,11 +188,11 @@ function parseOptions(argv) {
 
 async function jobsCommand(argv) {
   const action = argv[0];
-  if (!['list', 'show', 'recover'].includes(action)) {
-    throw new Error('Usage: forge jobs list --store DIRECTORY [--json] | forge jobs show --store DIRECTORY --id JOB_ID [--json] | forge jobs recover --store DIRECTORY [--json]');
+  if (!['list', 'show', 'recover', 'cancel'].includes(action)) {
+    throw new Error('Usage: forge jobs list --store DIRECTORY [--json] | forge jobs show --store DIRECTORY --id JOB_ID [--json] | forge jobs cancel --store DIRECTORY --id JOB_ID [--json] | forge jobs recover --store DIRECTORY [--json]');
   }
   const options = parseOptions(argv.slice(1));
-  const allowed = action === 'show'
+  const allowed = action === 'show' || action === 'cancel'
     ? new Set(['--store', '--id', '--json'])
     : new Set(['--store', '--json']);
   for (const key of Object.keys(options)) {
@@ -208,6 +209,22 @@ async function jobsCommand(argv) {
       process.stdout.write('Recovered ' + result.recovered_count + ' interrupted Forge job(s).' + String.fromCharCode(10));
       for (const job of result.jobs) process.stdout.write(job.id + '  ' + job.product + '@' + job.version + '  previous stage=' + job.failure.stage + String.fromCharCode(10));
       process.stdout.write('Interrupted jobs must be resubmitted with a fresh build output directory; Forge does not resume a partial BuildKit invocation.' + String.fromCharCode(10));
+    }
+    return 0;
+  }
+
+  if (action === 'cancel') {
+    if (!options['--id']) throw new Error('Missing required option: --id');
+    const result = await requestJobCancellation({ storeDirectory, jobId: options['--id'] });
+    if (options['--json'] === true) {
+      process.stdout.write(JSON.stringify(result, null, 2) + String.fromCharCode(10));
+    } else {
+      const message = result.status === 'requested'
+        ? 'Cancellation requested for Forge job '
+        : result.status === 'already_requested'
+          ? 'Cancellation already pending for Forge job '
+          : 'Forge job is already cancelling: ';
+      process.stdout.write(message + result.job_id + String.fromCharCode(10));
     }
     return 0;
   }

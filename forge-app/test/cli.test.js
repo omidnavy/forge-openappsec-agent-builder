@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
-import { createJob, transitionJob } from '../src/job-store.js';
+import { createJob, getJob, transitionJob } from '../src/job-store.js';
+import { createJobScheduler } from '../src/job-scheduler.js';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cli = resolve(appRoot, 'src', 'cli.js');
@@ -181,6 +182,45 @@ test('jobs commands require an explicit store and valid job action', () => {
   assert.match(unknown.stderr, /Usage: forge jobs/);
 });
 
+
+
+test('jobs cancel requests cancellation from the separate active scheduler process', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-cancel-'));
+  const store = join(root, 'jobs');
+  let scheduler;
+  try {
+    let resolveStarted;
+    const started = new Promise((done) => { resolveStarted = done; });
+    let observedSignal;
+    scheduler = createJobScheduler({
+      storeDirectory: store,
+      runJob: (_job, { signal }) => new Promise((_resolve, reject) => {
+        observedSignal = signal;
+        resolveStarted();
+        signal.addEventListener('abort', () => {
+          reject(Object.assign(new Error('cancelled'), { name: 'AbortError' }));
+        }, { once: true });
+      }),
+    });
+    const job = await scheduler.submit({
+      product: 'zlib', version: '1.4', buildIdentity: 'a'.repeat(64),
+    });
+    await started;
+
+    const result = run('jobs', 'cancel', '--store', store, '--id', job.id, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    const response = JSON.parse(result.stdout);
+    assert.equal(response.status, 'requested');
+    assert.equal(response.job_id, job.id);
+
+    await scheduler.waitForIdle();
+    assert.equal(observedSignal.aborted, true);
+    assert.equal((await getJob({ storeDirectory: store, jobId: job.id })).state, 'cancelled');
+  } finally {
+    if (scheduler) await scheduler.shutdown({ cancelPending: true }).catch(() => {});
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('jobs recover marks abandoned nonterminal records interrupted and preserves completed jobs', { skip: process.platform !== 'linux' }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'forge-cli-recover-'));

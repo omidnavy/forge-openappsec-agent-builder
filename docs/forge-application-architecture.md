@@ -139,7 +139,7 @@ The CLI and API call the same core services. The API is authenticated and must n
 The current `forge build` command is an initial local execution path, not a production build pipeline: broader artifact inspection and product validation, signed provenance, runtime compatibility enforcement and full artifact-kind support must land before production use.
 
 
-The scheduler and dependency-aware DAG executor are integrated into `forge build --execute`. The read-only `forge jobs list` and `forge jobs show` commands inspect durable job records and bounded event history in text or JSON form. These commands do not cancel active work: cancellation remains attached to the scheduler instance that owns the BuildKit process. Restart recovery and cross-process coordination remain outstanding.
+The scheduler and dependency-aware DAG executor are integrated into `forge build --execute`. The `forge jobs list` and `forge jobs show` commands inspect durable job records and bounded event history in text or JSON form. `forge jobs cancel` writes an exclusive local cancellation request; only the scheduler holding the matching writer lock processes it and aborts its isolated BuildKit client. Restart reconciliation is available through `forge jobs recover`. Durable queue replay, remote/multi-host coordination, structured progress logs and the HTTP API remain outstanding.
 
 
 ### Dependency-aware scheduler integration
@@ -148,7 +148,7 @@ The forge build execution path now drives the file-backed scheduler through a de
 
 The CLI exposes --concurrency N and optional --job-store DIRECTORY for explicit execution. By default, job records live under the selected output directory. Successful job records retain only allowlisted artifact digest/kind fields; paths and execution details remain in the returned process result, not the durable record. A failed graph node is recorded as failed, while other active/queued nodes are cancelled and awaited before the original error is returned.
 
-This integration includes process-restart reconciliation and local cross-process writer/recovery locking; it does not add durable queue replay, an HTTP job API, or interactive cancellation. Read-only job inspection is available through the CLI. The DAG executor requires a fresh output directory for each artifact identity because artifact creation continues to refuse overwriting existing files.
+This integration includes process-restart reconciliation, local cross-process writer/recovery locking, and separate-process cancellation requests; it does not add durable queue replay or an HTTP job API. Read-only job inspection is available through the CLI. The DAG executor requires a fresh output directory for each artifact identity because artifact creation continues to refuse overwriting existing files.
 
 
 ### Safe abandoned-job reconciliation
@@ -156,3 +156,8 @@ This integration includes process-restart reconciliation and local cross-process
 A scheduler holds a same-host exclusive writer lock for the lifetime of its build session. The lock records its hostname, PID, Linux PID-namespace identity and kernel boot ID. The explicit \`forge jobs recover --store DIRECTORY\` command acquires a separate recovery gate, refuses a live or remote writer, and removes a stale writer lock only when hostname, PID namespace and boot ID all match. It then transitions queued/preparing/running/verifying/cancelling records to terminal \`interrupted\` with stable \`FORGE_PROCESS_RESTARTED\` evidence. Completed terminal records are preserved. Recovery is deliberately reconciliation, not resumption: no BuildKit callback, plan, credentials, environment or partial OCI archive is trusted after restart. Resubmit with a fresh output directory.
 
 This protects scheduler and recovery CLI writers using the same local store. Missing, mismatched or unreadable PID-namespace/boot identity evidence fails closed; old-format locks and stale-lock recovery on non-Linux systems are not automatically cleared. It does not support shared multi-host/network-filesystem stores, cross-host PID liveness, durable queue replay, or resuming partial BuildKit work. A stale recovery-gate lock after an abrupt recovery-process termination must be checked and removed manually only after confirming its PID, hostname, PID namespace and boot ID identify an exited process in the same scope.
+
+
+### Local cross-process job cancellation
+
+A client may run \`forge jobs cancel --store DIRECTORY --id JOB_ID\` while a local build session is active. The command does not mutate the job record or signal a process. It creates an exclusive, bounded cancellation-request file after verifying that the writer lock belongs to a live process on the same host, PID namespace and kernel boot session. The scheduler owning that lock polls requests and routes them through its normal cancellation path: queued jobs become cancelled; running jobs move to cancelling, and their runner receives an AbortSignal. The BuildKit adapter terminates only its isolated client process group and never the shared daemon. Requests are cleared after handling; requests for terminal or verifying jobs are discarded. Cancellation is unavailable without an active matching writer and does not support remote or multi-host stores.

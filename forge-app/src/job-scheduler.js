@@ -1,4 +1,4 @@
-import { acquireJobStoreLock, createJob, getJob, transitionJob, isTerminalJobState } from './job-store.js';
+import { acquireJobStoreLock, clearJobCancellationRequest, createJob, getJob, listJobCancellationRequests, transitionJob, isTerminalJobState } from './job-store.js';
 
 const MAX_CONCURRENCY = 64;
 const RESULT = Object.freeze({ manifest_digest: 'sha256:' + '0'.repeat(64) });
@@ -30,11 +30,14 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
   let closed = false;
   let storeLockPromise = null;
   let storeLock = null;
+  let cancellationPollTimer = null;
+  let cancellationPollTask = null;
 
   function ensureStoreLock() {
     if (!storeLockPromise) {
       storeLockPromise = acquireJobStoreLock({ storeDirectory }).then((lock) => {
         storeLock = lock;
+        startCancellationPolling();
         return lock;
       });
     }
@@ -192,6 +195,53 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
     return false;
   }
 
+
+  async function drainCancellationRequests() {
+    const requests = await listJobCancellationRequests({ storeDirectory });
+    for (const request of requests) {
+      let record;
+      try {
+        record = await getJob({ storeDirectory, jobId: request.job_id });
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          await clearJobCancellationRequest({ storeDirectory, jobId: request.job_id, token: request.token });
+          continue;
+        }
+        throw error;
+      }
+      if (isTerminalJobState(record.state) || record.state === 'verifying') {
+        await clearJobCancellationRequest({ storeDirectory, jobId: request.job_id, token: request.token });
+        continue;
+      }
+      if (await cancel(request.job_id)) {
+        await clearJobCancellationRequest({ storeDirectory, jobId: request.job_id, token: request.token });
+      }
+    }
+  }
+
+  function triggerCancellationPoll() {
+    if (cancellationPollTask) return cancellationPollTask;
+    cancellationPollTask = drainCancellationRequests()
+      .catch(() => {
+        // Keep failed or malformed requests on disk; the next poll can retry transient store errors.
+      })
+      .finally(() => { cancellationPollTask = null; });
+    return cancellationPollTask;
+  }
+
+  function startCancellationPolling() {
+    if (cancellationPollTimer) return;
+    cancellationPollTimer = setInterval(() => { void triggerCancellationPoll(); }, 150);
+    cancellationPollTimer.unref?.();
+    void triggerCancellationPoll();
+  }
+
+  async function stopCancellationPolling() {
+    if (cancellationPollTimer) clearInterval(cancellationPollTimer);
+    cancellationPollTimer = null;
+    if (cancellationPollTask) await cancellationPollTask;
+  }
+
   function waitForIdle() {
     if (queue.length === 0 && active.size === 0) return Promise.resolve();
     return new Promise((resolvePromise) => idleWaiters.add(resolvePromise));
@@ -218,6 +268,7 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
       }
     }
     await waitForIdle();
+    await stopCancellationPolling();
     if (storeLock) {
       const lock = storeLock;
       storeLock = null;

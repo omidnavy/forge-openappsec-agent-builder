@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
-import { lstat, mkdir, open, readFile, readlink, readdir, rename, rm, unlink } from 'node:fs/promises';
+import { lstat, link, mkdir, open, readFile, readlink, readdir, rename, rm, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 export const JOB_STATES = Object.freeze(['queued', 'preparing', 'running', 'verifying', 'cancelling', 'succeeded', 'failed', 'cancelled', 'interrupted']);
@@ -180,6 +180,7 @@ export async function transitionJob({ storeDirectory, jobId, nextState, expected
 
 const WRITER_LOCK_FILE = '.forge.lock';
 const RECOVERY_LOCK_FILE = '.forge-recovery.lock';
+const CANCEL_REQUEST_SUFFIX = '.cancel-request';
 
 async function currentProcessLockScope() {
   const unavailable = { pid_namespace: null, boot_id: null };
@@ -271,6 +272,124 @@ function processIsAlive(pid) {
     if (error.code === 'ESRCH') return false;
     return true;
   }
+}
+
+
+function cancellationRequestPath(root, jobId) {
+  assertJobId(jobId);
+  return join(root, jobId + CANCEL_REQUEST_SUFFIX);
+}
+
+async function readCancellationRequest(root, jobId) {
+  const path = cancellationRequestPath(root, jobId);
+  let info;
+  try { info = await lstat(path); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  if (!info.isFile() || info.isSymbolicLink()) {
+    throw new Error('Forge cancellation request must be a regular file');
+  }
+  const request = JSON.parse(await readFile(path, 'utf8'));
+  if (!request || request.schema_version !== 1 || request.job_id !== jobId ||
+      typeof request.token !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(request.token) ||
+      typeof request.requested_at !== 'string' || Number.isNaN(Date.parse(request.requested_at))) {
+    throw new Error('Invalid Forge cancellation request; refusing to process it');
+  }
+  return request;
+}
+
+async function requireActiveLocalWriter(root) {
+  if (await readLockFile(root, RECOVERY_LOCK_FILE)) {
+    throw new Error('Forge job-store recovery is in progress; cancellation requests are unavailable');
+  }
+  const writer = await readLockFile(root, WRITER_LOCK_FILE);
+  if (!writer) {
+    throw new Error('No active Forge job scheduler owns this store; cancellation is only available while a build is running');
+  }
+  if (writer.hostname !== hostname()) {
+    throw new Error('Forge job scheduler belongs to another host; refusing remote cancellation');
+  }
+  if (!processIsAlive(writer.pid)) {
+    throw new Error('Forge job scheduler is no longer running; recover interrupted jobs before continuing');
+  }
+  const scope = await currentProcessLockScope();
+  if (!scope.pid_namespace || !scope.boot_id ||
+      writer.pid_namespace !== scope.pid_namespace || writer.boot_id !== scope.boot_id) {
+    throw new Error('Forge job scheduler PID namespace or boot identity cannot be verified; refusing cancellation');
+  }
+  return writer;
+}
+
+/** Record a same-host cancellation request for the active scheduler to process. */
+export async function requestJobCancellation({ storeDirectory, jobId }) {
+  assertJobId(jobId);
+  const root = await ensureStore(storeDirectory);
+  await requireActiveLocalWriter(root);
+  const job = await readRecord(root, jobId);
+  if (job.state === 'cancelling') {
+    return { status: 'already_cancelling', job_id: jobId };
+  }
+  if (!['queued', 'preparing', 'running'].includes(job.state)) {
+    throw new Error('Forge job cannot be cancelled from state ' + job.state);
+  }
+
+  const requestedAt = now();
+  const request = {
+    schema_version: 1,
+    job_id: jobId,
+    requested_at: requestedAt,
+    token: randomUUID(),
+  };
+  const path = cancellationRequestPath(root, jobId);
+  const temporary = path + '.' + request.token + '.tmp';
+  let handle;
+  try {
+    handle = await open(temporary, 'wx', 0o600);
+    await handle.writeFile(JSON.stringify(request) + '\n', 'utf8');
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await link(temporary, path);
+  } catch (error) {
+    if (handle) await handle.close().catch(() => {});
+    if (error.code === 'EEXIST') {
+      const existing = await readCancellationRequest(root, jobId);
+      if (existing) {
+        return { status: 'already_requested', job_id: jobId, requested_at: existing.requested_at };
+      }
+    }
+    throw error;
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {});
+  }
+  return { status: 'requested', job_id: jobId, requested_at: requestedAt };
+}
+
+export async function listJobCancellationRequests({ storeDirectory }) {
+  const root = await ensureStore(storeDirectory);
+  const names = (await readdir(root))
+    .filter((name) => name.endsWith(CANCEL_REQUEST_SUFFIX) &&
+      ID_PATTERN.test(name.slice(0, -CANCEL_REQUEST_SUFFIX.length)))
+    .sort();
+  const requests = [];
+  for (const name of names) {
+    const jobId = name.slice(0, -CANCEL_REQUEST_SUFFIX.length);
+    const request = await readCancellationRequest(root, jobId);
+    if (request) requests.push(request);
+  }
+  return requests;
+}
+
+export async function clearJobCancellationRequest({ storeDirectory, jobId, token }) {
+  assertJobId(jobId);
+  const root = await ensureStore(storeDirectory);
+  const request = await readCancellationRequest(root, jobId);
+  if (!request || (token !== undefined && request.token !== token)) return false;
+  await unlink(cancellationRequestPath(root, jobId));
+  return true;
 }
 
 export async function acquireJobStoreLock({ storeDirectory }) {

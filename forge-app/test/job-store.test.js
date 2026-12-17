@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createJob, getJob, isTerminalJobState, listJobs, transitionJob } from '../src/job-store.js';
+import { acquireJobStoreLock, clearJobCancellationRequest, createJob, getJob, isTerminalJobState, listJobCancellationRequests, listJobs, requestJobCancellation, transitionJob } from '../src/job-store.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'forge-jobs-'));
@@ -139,6 +139,82 @@ test('accepts the provider artifact kind used by Forge build recipes in succeede
   } finally { await data.cleanup(); }
 });
 
+
+
+test('records idempotent cancellation requests only while a matching local scheduler owns the store', async () => {
+  const data = await fixture();
+  try {
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    await assert.rejects(
+      requestJobCancellation({ storeDirectory: data.store, jobId: job.id }),
+      /No active Forge job scheduler owns this store/
+    );
+    const writer = await acquireJobStoreLock({ storeDirectory: data.store });
+    try {
+      const first = await requestJobCancellation({ storeDirectory: data.store, jobId: job.id });
+      const second = await requestJobCancellation({ storeDirectory: data.store, jobId: job.id });
+      assert.equal(first.status, 'requested');
+      assert.equal(second.status, 'already_requested');
+      const requests = await listJobCancellationRequests({ storeDirectory: data.store });
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].job_id, job.id);
+      assert.deepEqual((await listJobs({ storeDirectory: data.store })).map((record) => record.id), [job.id]);
+      assert.equal(await clearJobCancellationRequest({
+        storeDirectory: data.store, jobId: job.id, token: '00000000-0000-4000-8000-000000000000',
+      }), false);
+      assert.equal(await clearJobCancellationRequest({
+        storeDirectory: data.store, jobId: job.id, token: requests[0].token,
+      }), true);
+      assert.deepEqual(await listJobCancellationRequests({ storeDirectory: data.store }), []);
+    } finally {
+      await writer.release();
+    }
+  } finally { await data.cleanup(); }
+});
+
+
+test('refuses cancellation when the active writer has no verifiable process scope', async () => {
+  const data = await fixture();
+  try {
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    await writeFile(join(data.store, '.forge.lock'), JSON.stringify({
+      schema_version: 1,
+      pid: process.pid,
+      hostname: hostname(),
+      pid_namespace: null,
+      boot_id: null,
+      token: '44444444-4444-4444-8444-444444444444',
+      started_at: new Date().toISOString(),
+    }) + '\n');
+    await assert.rejects(
+      requestJobCancellation({ storeDirectory: data.store, jobId: job.id }),
+      /PID namespace or boot identity cannot be verified/
+    );
+  } finally { await data.cleanup(); }
+});
+
+test('rejects cancellation requests for terminal jobs', async () => {
+  const data = await fixture();
+  try {
+    const writer = await acquireJobStoreLock({ storeDirectory: data.store });
+    try {
+      const job = await createJob({ storeDirectory: data.store, ...identity });
+      await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'preparing' });
+      await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'running' });
+      await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'verifying' });
+      await transitionJob({
+        storeDirectory: data.store, jobId: job.id, nextState: 'succeeded',
+        result: { manifest_digest: 'sha256:' + 'b'.repeat(64) },
+      });
+      await assert.rejects(
+        requestJobCancellation({ storeDirectory: data.store, jobId: job.id }),
+        /cannot be cancelled from state succeeded/
+      );
+    } finally {
+      await writer.release();
+    }
+  } finally { await data.cleanup(); }
+});
 
 test('allows every nonterminal job state to transition to interrupted with safe evidence', async () => {
   const data = await fixture();

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -396,8 +396,24 @@ async function generateCommand(argv) {
   if (outputRoot === catalogue.root || outputRoot.startsWith(catalogue.root + sep)) {
     throw new Error('Batch generation output directory must be outside the reference products directory');
   }
-  const products = catalogue.products.filter((item) => item.status !== 'invalid');
-  if (products.length === 0) throw new Error('The reference catalogue has no valid products to generate');
+  const products = [];
+  const skippedWithoutContainerfile = [];
+  for (const owner of catalogue.products) {
+    if (owner.status === 'invalid') continue;
+    try {
+      const info = await lstat(join(catalogue.root, owner.directory, 'Containerfile'));
+      if (!info.isFile() || info.isSymbolicLink()) {
+        skippedWithoutContainerfile.push(owner.id);
+        continue;
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      skippedWithoutContainerfile.push(owner.id);
+      continue;
+    }
+    products.push(owner);
+  }
+  if (products.length === 0) throw new Error('The reference catalogue has no valid Containerfiles to generate');
   const results = [];
   for (const owner of products) {
     results.push(await generateReferenceBuildContext({
@@ -412,6 +428,7 @@ async function generateCommand(argv) {
     output_directory: outputRoot,
     total: results.length,
     skipped_invalid: catalogue.products.filter((item) => item.status === 'invalid').map((item) => item.id),
+    skipped_without_containerfile: skippedWithoutContainerfile,
     generated: results,
   };
   process.stdout.write(JSON.stringify(summary, null, 2) + String.fromCharCode(10));

@@ -112,10 +112,47 @@ test('image command recognizes the OCI archive option', () => {
   assert.doesNotMatch(result.stderr, /Unknown image option/);
 });
 
-test('generate command requires a product and output directory', () => {
+test('generate command requires an output directory', () => {
   const result = run('generate');
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /Missing required generate option: --product/);
+  assert.match(result.stderr, /Missing required generate option: --output/);
+});
+
+test('generate creates every valid reference in its own output directory when product is omitted', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-generate-all-'));
+  const productsRoot = join(root, 'products');
+  const output = join(root, 'generated');
+  try {
+    for (const product of ['alpha', 'beta']) {
+      const productRoot = join(productsRoot, product);
+      await mkdir(productRoot, { recursive: true });
+      await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\n');
+    }
+    const result = spawnSync(process.execPath, [
+      cli,
+      'generate',
+      '--cpu-profile', 'generic',
+      '--output', output,
+    ], {
+      cwd: resolve(appRoot, '..'),
+      encoding: 'utf8',
+      env: { ...process.env, FORGE_PRODUCTS_ROOT: productsRoot },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const summary = JSON.parse(result.stdout);
+    assert.equal(summary.cpu_profile, 'generic');
+    assert.equal(summary.total, 2);
+    assert.deepEqual(summary.generated.map((item) => item.product), ['alpha', 'beta']);
+    for (const product of ['alpha', 'beta']) {
+      const containerfile = await readFile(join(output, product, 'Containerfile'), 'utf8');
+      assert.equal(containerfile, 'FROM scratch\n');
+      const metadata = JSON.parse(await readFile(join(output, product + '.forge-generation.json'), 'utf8'));
+      assert.equal(metadata.product, product);
+      assert.equal(metadata.cpu_profile, 'generic');
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('generate creates a profiled copy of an existing legacy product reference', async () => {

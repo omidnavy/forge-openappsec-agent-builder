@@ -90,7 +90,13 @@ async function normalizeOciArchivePath(value, cwd) {
   if (value.includes(',')) throw new Error('OCI archive path must not contain a comma');
   const candidate = resolve(cwd, value);
   const parent = dirname(candidate);
-  const parentInfo = await lstat(parent);
+  let parentInfo;
+  try {
+    parentInfo = await lstat(parent);
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('OCI archive parent must be an existing real directory');
+    throw error;
+  }
   if (!parentInfo.isDirectory() || parentInfo.isSymbolicLink()) {
     throw new Error('OCI archive parent must be an existing real directory');
   }

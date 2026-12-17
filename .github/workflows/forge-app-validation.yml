@@ -88,6 +88,88 @@ jobs:
           assert.deepEqual(contexts, ['brotli', 'runtime', 'runtime-dev', 'zlib']);
           console.log(JSON.stringify({ product: 'apisix', cpu_profile: 'x86-64-v3', required_build_contexts: contexts }));
           NODE
+      - name: Build the generated APISIX reference image with its pinned provider contexts
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          FORGE_APISIX_OUTPUT: ${{ runner.temp }}/forge-reference-apisix
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GHCR_TOKEN"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username omidnavy --password-stdin
+
+          registry=ghcr.io/omidnavy/forge
+          docker pull "$registry:openssl-3-3.5.10-linux-amd64-generic"
+          docker pull "$registry:pcre2-shared-10.49-linux-amd64-generic"
+          docker pull "$registry:brotli-shared-1.2.1-linux-amd64-generic"
+          docker pull "$registry:zlib-shared-1.4-linux-amd64-generic"
+          docker pull "$registry:apisix-runtime-1.4.3-linux-amd64-generic"
+
+          contexts_root="$RUNNER_TEMP/forge-apisix-build-contexts"
+          mkdir -p "$contexts_root"/{openssl,pcre2,brotli,zlib,runtime,runtime-dev}
+
+          export_provider_context() {
+            local image="$1" destination="$2" container_id
+            container_id="$(docker create "$image" /bin/true)"
+            docker cp "$container_id:/opt/forge/artifacts/." "$destination/"
+            docker cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"
+            docker cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"
+            docker rm "$container_id" >/dev/null
+          }
+
+          export_provider_context "$registry:openssl-3-3.5.10-linux-amd64-generic" "$contexts_root/openssl"
+          export_provider_context "$registry:pcre2-shared-10.49-linux-amd64-generic" "$contexts_root/pcre2"
+          export_provider_context "$registry:brotli-shared-1.2.1-linux-amd64-generic" "$contexts_root/brotli"
+          export_provider_context "$registry:zlib-shared-1.4-linux-amd64-generic" "$contexts_root/zlib"
+
+          runtime_container="$(docker create "$registry:apisix-runtime-1.4.3-linux-amd64-generic" /bin/true)"
+          docker cp "$runtime_container:/opt/forge/artifacts/runtime/." "$contexts_root/runtime/"
+          docker cp "$runtime_container:/opt/forge/artifacts/development/." "$contexts_root/runtime-dev/"
+          mkdir -p "$contexts_root/runtime-dev/usr/share/forge/licenses"
+          docker cp "$runtime_container:/opt/forge/licenses/." "$contexts_root/runtime-dev/usr/share/forge/licenses/"
+          docker rm "$runtime_container" >/dev/null
+
+          test -s "$contexts_root/openssl/usr/local/openresty/openssl3/lib/libssl.so.3"
+          test -s "$contexts_root/pcre2/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"
+          test -s "$contexts_root/brotli/usr/local/openresty/brotli/lib/libbrotlidec.so.1"
+          test -s "$contexts_root/zlib/usr/local/openresty/zlib/lib/libz.so.1"
+          test -x "$contexts_root/runtime/usr/local/openresty/nginx/sbin/nginx"
+          test -s "$contexts_root/runtime-dev/usr/share/forge/apisix-runtime/nginx-src/build-interface.json"
+
+          build_contexts="$RUNNER_TEMP/forge-apisix-build-contexts.json"
+          APISIX_CONTEXTS_ROOT="$contexts_root" BUILD_CONTEXTS_FILE="$build_contexts" node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+          const root = process.env.APISIX_CONTEXTS_ROOT;
+          const contexts = {
+            runtime: root + '/runtime',
+            'runtime-dev': root + '/runtime-dev',
+            brotli: root + '/brotli',
+            zlib: root + '/zlib',
+          };
+          await writeFile(process.env.BUILD_CONTEXTS_FILE, JSON.stringify(contexts, null, 2) + '\n', { flag: 'wx' });
+          NODE
+
+          builder=forge-apisix-reference-image
+          docker buildx create --name "$builder" --driver docker-container --use --bootstrap
+          cleanup() { docker buildx rm --force "$builder" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+
+          node forge-app/src/cli.js image \
+            --context "$FORGE_APISIX_OUTPUT" \
+            --tag forge-reference-apisix:ci \
+            --platform linux/amd64 \
+            --build-contexts "$build_contexts"
+
+          docker image inspect forge-reference-apisix:ci --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "io.system-atlas-factory.product"}} {{index .Config.Labels "io.system-atlas-factory.cpu-target"}}' | grep -Fx 'linux/amd64 apisix x86-64-v3'
+
+          container_id="$(docker create forge-reference-apisix:ci /bin/true)"
+          docker cp "$container_id:/opt/forge/metadata.json" "$RUNNER_TEMP/forge-apisix-metadata.json"
+          jq -e '.product == "apisix" and .version == "3.21.0" and .build.testsRun == true and .build.cleanReplayPassed == true' "$RUNNER_TEMP/forge-apisix-metadata.json"
+          docker export "$container_id" | tar -tf - > "$RUNNER_TEMP/forge-apisix-rootfs.tar.list"
+          docker rm "$container_id" >/dev/null
+          grep -Fx 'opt/forge/artifacts/runtime/usr/local/bin/apisix' "$RUNNER_TEMP/forge-apisix-rootfs.tar.list"
+          grep -Fx 'opt/forge/artifacts/runtime/usr/local/openresty/nginx/sbin/nginx' "$RUNNER_TEMP/forge-apisix-rootfs.tar.list"
+          echo "Generated APISIX reference image built through Forge and its product metadata/rootfs verified." >> "$GITHUB_STEP_SUMMARY"
       - name: Probe all declared CPU targets with GCC, Clang and Rust
         run: node scripts/probe-forge-cpu-targets.js
       - name: Build real zlib, jemalloc and Brotli provider artifacts

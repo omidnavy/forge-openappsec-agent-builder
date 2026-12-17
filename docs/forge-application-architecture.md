@@ -131,15 +131,15 @@ The CLI and API call the same core services. The API is authenticated and must n
 3. CPU profile catalogue and compiler adapters, with executable compiler capability probes and version/mapping-scoped capability assessment.
 4. Dependency resolver and compatibility-aware dry-run build planner (implemented; initial C-library interface contract is checked, broader artifact/ABI contracts remain outstanding).
 5. Deterministic build-context snapshots and hashes, plus profile-aware Containerfile argument rendering (implemented with tests).
-6. Local BuildKit/buildx adapter with digest-pinned OCI dependency artifact handoff (implemented for OCI/provider graphs); Buildah adapter, authenticated HTTP API, durable queue replay and streaming log transport remain; bounded structured job-progress events are recorded. The bounded FIFO scheduler, BuildKit client cancellation, dependency-aware DAG execution, CLI job inspection and same-host Linux interrupted-job reconciliation are integrated.
+6. Local BuildKit/buildx adapter with digest-pinned OCI dependency artifact handoff (implemented for OCI/provider graphs); bounded FIFO scheduling, BuildKit client cancellation, dependency-aware DAG execution, CLI job inspection, same-host Linux interrupted-job reconciliation, bounded structured progress events, and the authenticated loopback read-only job API are integrated. Buildah, durable queue replay, API write operations and streaming logs remain.
 7. Artifact validation, OCI/host-bundle export, checksums and provenance.
-8. HTTP API over the same core services.
+8. Broader HTTP API operations over the same core services, including validated build submission and lifecycle controls.
 9. Product-by-product migration and validation of the complete catalogue.
 
 The current `forge build` command is an initial local execution path, not a production build pipeline: broader artifact inspection and product validation, signed provenance, runtime compatibility enforcement and full artifact-kind support must land before production use.
 
 
-The scheduler and dependency-aware DAG executor are integrated into `forge build --execute`. The `forge jobs list` and `forge jobs show` commands inspect durable job records and bounded event history in text or JSON form. `forge jobs cancel` writes an exclusive local cancellation request; only the scheduler holding the matching writer lock processes it and aborts its isolated BuildKit client. Restart reconciliation is available through `forge jobs recover`. Durable queue replay, remote/multi-host coordination, structured progress logs and the HTTP API remain outstanding.
+The scheduler and dependency-aware DAG executor are integrated into `forge build --execute`. The `forge jobs list` and `forge jobs show` commands inspect durable job records and bounded event history in text or JSON form. `forge jobs cancel` writes an exclusive local cancellation request; only the scheduler holding the matching writer lock processes it and aborts its isolated BuildKit client. Restart reconciliation is available through `forge jobs recover`. The authenticated loopback read-only job HTTP API now exposes job listing and details. Build submission, API-side cancellation, durable queue replay, remote/multi-host coordination, and streaming log transport remain outstanding.
 
 
 ### Dependency-aware scheduler integration
@@ -166,3 +166,11 @@ A client may run \`forge jobs cancel --store DIRECTORY --id JOB_ID\` while a loc
 ### Bounded structured job progress
 
 The scheduler passes a progress reporter to each active runner. The build executor records start/completion events for context snapshotting, BuildKit invocation, verified artifact output and artifact-manifest creation. Progress records are serialized with the job's normal atomic update lock, accepted only while the job remains running, and stored as a bounded timeline of at most 16 events including the original creation event. Progress payloads are allowlisted stage identifiers and fixed actions only; raw logs, free-form messages, credentials, environment variables and process output are never persisted. The CLI's \`forge jobs show\` text and JSON views expose this timeline. Streaming log transport and remote event delivery remain future work.
+
+
+### Authenticated local job HTTP API
+
+The first HTTP API increment is a read-only interface over the existing file-backed job store. The forge serve command uses the same listJobs and getJob services as the CLI and exposes GET /v1/jobs plus GET /v1/jobs/{id}. Listing is paginated with a default page size of 50 and a hard maximum of 100 records per response; detail responses include only the validated job record and bounded event timeline.
+
+The server requires FORGE_API_TOKEN with at least 32 URL-safe characters. Authentication uses a SHA-256 token digest and constant-time digest comparison; the token is not accepted on the command line, returned by the API, logged, or persisted. The server binds exclusively to IPv4 loopback (127.0.0.1), does not provide a host override, does not enable CORS, and marks responses Cache-Control: no-store. Unsupported methods are rejected and responses never include arbitrary exception text. The API is read-only: build submission, cancellation, host commands, arbitrary contexts and process-log streaming are intentionally not exposed. The existing CLI remains the interface for execution and cancellation while the shared service layer is expanded.
+

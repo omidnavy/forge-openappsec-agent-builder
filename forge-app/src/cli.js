@@ -17,6 +17,7 @@ import { resolveDependencyGraph } from './dependency-resolver.js';
 import { createBuildContextSnapshot, inspectBuildContext, renderBuildArguments } from './containerfile-generator.js';
 import { executeBuildPlan } from './build-executor.js';
 import { getJob, listJobs, recoverInterruptedJobs, requestJobCancellation } from './job-store.js';
+import { startForgeApiServer } from './api-server.js';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..');
@@ -39,6 +40,7 @@ Usage:
   forge jobs show --store DIRECTORY --id JOB_ID [--json]
   forge jobs cancel --store DIRECTORY --id JOB_ID [--json]
   forge jobs recover --store DIRECTORY [--json]
+  forge serve --store DIRECTORY [--port PORT]
   forge plan --product ID --platform OS/ARCH --toolchain gcc|clang|rust --compiler-version VERSION --compiler-report FILE [--version VERSION] [--cpu-profile PROFILE] [--include-optional]
 
 Commands:
@@ -51,6 +53,7 @@ Commands:
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
   jobs        Inspect durable build-job records or request local cancellation
+  serve       Serve the authenticated, read-only local jobs HTTP API
   plan        Produce a non-executable, compatibility-checked build plan
 
 BuildKit OCI export supports provider dependency graphs with digest-pinned named contexts; use --execute to run builds.
@@ -185,6 +188,60 @@ function parseOptions(argv) {
   return options;
 }
 
+
+
+async function serveCommand(argv) {
+  const options = parseOptions(argv);
+  const allowed = new Set(['--store', '--port']);
+  for (const key of Object.keys(options)) {
+    if (!allowed.has(key)) throw new Error('Unknown serve option: ' + key);
+  }
+  if (!options['--store']) throw new Error('Missing required option: --store');
+  const token = process.env.FORGE_API_TOKEN;
+  if (!token) throw new Error('FORGE_API_TOKEN must contain a random URL-safe token of at least 32 characters');
+  const portText = options['--port'] === undefined ? '8765' : options['--port'];
+  if (!/^(0|[1-9][0-9]*)$/.test(portText) || Number(portText) > 65535) {
+    throw new Error('--port must be an integer from 0 to 65535');
+  }
+  const server = await startForgeApiServer({
+    storeDirectory: resolve(options['--store']),
+    token,
+    port: Number(portText),
+  });
+  const address = server.address();
+  process.stdout.write('Forge authenticated jobs API listening at http://127.0.0.1:' + address.port + '\n');
+  process.stdout.write('Read-only routes: GET /v1/jobs and GET /v1/jobs/{id}\n');
+
+  return new Promise((resolvePromise) => {
+    let stopping = false;
+    const cleanup = () => {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+      server.off('error', onError);
+    };
+    const stop = (code) => {
+      if (stopping) return;
+      stopping = true;
+      cleanup();
+      server.close((error) => {
+        if (error) {
+          process.stderr.write('Forge API shutdown failed (' + (error.code || 'UNKNOWN') + ').\n');
+          resolvePromise(1);
+        } else {
+          resolvePromise(code);
+        }
+      });
+    };
+    const onSignal = () => stop(0);
+    const onError = (error) => {
+      process.stderr.write('Forge API server failed (' + (error.code || 'UNKNOWN') + ').\n');
+      stop(1);
+    };
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+    server.on('error', onError);
+  });
+}
 
 async function jobsCommand(argv) {
   const action = argv[0];
@@ -504,6 +561,10 @@ export async function runCli(argv = process.argv.slice(2)) {
     catch (error) { process.stderr.write(`Forge cpu-check error: ${error.message}` + String.fromCharCode(10)); return 1; }
   }
   if (argv[0] === 'profiles') return profilesCommand(argv.slice(1));
+  if (argv[0] === 'serve') {
+    try { return await serveCommand(argv.slice(1)); }
+    catch (error) { process.stderr.write('Forge serve error: ' + error.message + String.fromCharCode(10)); return 1; }
+  }
   if (argv[0] === 'jobs') {
     try { return await jobsCommand(argv.slice(1)); }
     catch (error) { process.stderr.write('Forge jobs error: ' + error.message + String.fromCharCode(10)); return 1; }

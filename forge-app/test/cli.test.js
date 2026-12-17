@@ -33,8 +33,20 @@ test('prints help without requiring a product catalogue migration', () => {
   assert.match(result.stdout, /doctor/);
   assert.match(result.stdout, /profiles/);
   assert.match(result.stdout, /cpu-probe/);
+  assert.match(result.stdout, /serve --store/);
   assert.match(result.stdout, /render/);
   assert.match(result.stdout, /build/);
+});
+
+test('serve requires an API token before opening the loopback listener', () => {
+  const result = spawnSync(process.execPath, [cli, 'serve', '--store', './forge-output/jobs'], {
+    cwd: resolve(appRoot, '..'),
+    encoding: 'utf8',
+    env: { ...process.env, FORGE_API_TOKEN: '' },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /FORGE_API_TOKEN/);
+  assert.doesNotMatch(result.stdout, /listening at/);
 });
 
 test('prints the application version', () => {

@@ -83,7 +83,7 @@ jobs:
           const containerfile = await readFile(root + '/Containerfile', 'utf8');
           const buildScript = await readFile(root + '/build.sh', 'utf8');
           assert.match(containerfile, /^ARG CPU_TARGET=x86-64-v3$/m);
-          assert.match(buildScript, /x86-64-v3\\) cpu_flags="-march=x86-64-v3 -mtune=generic"/);
+          assert.ok(buildScript.includes('x86-64-v3) cpu_flags="-march=x86-64-v3 -mtune=generic"'));
           const contexts = findRequiredNamedBuildContexts(containerfile);
           assert.deepEqual(contexts, ['brotli', 'runtime', 'runtime-dev', 'zlib']);
           console.log(JSON.stringify({ product: 'apisix', cpu_profile: 'x86-64-v3', required_build_contexts: contexts }));

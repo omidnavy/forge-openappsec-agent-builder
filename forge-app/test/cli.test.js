@@ -54,15 +54,15 @@ test('rejects removed commands instead of leaving dormant command handlers', () 
 
 test('doctor recognizes the existing reference corpus', () => {
   const result = run('doctor');
-  assert.match(result.stdout, /Forge reference corpus: products\\/ found/);
+  assert.match(result.stdout, /Forge reference corpus: products\/ found/);
   assert.match(result.stdout, /Node.js >= 26.15.0/);
 });
 
 test('catalogue command lists manifest-backed and legacy products', () => {
   const result = run('catalogue');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Forge product catalogue: \\d+ products/);
-  assert.match(result.stdout, /Manifest-backed: \\d+ \\| Legacy: \\d+ \\| Invalid: 0/);
+  assert.match(result.stdout, /Forge product catalogue: \d+ products/);
+  assert.match(result.stdout, /Manifest-backed: \d+ \| Legacy: \d+ \| Invalid: 0/);
   assert.match(result.stdout, /VALID   zlib-shared/);
 });
 
@@ -112,12 +112,12 @@ test('generate creates every valid reference in its own output directory when pr
     for (const product of ['alpha', 'beta']) {
       const productRoot = join(productsRoot, product);
       await mkdir(productRoot, { recursive: true });
-      await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\\n');
+      await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\n');
     }
     await mkdir(join(productsRoot, 'not-a-reference'), { recursive: true });
     const invalidProduct = join(productsRoot, 'invalid-manifest');
     await mkdir(invalidProduct, { recursive: true });
-    await writeFile(join(invalidProduct, 'Containerfile'), 'FROM scratch\\n');
+    await writeFile(join(invalidProduct, 'Containerfile'), 'FROM scratch\n');
     await writeFile(join(invalidProduct, 'product.json'), '{}');
     const result = spawnSync(process.execPath, [
       cli,
@@ -138,7 +138,7 @@ test('generate creates every valid reference in its own output directory when pr
     assert.deepEqual(summary.generated.map((item) => item.product), ['alpha', 'beta']);
     for (const product of ['alpha', 'beta']) {
       const containerfile = await readFile(join(output, product, 'Containerfile'), 'utf8');
-      assert.equal(containerfile, 'FROM scratch\\n');
+      assert.equal(containerfile, 'FROM scratch\n');
       const metadata = JSON.parse(await readFile(join(output, product + '.forge-generation.json'), 'utf8'));
       assert.equal(metadata.product, product);
       assert.equal(metadata.cpu_profile, 'generic');
@@ -155,7 +155,7 @@ test('generate batch refuses output paths inside the source products directory',
   try {
     const productRoot = join(productsRoot, 'alpha');
     await mkdir(productRoot, { recursive: true });
-    await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\\n');
+    await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\n');
     const result = spawnSync(process.execPath, [
       cli,
       'generate',
@@ -191,7 +191,7 @@ test('generate creates a profiled copy of an existing legacy product reference',
     const containerfile = await readFile(join(output, 'Containerfile'), 'utf8');
     const buildScript = await readFile(join(output, 'build.sh'), 'utf8');
     assert.match(containerfile, /ARG CPU_TARGET=haswell/);
-    assert.match(buildScript, /haswell\\) cpu_flags="-march=haswell -mtune=haswell"/);
+    assert.match(buildScript, /haswell\) cpu_flags="-march=haswell -mtune=haswell"/);
     assert.match(summary.generated_containerfile_sha256, /^[a-f0-9]{64}$/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -211,10 +211,10 @@ test('image command passes generated reference, named contexts and repeated buil
       'FROM scratch',
       'COPY --from=runtime /usr/local/lib/ /usr/local/lib/',
       '',
-    ].join('\\n'));
+    ].join('\n'));
     await writeFile(buildContexts, JSON.stringify({ runtime }));
     const docker = join(bin, 'docker');
-    await writeFile(docker, '#!/bin/sh\\nprintf "%s\\n" "$@" > "$FORGE_DOCKER_ARGS"\\n');
+    await writeFile(docker, '#!/bin/sh\nprintf "%s\n" "$@" > "$FORGE_DOCKER_ARGS"\n');
     await chmod(docker, 0o755);
 
     const result = spawnSync(process.execPath, [
@@ -241,7 +241,7 @@ test('image command passes generated reference, named contexts and repeated buil
     const summary = JSON.parse(result.stdout);
     assert.equal(summary.status, 'built');
     assert.deepEqual(summary.required_build_contexts, ['runtime']);
-    const args = (await readFile(dockerArgs, 'utf8')).trim().split('\\n');
+    const args = (await readFile(dockerArgs, 'utf8')).trim().split('\n');
     assert.equal(args[0], 'buildx');
     assert.equal(args[1], 'build');
     assert.ok(args.includes('--platform'));
@@ -265,9 +265,9 @@ test('image command defaults to Podman', async () => {
   const podmanArgs = join(root, 'podman-args.txt');
   try {
     await Promise.all([mkdir(context), mkdir(bin)]);
-    await writeFile(join(context, 'Containerfile'), 'FROM scratch\\n');
+    await writeFile(join(context, 'Containerfile'), 'FROM scratch\n');
     const podman = join(bin, 'podman');
-    await writeFile(podman, '#!/bin/sh\\nprintf "%s\\n" "$@" > "$FORGE_PODMAN_ARGS"\\n');
+    await writeFile(podman, '#!/bin/sh\nprintf "%s\n" "$@" > "$FORGE_PODMAN_ARGS"\n');
     await chmod(podman, 0o755);
     const result = spawnSync(process.execPath, [
       cli, 'image', '--context', context, '--tag', 'local/forge/demo:generic',
@@ -284,7 +284,7 @@ test('image command defaults to Podman', async () => {
     const summary = JSON.parse(result.stdout);
     assert.equal(summary.engine, 'podman');
     assert.equal(summary.command, 'podman');
-    const args = (await readFile(podmanArgs, 'utf8')).trim().split('\\n');
+    const args = (await readFile(podmanArgs, 'utf8')).trim().split('\n');
     assert.equal(args[0], 'build');
     assert.ok(args.includes('--format'));
     assert.ok(args.includes('oci'));

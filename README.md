@@ -52,7 +52,7 @@ The references are the inputs to Forge, not generated outputs. OCI archives, ima
 
 ## CPU profiles and platform scope
 
-The current image builder targets `linux/amd64`. Forge profiles select explicit x86 CPU/compiler tuning inputs; it does not use `-march=native`. A generated profile is only a build-context transformation. It does not prove that the target hardware supports that profile or that the resulting image has passed runtime validation on every compatible CPU. Use the runtime CPU probe/check commands where deployment compatibility evidence is required.
+The current image builder targets `linux/amd64`. Forge profiles select explicit x86 CPU/compiler tuning inputs; it does not use `-march=native`. A generated profile is only a build-context transformation. It does not prove that the target hardware supports that profile or that the resulting image has passed runtime validation on every compatible CPU. Check the target host's CPU and operating-system state independently before deploying an optimized image; runtime compatibility assessment is outside Forge's current scope.
 
 The generic reference definitions remain the reproducible starting point. Optimized profiles require their own builds and runtime validation before being treated as production-ready.
 
@@ -60,4 +60,4 @@ The generic reference definitions remain the reproducible starting point. Optimi
 
 Forge is the **reference Containerfile and image factory**. It does not deploy services, configure gateways, orchestrate runtime components, or implement the System Atlas control plane. Those are separate future System Atlas responsibilities.
 
-The manifest-backed planner, provider DAG executor, job inspection and authenticated loopback API are supporting application capabilities. They are not prerequisites for the primary `generate` → `image` reference workflow.
+The authenticated loopback image API is an alternate entry point for the same generate-and-build workflow. Build planning, dependency DAG orchestration, durable jobs and runtime attestation are outside this application's scope.

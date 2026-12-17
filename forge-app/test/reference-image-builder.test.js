@@ -511,6 +511,8 @@ test('prepares Podman build, push and OCI archive commands with named contexts',
     assert.equal(invocation.args[0], 'build');
     assert.ok(invocation.args.includes('--format'));
     assert.ok(invocation.args.includes('oci'));
+    assert.ok(invocation.args.includes('--compression-format'));
+    assert.ok(invocation.args.includes('gzip'));
     assert.ok(invocation.args.includes('--platform'));
     assert.ok(invocation.args.includes('linux/amd64'));
     assert.ok(invocation.args.includes('BUILD_JOBS=4'));

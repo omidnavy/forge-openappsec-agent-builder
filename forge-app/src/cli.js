@@ -101,13 +101,16 @@ async function doctor() {
   for (const [binary, args] of builders) {
     const detail = commandVersion([binary, ...args]);
     if (detail) availableBuilders += 1;
-    checks.push({ name: `${binary} ${args.join(' ')}`.trim(), status: detail ? 'available' : 'not found', detail: detail || 'optional at this foundation stage' });
+    const missingDetail = binary === 'podman'
+      ? 'required for the default image engine; use --engine buildx when unavailable'
+      : 'optional';
+    checks.push({ name: `${binary} ${args.join(' ')}`.trim(), status: detail ? 'available' : 'not found', detail: detail || missingDetail });
   }
   for (const check of checks) {
     const marker = check.status === 'ok' ? 'PASS' : check.status === 'fail' ? 'FAIL' : 'INFO';
     process.stdout.write(`${marker.padEnd(5)} ${check.name}: ${check.detail}\n`);
   }
-  process.stdout.write(`\nForge ${VERSION}: reference image builds support Podman and Buildx; dependency builds use BuildKit.\n`);
+  process.stdout.write(`\nForge ${VERSION}: Podman/Buildx reference image builds; BuildKit OCI dependency handoff.\n`);
   process.stdout.write(`Detected build engines: ${availableBuilders}\n`);
   return checks.some((check) => check.status === 'fail') ? 1 : 0;
 }

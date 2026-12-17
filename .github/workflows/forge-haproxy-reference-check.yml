@@ -45,7 +45,7 @@ jobs:
           test "$(uname -m)" = "x86_64"
           node --version
           test "$(cat products/haproxy/runtime-base.lock)" = "$(sed -n 's/^ARG RUNTIME_BASE_IMAGE=//p' products/haproxy/Containerfile)"
-          test "$(cat products/haproxy/vtest2.lock)" = "$(sed -n 's/^ARG VTEST2_COMMIT=//p' products/haproxy/Containerfile)"
+          test "$(cat products/haproxy/vtest2.lock)" = "$(awk -F= '/^ARG VTEST2_COMMIT=/{print $2; exit}' products/haproxy/Containerfile)"
           docker pull --platform "$PLATFORM" "$(cat products/haproxy/runtime-base.lock)"
 
       - name: Build jemalloc 5.4.0 provider

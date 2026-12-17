@@ -222,3 +222,6 @@ curl -X POST \
 ```
 
 The request accepts `product`, optional `cpu_profile` (default `generic`), `tag`, optional `platform` (currently `linux/amd64` only), optional `target`, optional `push`, optional `oci_archive`, and optional `build_contexts`. API named contexts must be `docker-image://IMAGE` references; local filesystem paths are not accepted. The API checks the aliases against the selected reference Containerfile, generates a separate profile-specific context in the configured workspace, and invokes Docker Buildx. It loads the image locally by default; set `"push": true` to publish it, or set `"oci_archive": true` to export and verify an OCI archive beneath the configured workspace. Push and archive output cannot be selected together. The response includes the generated Containerfile location, metadata report and image-build result, including the archive checksum when requested. If the image build fails, the generated context remains available for diagnosis.
+
+
+<!-- Temporary validation-branch trigger; not part of the Forge source branch. -->

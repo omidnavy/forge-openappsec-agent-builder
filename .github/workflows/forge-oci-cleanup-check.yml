@@ -1,0 +1,31 @@
+name: Forge OCI cleanup regression check
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "forge-app/src/reference-image-builder.js"
+      - "forge-app/test/reference-image-builder.test.js"
+      - ".github/workflows/forge-oci-cleanup-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  focused-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out validation snapshot
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.0"
+
+      - name: Check reference image builder syntax and regression tests
+        working-directory: forge-app
+        run: |
+          node --check src/reference-image-builder.js
+          node --test test/reference-image-builder.test.js

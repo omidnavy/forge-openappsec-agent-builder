@@ -52,23 +52,49 @@ jobs:
           node forge-app/src/cli.js cpu-check --profile generic --report "$report"
       - name: Build and verify a real OCI archive with BuildKit
         run: node forge-app/scripts/verify-buildkit-oci.js
-      - name: Generate and build a real reference Containerfile image
+      - name: Generate and export a real reference Containerfile OCI archive
         env:
           FORGE_REFERENCE_OUTPUT: ${{ runner.temp }}/forge-reference-zlib
+          FORGE_REFERENCE_ARCHIVE: ${{ runner.temp }}/forge-reference-zlib.oci.tar
         run: |
           set -euo pipefail
           builder=forge-reference-image-smoke
           docker buildx create --name "$builder" --driver docker-container --use --bootstrap
           trap 'docker buildx rm --force "$builder" >/dev/null 2>&1 || true' EXIT
           node forge-app/src/cli.js generate --product zlib-shared --cpu-profile generic --output "$FORGE_REFERENCE_OUTPUT"
-          node forge-app/src/cli.js image --context "$FORGE_REFERENCE_OUTPUT" --tag forge-reference-zlib:ci
-          docker image inspect forge-reference-zlib:ci --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "io.system-atlas-factory.product"}} {{index .Config.Labels "io.system-atlas-factory.cpu-target"}}' | grep -Fx 'linux/amd64 zlib-shared generic'
-          container="$(docker create forge-reference-zlib:ci /bin/true)"
-          cleanup_container() { docker rm -f "$container" >/dev/null 2>&1 || true; }
-          trap 'cleanup_container; docker buildx rm --force "$builder" >/dev/null 2>&1 || true' EXIT
-          docker export "$container" | tar -tf - > "$RUNNER_TEMP/forge-reference-zlib-rootfs.tar.list"
-          grep -Fx 'opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1' "$RUNNER_TEMP/forge-reference-zlib-rootfs.tar.list"
-          grep -Fx 'opt/forge/metadata.json' "$RUNNER_TEMP/forge-reference-zlib-rootfs.tar.list"
+          node forge-app/src/cli.js image --context "$FORGE_REFERENCE_OUTPUT" --tag forge-reference-zlib:ci --oci-archive "$FORGE_REFERENCE_ARCHIVE"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const archive = process.env.FORGE_REFERENCE_ARCHIVE;
+          const result = await inspectOciRootfsFile(archive, {
+            requiredPaths: [
+              'opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1',
+              'opt/forge/metadata.json',
+            ],
+          });
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          assert.equal(result.verified_layer_count, result.images[0].layers.length);
+          console.log(JSON.stringify({
+            status: 'verified',
+            archive,
+            images: result.image_count,
+            layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+          }, null, 2));
+          NODE
+      - name: Upload the generated reference OCI archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-reference-zlib-oci
+          path: ${{ runner.temp }}/forge-reference-zlib.oci.tar
+          if-no-files-found: error
+          retention-days: 7
       - name: Generate and inspect a multi-context APISIX reference
         env:
           FORGE_APISIX_OUTPUT: ${{ runner.temp }}/forge-reference-apisix

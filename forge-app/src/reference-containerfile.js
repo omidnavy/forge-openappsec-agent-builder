@@ -158,7 +158,7 @@ async function copyProductTree(sourceDirectory, outputDirectory, relativePath, s
     }
 
     const original = await readFile(sourcePath);
-    const isTransformable = basename(childRelative) === 'Containerfile' || childRelative === 'build.sh';
+    const isTransformable = childRelative === 'Containerfile' || childRelative === 'build.sh';
     let bytes = original;
     if (isTransformable && !original.includes(0)) {
       const rendered = transformReferenceText(original.toString('utf8'), settings);

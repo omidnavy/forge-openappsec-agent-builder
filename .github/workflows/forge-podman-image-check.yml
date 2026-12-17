@@ -160,7 +160,9 @@ jobs:
               'opt/forge/source.lock',
               'opt/forge/artifacts/development/usr/local/openresty/zlib/include/zlib.h',
               'opt/forge/artifacts/development/usr/local/openresty/zlib/lib/pkgconfig/zlib.pc',
+              'opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1',
             ],
+            requiredSonames: ['libz.so.1'],
           }, {
             captureFiles: {
               'opt/forge/metadata.json': 32768,

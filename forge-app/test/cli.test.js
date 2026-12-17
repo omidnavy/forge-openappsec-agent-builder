@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
-import { createJob, getJob, transitionJob } from '../src/job-store.js';
+import { createJob, getJob, recordJobProgress, transitionJob } from '../src/job-store.js';
 import { createJobScheduler } from '../src/job-scheduler.js';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -220,6 +220,24 @@ test('jobs cancel requests cancellation from the separate active scheduler proce
     if (scheduler) await scheduler.shutdown({ cancelPending: true }).catch(() => {});
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test('jobs show renders structured progress events without free-form log text', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-progress-'));
+  const store = join(root, 'jobs');
+  try {
+    const job = await createJob({
+      storeDirectory: store, product: 'zlib', version: '1.4', buildIdentity: 'a'.repeat(64),
+    });
+    await transitionJob({ storeDirectory: store, jobId: job.id, nextState: 'preparing', stage: 'preparing' });
+    await transitionJob({ storeDirectory: store, jobId: job.id, nextState: 'running', stage: 'build' });
+    await recordJobProgress({ storeDirectory: store, jobId: job.id, stage: 'buildkit_build', action: 'started' });
+    const result = run('jobs', 'show', '--store', store, '--id', job.id);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /progress  buildkit_build started/);
+    assert.doesNotMatch(result.stdout, /raw process output|password|token=/i);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('jobs recover marks abandoned nonterminal records interrupted and preserves completed jobs', { skip: process.platform !== 'linux' }, async () => {

@@ -121,6 +121,30 @@ test('records structured failure evidence without persisting exception messages'
   } finally { await f.cleanup(); }
 });
 
+
+test('passes a structured progress reporter into the active job runner', async () => {
+  const f = await fixture();
+  try {
+    const scheduler = createJobScheduler({
+      storeDirectory: f.directory,
+      runJob: async (_job, { reportProgress }) => {
+        await reportProgress({ stage: 'context_snapshot', action: 'started' });
+        await reportProgress({ stage: 'context_snapshot', action: 'completed' });
+        return result;
+      },
+    });
+    const job = await scheduler.submit(identity(1));
+    await scheduler.waitForIdle();
+    const stored = await getJob({ storeDirectory: f.directory, jobId: job.id });
+    assert.equal(stored.state, 'succeeded');
+    assert.deepEqual(stored.events.filter((event) => event.type === 'progress').map(({ stage, action }) => ({ stage, action })), [
+      { stage: 'context_snapshot', action: 'started' },
+      { stage: 'context_snapshot', action: 'completed' },
+    ]);
+    await scheduler.shutdown();
+  } finally { await f.cleanup(); }
+});
+
 test('rejects invalid concurrency and closes admission during shutdown', async () => {
   const f = await fixture();
   try {

@@ -264,9 +264,12 @@ async function jobsCommand(argv) {
   if (job.failure) process.stdout.write('Failure: ' + JSON.stringify(job.failure) + String.fromCharCode(10));
   process.stdout.write('Events:' + String.fromCharCode(10));
   for (const event of job.events) {
-    process.stdout.write('  ' + event.at + '  ' + event.type + '  ' +
-      (event.to ? event.from + ' -> ' + event.to : (event.state || '')) +
-      String.fromCharCode(10));
+    const detail = event.type === 'state_changed'
+      ? event.from + ' -> ' + event.to
+      : event.type === 'progress'
+        ? event.stage + ' ' + event.action
+        : (event.state || '');
+    process.stdout.write('  ' + event.at + '  ' + event.type + '  ' + detail + String.fromCharCode(10));
   }
   return 0;
 }

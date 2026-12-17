@@ -125,6 +125,18 @@ test('executes independent providers concurrently and only schedules their consu
     const stored = await listJobs({ storeDirectory: join(f.root, 'jobs') });
     assert.equal(stored.length, 3);
     assert.ok(stored.every((job) => job.state === 'succeeded'));
+    const providerEvents = stored.find((job) => job.product === 'provider-a').events
+      .filter((event) => event.type === 'progress');
+    assert.deepEqual(providerEvents.map(({ stage, action }) => ({ stage, action })), [
+      { stage: 'context_snapshot', action: 'started' },
+      { stage: 'context_snapshot', action: 'completed' },
+      { stage: 'buildkit_build', action: 'started' },
+      { stage: 'buildkit_build', action: 'completed' },
+      { stage: 'artifact_verification', action: 'started' },
+      { stage: 'artifact_verification', action: 'completed' },
+      { stage: 'artifact_manifest', action: 'started' },
+      { stage: 'artifact_manifest', action: 'completed' },
+    ]);
   } finally { await f.cleanup(); }
 });
 

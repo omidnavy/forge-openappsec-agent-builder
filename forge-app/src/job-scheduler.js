@@ -1,4 +1,4 @@
-import { acquireJobStoreLock, clearJobCancellationRequest, createJob, getJob, listJobCancellationRequests, transitionJob, isTerminalJobState } from './job-store.js';
+import { acquireJobStoreLock, clearJobCancellationRequest, createJob, getJob, listJobCancellationRequests, recordJobProgress, transitionJob, isTerminalJobState } from './job-store.js';
 
 const MAX_CONCURRENCY = 64;
 const RESULT = Object.freeze({ manifest_digest: 'sha256:' + '0'.repeat(64) });
@@ -124,7 +124,10 @@ export function createJobScheduler({ storeDirectory, concurrency = 1, runJob }) 
       }
       let runPromise;
       try {
-        runPromise = Promise.resolve(runJob(record, { signal: entry.controller.signal }));
+        runPromise = Promise.resolve(runJob(record, {
+          signal: entry.controller.signal,
+          reportProgress: ({ stage, action }) => recordJobProgress({ storeDirectory, jobId: entry.job.id, stage, action }),
+        }));
       } catch (error) {
         runPromise = Promise.reject(error);
       }

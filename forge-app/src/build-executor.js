@@ -115,7 +115,7 @@ export async function executeBuildPlan({
   const completed = new Set();
   const pending = new Set(plan.build_order.map((node) => keyOf(node.product, node.upstream_version)));
 
-  async function runNode(job, signal) {
+  async function runNode(job, signal, reportProgress) {
     const key = keyOf(job.product, job.version);
     const node = nodeByKey.get(key);
     if (!node || node.build_identity !== job.build_identity) {
@@ -133,6 +133,7 @@ export async function executeBuildPlan({
     }
 
     const resolvedIdentity = resolveArtifactBuildIdentity(node, dependencyArtifacts, builderEvidence);
+    await reportProgress({ stage: 'context_snapshot', action: 'started' });
     const snapshot = await createSnapshotImpl({
       productRoot: resolve(catalogue.root, owner.directory),
       recipe,
@@ -144,6 +145,7 @@ export async function executeBuildPlan({
       JSON.stringify(node.build_arguments, null, 2) + String.fromCharCode(10),
       { flag: 'wx' },
     );
+    await reportProgress({ stage: 'context_snapshot', action: 'completed' });
 
     const outputFile = join(artifactDirectory, node.product + '-' + resolvedIdentity + '.oci.tar');
     const layoutDirectory = join(artifactDirectory, node.product + '-' + resolvedIdentity + '.oci-layout');
@@ -151,7 +153,10 @@ export async function executeBuildPlan({
       plan, node, contextDirectory: snapshot.output_directory, outputFile,
       layoutDirectory, dependencyArtifacts, driver, builder: builder || undefined, builderEvidence,
     });
+    await reportProgress({ stage: 'buildkit_build', action: 'started' });
     const result = await executeInvocationImpl(invocation, { signal });
+    await reportProgress({ stage: 'buildkit_build', action: 'completed' });
+    await reportProgress({ stage: 'artifact_verification', action: 'started' });
     const layout = result?.layout;
     if (!layout || !/^sha256:[a-f0-9]{64}$/.test(layout.manifest_digest || '') ||
         !/^[a-f0-9]{64}$/.test(layout.layout_digest || '') ||
@@ -159,6 +164,8 @@ export async function executeBuildPlan({
         typeof layout.layout_directory !== 'string' || !layout.layout_directory) {
       throw new Error('BuildKit result is missing verified OCI layout digest evidence');
     }
+    await reportProgress({ stage: 'artifact_verification', action: 'completed' });
+    await reportProgress({ stage: 'artifact_manifest', action: 'started' });
 
     const dependencyRecords = (node.dependencies || []).map((dependency) => {
       const artifact = artifactRecords.get(keyOf(dependency.product, dependency.version));
@@ -176,6 +183,7 @@ export async function executeBuildPlan({
     const checksumPath = manifestPath + '.sha256';
     await writeFileImpl(checksumPath, manifestSha256 + '  ' + basename(manifestPath) + String.fromCharCode(10), { flag: 'wx' });
     result.artifact_manifest = { path: manifestPath, sha256: manifestSha256, checksum_file: checksumPath };
+    await reportProgress({ stage: 'artifact_manifest', action: 'completed' });
 
     const record = {
       product: node.product,
@@ -201,11 +209,11 @@ export async function executeBuildPlan({
   const scheduler = schedulerImpl({
     storeDirectory: jobStoreDirectory,
     concurrency,
-    runJob: async (job, { signal }) => {
+    runJob: async (job, { signal, reportProgress }) => {
       const key = keyOf(job.product, job.version);
       const completion = completionByKey.get(key);
       try {
-        const jobResult = await runNode(job, signal);
+        const jobResult = await runNode(job, signal, reportProgress);
         completion?.resolve({ ok: true, key, jobId: job.id });
         return jobResult;
       } catch (error) {

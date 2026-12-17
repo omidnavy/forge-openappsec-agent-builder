@@ -16,6 +16,8 @@ const TRANSITIONS = Object.freeze({
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const locks = new Map();
 const now = () => new Date().toISOString();
+const MAX_JOB_EVENTS = 16;
+const PROGRESS_ACTIONS = new Set(['started', 'completed']);
 
 function assertJobId(id) {
   if (typeof id !== 'string' || !ID_PATTERN.test(id)) throw new Error('Invalid Forge job ID');
@@ -55,18 +57,29 @@ function validateRecord(record, expectedId) {
       !/^[a-f0-9]{64}$/.test(record.build_identity || '') ||
       typeof record.created_at !== 'string' || Number.isNaN(Date.parse(record.created_at)) ||
       typeof record.updated_at !== 'string' || Number.isNaN(Date.parse(record.updated_at)) ||
-      !Array.isArray(record.events) || record.events.length < 1 || record.events.length > 16) {
+      !Array.isArray(record.events) || record.events.length < 1 || record.events.length > MAX_JOB_EVENTS) {
     throw new Error('Invalid or unsupported Forge job record');
   }
   for (const event of record.events) {
-    if (!event || typeof event !== 'object' || Number.isNaN(Date.parse(event.at)) ||
-        !['created', 'state_changed'].includes(event.type)) throw new Error('Invalid Forge job event history');
+    if (!event || typeof event !== 'object' || Number.isNaN(Date.parse(event.at))) throw new Error('Invalid Forge job event history');
+    if (event.type === 'progress') {
+      if (typeof event.stage !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(event.stage) ||
+          !PROGRESS_ACTIONS.has(event.action)) throw new Error('Invalid Forge job progress event');
+    } else if (!['created', 'state_changed'].includes(event.type)) {
+      throw new Error('Invalid Forge job event history');
+    }
   }
   if (record.events[0].type !== 'created' || record.events[0].state !== 'queued') throw new Error('Invalid Forge job creation event');
   if (record.state === 'succeeded') validateResult(record.result);
   if (['failed', 'interrupted'].includes(record.state) && (!record.failure || typeof record.failure !== 'object' || typeof record.failure.code !== 'string')) throw new Error('Failed or interrupted Forge job is missing structured failure evidence');
   return record;
 }
+function appendBoundedEvent(events, event) {
+  const next = [...events, event];
+  if (next.length <= MAX_JOB_EVENTS) return next;
+  return [next[0], ...next.slice(-(MAX_JOB_EVENTS - 1))];
+}
+
 async function readRecord(root, id) {
   const path = jobPath(root, id);
   const info = await lstat(path);
@@ -170,7 +183,30 @@ export async function transitionJob({ storeDirectory, jobId, nextState, expected
       ...(stage === undefined ? {} : { stage }),
       ...(nextState === 'succeeded' ? { result: safeResult } : {}),
       ...(['failed', 'interrupted'].includes(nextState) ? { failure: safeFailure } : {}),
-      events: [...current.events, { at: timestamp, type: 'state_changed', from: current.state, to: nextState, ...(stage === undefined ? {} : { stage }) }],
+      events: appendBoundedEvent(current.events, { at: timestamp, type: 'state_changed', from: current.state, to: nextState, ...(stage === undefined ? {} : { stage }) }),
+    };
+    validateRecord(updated, jobId);
+    await atomicWrite(path, updated);
+    return updated;
+  });
+}
+
+/** Persist bounded progress without accepting free-form messages or process output. */
+export async function recordJobProgress({ storeDirectory, jobId, stage, action }) {
+  assertJobId(jobId);
+  if (typeof stage !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(stage)) throw new Error('Invalid Forge job progress stage');
+  if (!PROGRESS_ACTIONS.has(action)) throw new Error('Invalid Forge job progress action');
+  const root = await ensureStore(storeDirectory);
+  const path = jobPath(root, jobId);
+  return withJobLock(path, async () => {
+    const current = await readRecord(root, jobId);
+    if (current.state !== 'running') return false;
+    const timestamp = now();
+    const updated = {
+      ...current,
+      stage,
+      updated_at: timestamp,
+      events: appendBoundedEvent(current.events, { at: timestamp, type: 'progress', stage, action }),
     };
     validateRecord(updated, jobId);
     await atomicWrite(path, updated);

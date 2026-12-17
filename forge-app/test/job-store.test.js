@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireJobStoreLock, clearJobCancellationRequest, createJob, getJob, isTerminalJobState, listJobCancellationRequests, listJobs, requestJobCancellation, transitionJob } from '../src/job-store.js';
+import { acquireJobStoreLock, clearJobCancellationRequest, createJob, getJob, isTerminalJobState, listJobCancellationRequests, listJobs, recordJobProgress, requestJobCancellation, transitionJob } from '../src/job-store.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'forge-jobs-'));
@@ -213,6 +213,40 @@ test('rejects cancellation requests for terminal jobs', async () => {
     } finally {
       await writer.release();
     }
+  } finally { await data.cleanup(); }
+});
+
+
+test('records structured progress without free-form output and bounds event history', async () => {
+  const data = await fixture();
+  try {
+    const job = await createJob({ storeDirectory: data.store, ...identity });
+    assert.equal(await recordJobProgress({
+      storeDirectory: data.store, jobId: job.id, stage: 'context_snapshot', action: 'started',
+    }), false);
+    await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'preparing', stage: 'preparing' });
+    await transitionJob({ storeDirectory: data.store, jobId: job.id, nextState: 'running', stage: 'build' });
+    for (let index = 0; index < 24; index += 1) {
+      await recordJobProgress({
+        storeDirectory: data.store, jobId: job.id,
+        stage: 'stage_' + index, action: index % 2 ? 'completed' : 'started',
+      });
+    }
+    const stored = await getJob({ storeDirectory: data.store, jobId: job.id });
+    assert.equal(stored.state, 'running');
+    assert.equal(stored.stage, 'stage_23');
+    assert.equal(stored.events.length, 16);
+    assert.deepEqual(stored.events[0], job.events[0]);
+    assert.deepEqual(stored.events.at(-1), {
+      at: stored.events.at(-1).at, type: 'progress', stage: 'stage_23', action: 'completed',
+    });
+    assert.equal(JSON.stringify(stored).includes('raw output'), false);
+    await assert.rejects(recordJobProgress({
+      storeDirectory: data.store, jobId: job.id, stage: 'invalid stage with spaces', action: 'started',
+    }), /progress stage/);
+    await assert.rejects(recordJobProgress({
+      storeDirectory: data.store, jobId: job.id, stage: 'buildkit_build', action: 'message',
+    }), /progress action/);
   } finally { await data.cleanup(); }
 });
 

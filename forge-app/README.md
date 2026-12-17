@@ -134,3 +134,8 @@ node forge-app/src/cli.js jobs cancel --store ./forge-output/jobs --id JOB_ID
 \`\`\`
 
 The command creates an exclusive cancellation-request record. The scheduler that owns the matching local writer lock polls for the request, removes queued work or aborts the active BuildKit client through its existing \`AbortSignal\`, and records the job as cancelled. The request is accepted only while a same-host writer with matching PID-namespace and boot identity is alive. It is not a durable queue replay or remote cancellation API; jobs already verifying or in a terminal state cannot be cancelled. The shared BuildKit daemon is never signalled.
+
+
+### Structured job progress
+
+Running build jobs record bounded progress events for context snapshotting, BuildKit execution, artifact verification and artifact-manifest creation. Each event contains only a validated stage identifier, a \`started\`/\`completed\` action and a timestamp; Forge does not persist free-form log messages, environment values or raw process output. The job event history is capped at 16 entries while preserving its original creation event. Use \`forge jobs show --store DIRECTORY --id JOB_ID\` or \`--json\` to inspect the progress timeline.

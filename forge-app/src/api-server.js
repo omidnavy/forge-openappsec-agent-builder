@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { resolve, join } from 'node:path';
+import { resolve, join, sep } from 'node:path';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { loadProductCatalogue } from './catalogue.js';
 import { getCpuProfile } from './cpu-profiles.js';
@@ -220,6 +220,7 @@ async function handleImageRequest(request, response, workspaceDirectory, expecte
   try {
     generation = await generateReferenceBuildContext({
       productRoot: resolve(catalogue.root, owner.directory),
+      productsRoot: catalogue.root,
       productId: owner.id,
       profileId: input.cpu_profile,
       outputDirectory: generationDirectory,
@@ -285,13 +286,21 @@ export async function startForgeApiServer({
     throw new Error('Forge API port must be an integer from 0 to 65535');
   }
   const expectedDigest = tokenDigest(token);
+  const catalogue = await loadProductCatalogue();
+  const sourceProductsRoot = await realpath(catalogue.root);
   const requestedWorkspace = resolve(workspaceDirectory);
+  if (requestedWorkspace === sourceProductsRoot || requestedWorkspace.startsWith(sourceProductsRoot + sep)) {
+    throw new Error('Forge API workspace must be outside the source products directory');
+  }
   await mkdir(requestedWorkspace, { recursive: true });
   const workspaceInfo = await lstat(requestedWorkspace);
   if (!workspaceInfo.isDirectory() || workspaceInfo.isSymbolicLink()) {
     throw new Error('Forge API workspace must be a real directory, not a symlink');
   }
   const workspaceRoot = await realpath(requestedWorkspace);
+  if (workspaceRoot === sourceProductsRoot || workspaceRoot.startsWith(sourceProductsRoot + sep)) {
+    throw new Error('Forge API workspace must be outside the source products directory');
+  }
   const server = createServer((request, response) => {
     void handleImageRequest(request, response, workspaceRoot, expectedDigest, imageBuilderImpl).catch(() => {
       sendJson(response, 500, { error: { code: 'INTERNAL_ERROR', message: 'The request could not be completed.' } });

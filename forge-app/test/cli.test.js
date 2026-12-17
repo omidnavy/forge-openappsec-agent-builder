@@ -36,6 +36,7 @@ test('prints help without requiring a product catalogue migration', () => {
   assert.match(result.stdout, /serve --store/);
   assert.match(result.stdout, /generate/);
   assert.match(result.stdout, /image --context/);
+  assert.match(result.stdout, /Podman default; --engine buildx selects Docker Buildx/);
   assert.match(result.stdout, /--oci-archive FILE/);
   assert.match(result.stdout, /render/);
   assert.match(result.stdout, /build/);

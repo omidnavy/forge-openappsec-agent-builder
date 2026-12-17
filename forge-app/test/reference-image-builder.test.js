@@ -584,3 +584,28 @@ test('executes Podman build and push steps sequentially without a shell', async 
   assert.equal(result.engine, 'podman');
   assert.equal(result.output_mode, 'push');
 });
+
+
+test('routes image engine output to stderr by default so CLI JSON stays clean', async () => {
+  let spawned;
+  await executeReferenceImageBuild({
+    engine: 'podman',
+    command: 'podman',
+    args: ['build', '--format', 'oci'],
+    context_directory: '/tmp/generated-reference',
+    tag: 'localhost/forge/demo:generic',
+    platform: 'linux/amd64',
+    output_mode: 'load',
+    required_build_contexts: [],
+    build_contexts: {},
+  }, {
+    spawnImpl: (command, args, options) => {
+      spawned = { command, args, options };
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    },
+  });
+  assert.deepEqual(spawned.options.stdio, ['inherit', 2, 2]);
+  assert.equal(spawned.options.shell, false);
+});

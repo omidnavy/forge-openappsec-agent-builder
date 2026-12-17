@@ -1,0 +1,233 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG JEMALLOC_PROVIDER_REF=localhost/forge/jemalloc:5.4.0-generic
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG OPENSSL_VERSION=4.1.1
+ARG OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
+ARG OPENSSL_SOURCE_URL=
+ARG OPENSSL_TARGET=linux-x86_64
+ARG OPENSSL_CONFIGURE_OPTIONS="threads enable-thread-pool enable-default-thread-pool enable-ktls enable-tfo no-legacy no-gost no-srp no-ts no-srtp no-cmp no-comp no-ct no-ssl-trace no-tls1 no-tls1_1"
+ARG CPU_TARGET=generic
+ARG CPU_CFLAGS=
+ARG BASE_CFLAGS="-O3 -pipe -fPIC -pthread -Wall -Wformat -Werror=format-security -Werror=implicit-function-declaration -Wdate-time -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/openssl=."
+ARG CFLAGS_EXTRA=
+ARG BASE_LDFLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed"
+ARG LDFLAGS_EXTRA=
+ARG LDLIBS_EXTRA=
+ARG BUILD_JOBS=1
+ARG RUN_TESTS=1
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# The named "jemalloc" context is the development interface extracted from
+# the exact matching jemalloc provider image. Copy headers and link inputs into
+# the builder only; the OpenSSL artifact records jemalloc as a runtime dependency.
+COPY --from=jemalloc / /
+
+# Refresh the dynamic-loader cache after adding the provider under the Debian
+# multiarch library directory. OpenSSL's shared-library load tests use dlopen.
+RUN set -eux; \
+    ldconfig; \
+    ldconfig -p | grep -q 'libjemalloc.so.2'
+
+# Use a timestamped Debian snapshot so the bootstrap package set is repeatable.
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        curl \
+        libtext-template-perl \
+        perl; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /usr/src
+COPY sources/ /sources/
+
+# Preserve jemalloc as the first preload in OpenSSL's generated shared-library test wrapper.
+RUN set -eux; \
+    case "${OPENSSL_VERSION}" in \
+        ''|*[!0-9.]*) echo "Invalid OPENSSL_VERSION: ${OPENSSL_VERSION}" >&2; exit 64 ;; \
+    esac; \
+    case "${CPU_TARGET}" in \
+        ''|*[!A-Za-z0-9._+-]*) echo "Invalid CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; \
+    esac; \
+    case "${BUILD_JOBS}" in \
+        ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; \
+    esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
+    test -n "${OPENSSL_TARGET}"; \
+    archive="/sources/openssl-${OPENSSL_VERSION}.tar.gz"; \
+    source_url="${OPENSSL_SOURCE_URL}"; \
+    if [ -z "${source_url}" ]; then \
+        source_url="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"; \
+    fi; \
+    if [ ! -f "${archive}" ]; then \
+        curl --fail --location --retry 3 --output "${archive}.download" "${source_url}"; \
+        mv "${archive}.download" "${archive}"; \
+    fi; \
+    printf '%s  %s\n' "${OPENSSL_SHA256}" "${archive}" | sha256sum --check --status; \
+    mkdir -p /usr/src/openssl; \
+    tar --extract --gzip --file "${archive}" --directory /usr/src/openssl --strip-components=1; \
+    multiarch="$(gcc -print-multiarch)"; \
+    host_triple="$(gcc -dumpmachine)"; \
+    test -n "${multiarch}"; \
+    export CFLAGS="${BASE_CFLAGS} ${CPU_CFLAGS} ${CFLAGS_EXTRA}"; \
+    export CXXFLAGS="${BASE_CFLAGS} ${CPU_CFLAGS} ${CFLAGS_EXTRA}"; \
+    export LDFLAGS="${BASE_LDFLAGS} ${LDFLAGS_EXTRA}"; \
+    export LDLIBS="-ljemalloc ${LDLIBS_EXTRA}"; \
+    cd /usr/src/openssl; \
+    set -f; \
+    set --; \
+    for option in ${OPENSSL_CONFIGURE_OPTIONS}; do set -- "$@" "$option"; done; \
+    set +f; \
+    set -- "$@" "${OPENSSL_TARGET}"; \
+    ./Configure "$@" \
+        --with-rand-seed=os \
+        --prefix=/usr \
+        --openssldir=/usr/lib/ssl \
+        --libdir="/usr/lib/${multiarch}"; \
+    if ! make -j"${BUILD_JOBS}" > /tmp/openssl-build.log 2>&1; then \
+        echo "OpenSSL compilation failed; last 160 build-log lines:" >&2; \
+        tail -n 160 /tmp/openssl-build.log >&2; \
+        exit 1; \
+    fi
+
+RUN set -eux; \
+    multiarch="$(gcc -print-multiarch)"; \
+    host_triple="$(gcc -dumpmachine)"; \
+    source_url="${OPENSSL_SOURCE_URL}"; \
+    if [ -z "${source_url}" ]; then \
+        source_url="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"; \
+    fi; \
+    export CFLAGS="${BASE_CFLAGS} ${CPU_CFLAGS} ${CFLAGS_EXTRA}"; \
+    export CXXFLAGS="${BASE_CFLAGS} ${CPU_CFLAGS} ${CFLAGS_EXTRA}"; \
+    export LDFLAGS="${BASE_LDFLAGS} ${LDFLAGS_EXTRA}"; \
+    export LDLIBS="-ljemalloc ${LDLIBS_EXTRA}"; \
+    cd /usr/src/openssl; \
+    test -f util/shlib_wrap.sh; \
+    if grep -Fq 'LD_PRELOAD="$LIBCRYPTOSO $LIBSSLSO"' util/shlib_wrap.sh; then \
+        echo "Unexpected generic LD_PRELOAD override in the no-rpath Linux wrapper." >&2; \
+        exit 1; \
+    fi; \
+    if [ "${RUN_TESTS}" = "1" ]; then \
+        export LD_LIBRARY_PATH="/usr/src/openssl${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"; \
+        jemalloc_so="/usr/lib/${multiarch}/libjemalloc.so.2"; \
+        test -r "${jemalloc_so}"; \
+        export LD_PRELOAD="${jemalloc_so}${LD_PRELOAD:+:${LD_PRELOAD}}"; \
+        case ":${LD_PRELOAD}:" in *":${jemalloc_so}:"*) ;; *) echo "jemalloc is not first in LD_PRELOAD" >&2; exit 1 ;; esac; \
+        printf 'OpenSSL test LD_PRELOAD=%s\n' "${LD_PRELOAD}"; \
+        echo "OpenSSL shared-library link interfaces:"; \
+        readelf -d ./libcrypto.so.4 | grep -E 'SONAME|NEEDED'; \
+        readelf -d ./libssl.so.4 | grep -E 'SONAME|NEEDED'; \
+        ldd -r ./libcrypto.so.4; \
+        ldd -r ./libssl.so.4; \
+        printf '%s\n' \
+            '#include <dlfcn.h>' \
+            '#include <stdio.h>' \
+            'int main(int argc, char **argv) {' \
+            '    void *handle;' \
+            '    const char *error;' \
+            '    if (argc != 2) return 64;' \
+            '    handle = dlopen(argv[1], RTLD_GLOBAL | RTLD_LAZY);' \
+            '    if (handle == NULL) {' \
+            '        error = dlerror();' \
+            '        fprintf(stderr, "dlopen(%s) failed: %s\n", argv[1], error ? error : "unknown loader error");' \
+            '        return 1;' \
+            '    }' \
+            '    if (dlclose(handle) != 0) {' \
+            '        error = dlerror();' \
+            '        fprintf(stderr, "dlclose(%s) failed: %s\n", argv[1], error ? error : "unknown loader error");' \
+            '        return 1;' \
+            '    }' \
+            '    return 0;' \
+            '}' > /tmp/forge-dlopen-probe.c; \
+        gcc -O2 -Wall -Wextra -Werror -o /tmp/forge-dlopen-probe /tmp/forge-dlopen-probe.c -ldl; \
+        if ! ./util/shlib_wrap.sh /tmp/forge-dlopen-probe libcrypto.so.4; then \
+            echo "OpenSSL shared-library dlopen probe failed; collecting dynamic-loader diagnostics."; \
+            LD_DEBUG=libs,versions,files ./util/shlib_wrap.sh /tmp/forge-dlopen-probe libcrypto.so.4 \
+                > /tmp/openssl-shlibload.lddebug.log 2>&1 || true; \
+            grep -Ei 'libcrypto|libssl|libjemalloc|not found|undefined symbol|symbol lookup|version .* not found|error|failed|cannot' \
+                /tmp/openssl-shlibload.lddebug.log | tail -n 200 || true; \
+            exit 1; \
+        fi; \
+        if ! ./util/shlib_wrap.sh ./test/shlibloadtest -just_crypto libcrypto.so.4 libssl.so.4; then \
+            echo "OpenSSL upstream shlibloadtest failed after the diagnostic probe passed."; \
+            exit 1; \
+        fi; \
+        if ! make test > /tmp/openssl-test.log 2>&1; then \
+            echo "OpenSSL upstream test suite failed; last 200 test-log lines:" >&2; \
+            tail -n 200 /tmp/openssl-test.log >&2; \
+            exit 1; \
+        fi; \
+        echo "OpenSSL upstream test suite passed."; \
+    fi; \
+    stage=/opt/forge/stage; \
+    development=/opt/forge/artifacts/development; \
+    runtime=/opt/forge/artifacts/runtime; \
+    libdir="/usr/lib/${multiarch}"; \
+    make install_sw install_ssldirs DESTDIR="${stage}"; \
+    mkdir -p "${development}/usr/include" "${development}${libdir}" "${development}/usr/bin" \
+             "${runtime}${libdir}" /opt/forge/licenses/openssl; \
+    cp -a "${stage}/usr/include/openssl" "${development}/usr/include/"; \
+    for path in "${stage}${libdir}"/libcrypto.so* "${stage}${libdir}"/libssl.so* \
+                "${stage}${libdir}/libcrypto.a" "${stage}${libdir}/libssl.a"; do \
+        if [ -e "${path}" ] || [ -L "${path}" ]; then cp -a "${path}" "${development}${libdir}/"; fi; \
+    done; \
+    if [ -d "${stage}${libdir}/pkgconfig" ]; then \
+        mkdir -p "${development}${libdir}/pkgconfig"; \
+        cp -a "${stage}${libdir}/pkgconfig/"*.pc "${development}${libdir}/pkgconfig/"; \
+    fi; \
+    if [ -d "${stage}${libdir}/cmake/OpenSSL" ]; then \
+        mkdir -p "${development}${libdir}/cmake"; \
+        cp -a "${stage}${libdir}/cmake/OpenSSL" "${development}${libdir}/cmake/"; \
+    fi; \
+    for path in "${stage}${libdir}"/libcrypto.so.* "${stage}${libdir}"/libssl.so.*; do \
+        if [ -e "${path}" ] || [ -L "${path}" ]; then cp -a "${path}" "${runtime}${libdir}/"; fi; \
+    done; \
+    if [ -d "${stage}${libdir}/ossl-modules" ]; then \
+        cp -a "${stage}${libdir}/ossl-modules" "${runtime}${libdir}/"; \
+    fi; \
+    mkdir -p "${runtime}/etc/ssl"; \
+    for path in "${stage}/usr/lib/ssl/openssl.cnf" "${stage}/usr/lib/ssl/ct_log_list.cnf"; do \
+        if [ -f "${path}" ]; then cp -a "${path}" "${runtime}/etc/ssl/"; fi; \
+    done; \
+    if [ -x "${stage}/usr/bin/openssl" ]; then cp -a "${stage}/usr/bin/openssl" "${development}/usr/bin/"; fi; \
+    crypto_so="$(find "${stage}${libdir}" -maxdepth 1 -type f -name 'libcrypto.so.*' -print -quit)"; \
+    test -n "${crypto_so}"; \
+    readelf -d "${crypto_so}" | grep -q 'libjemalloc'; \
+    install -m 0644 /usr/src/openssl/LICENSE.txt /opt/forge/licenses/openssl/LICENSE.txt; \
+    json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    cflags_json="$(json_escape "${CFLAGS}")"; \
+    ldflags_json="$(json_escape "${LDFLAGS}")"; \
+    ldlibs_json="$(json_escape "${LDLIBS}")"; \
+    compiler_json="$(json_escape "${compiler}")"; \
+    source_url_json="$(json_escape "${source_url}")"; \
+    configure_options_json="$(json_escape "${OPENSSL_CONFIGURE_OPTIONS}")"; \
+    jemalloc_image_json="$(json_escape "${JEMALLOC_PROVIDER_REF}")"; \
+    printf '{\n  "schemaVersion": 1,\n  "product": "openssl-4",\n  "version": "%s",\n  "source": {"url": "%s", "sha256": "%s"},\n  "target": {"architecture": "%s", "gnuTriplet": "%s", "opensslTarget": "%s", "cpuTarget": "%s"},\n  "dependencies": [{"product": "jemalloc", "image": "%s", "link": "-ljemalloc"}],\n  "artifactInterfaces": {"development": "/opt/forge/artifacts/development", "runtime": "/opt/forge/artifacts/runtime"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "configureOptions": "%s", "cflags": "%s", "ldflags": "%s", "ldlibs": "%s", "testsRun": %s}\n}\n' \
+        "${OPENSSL_VERSION}" "${source_url_json}" "${OPENSSL_SHA256}" \
+        "$(dpkg --print-architecture)" "${host_triple}" "${OPENSSL_TARGET}" "${CPU_TARGET}" \
+        "${jemalloc_image_json}" "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler_json}" \
+        "${configure_options_json}" "${cflags_json}" "${ldflags_json}" "${ldlibs_json}" "${RUN_TESTS}" \
+        > /opt/forge/metadata.json
+
+FROM scratch AS artifact
+ARG OPENSSL_VERSION=4.1.1
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - OpenSSL artifact" \
+      org.opencontainers.image.description="Reusable OpenSSL development and runtime artifact provider" \
+      org.opencontainers.image.version="${OPENSSL_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="openssl-4" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

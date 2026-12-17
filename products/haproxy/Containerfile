@@ -1,0 +1,339 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG RUNTIME_BASE_IMAGE=gcr.io/distroless/cc-debian13@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG HAPROXY_VERSION=3.4.9
+ARG HAPROXY_SHA256=896c55b6029ec2a841617e92a327a335f36a8968e7d51a47eada159673c2f320
+ARG HAPROXY_SOURCE_URL=
+ARG CPU_TARGET=generic
+ARG BUILD_JOBS=1
+ARG RUN_TESTS=1
+
+ARG JEMALLOC_VERSION=5.4.0
+ARG OPENSSL_VERSION=4.1.1
+ARG PCRE2_VERSION=10.49
+ARG LUA_VERSION=5.5.1
+ARG VTEST2_COMMIT=4874ccc1505960b577e11ad175ed3d405ff6bd59
+ARG RUN_REGTESTS=1
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Import the exact dependency interfaces used by this product build.
+COPY --from=jemalloc /artifacts/development/ /
+COPY --from=openssl /artifacts/development/ /
+COPY --from=pcre2 /artifacts/development/ /
+COPY --from=lua /artifacts/development/ /
+COPY --from=openssl /artifacts/development/usr/bin/openssl /usr/local/bin/forge-openssl
+COPY --from=jemalloc /artifacts/runtime/ /
+
+# Runtime interfaces are assembled into the HAProxy runtime artifact.
+COPY --from=jemalloc /artifacts/runtime/ /opt/forge/artifacts/runtime/
+COPY --from=openssl /artifacts/runtime/ /opt/forge/artifacts/runtime/
+
+COPY --from=jemalloc /metadata.json /opt/forge/provider-metadata/jemalloc.json
+COPY --from=openssl /metadata.json /opt/forge/provider-metadata/openssl.json
+COPY --from=pcre2 /metadata.json /opt/forge/provider-metadata/pcre2.json
+COPY --from=lua /metadata.json /opt/forge/provider-metadata/lua.json
+
+COPY --from=jemalloc /licenses/ /opt/forge/licenses/
+COPY --from=openssl /licenses/ /opt/forge/licenses/
+COPY --from=pcre2 /licenses/ /opt/forge/licenses/
+COPY --from=lua /licenses/ /opt/forge/licenses/
+
+# Use the same timestamped Debian snapshot as the dependency providers.
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        curl \
+        git \
+        iproute2 \
+        netcat-openbsd \
+        python3 \
+        socat \
+        zlib1g-dev; \
+    rm -rf /var/lib/apt/lists/*; \
+    ldconfig
+
+# Install OpenSSL runtime configuration and modules after Debian's package manager has finished.
+COPY --from=openssl /artifacts/runtime/ /
+RUN ldconfig
+
+WORKDIR /usr/src
+COPY sources/ /sources/
+
+# Build against the exact provider interfaces and OpenSSL's native QUIC API.
+RUN set -eux; \
+    case "${HAPROXY_VERSION}" in \
+        ''|*[!0-9.]*) echo "Invalid HAPROXY_VERSION: ${HAPROXY_VERSION}" >&2; exit 64 ;; \
+    esac; \
+    case "${CPU_TARGET}" in \
+        ''|*[!A-Za-z0-9._+-]*) echo "Invalid CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; \
+    esac; \
+    case "${BUILD_JOBS}" in \
+        ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; \
+    esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
+    multiarch="$(gcc -print-multiarch)"; \
+    host_triple="$(gcc -dumpmachine)"; \
+    test -n "${multiarch}"; \
+    test -s /usr/include/jemalloc/jemalloc.h; \
+    test -s /usr/include/openssl/ssl.h; \
+    test -s /usr/include/pcre2.h; \
+    test -s /usr/include/pcre2posix.h; \
+    test -s /usr/include/lua5.5/lua.h; \
+    test -s "/usr/lib/${multiarch}/libjemalloc.so.2"; \
+    test -s "/usr/lib/${multiarch}/libssl.so.4"; \
+    test -s "/usr/lib/${multiarch}/libcrypto.so.4"; \
+    test -s "/usr/lib/${multiarch}/libpcre2-8.a"; \
+    test -s "/usr/lib/${multiarch}/libpcre2-posix.a"; \
+    test -s "/usr/lib/${multiarch}/liblua.a"; \
+    test "$(pcre2-config --version)" = "${PCRE2_VERSION}"; \
+    /usr/local/bin/forge-openssl version | grep -F "OpenSSL ${OPENSSL_VERSION} "; \
+    archive="/sources/haproxy-${HAPROXY_VERSION}.tar.gz"; \
+    source_url="${HAPROXY_SOURCE_URL}"; \
+    if [ -z "${source_url}" ]; then \
+        source_url="https://www.haproxy.org/download/3.4/src/haproxy-${HAPROXY_VERSION}.tar.gz"; \
+    fi; \
+    if [ ! -f "${archive}" ]; then \
+        curl --fail --location --retry 3 --output "${archive}.download" "${source_url}"; \
+        mv "${archive}.download" "${archive}"; \
+    fi; \
+    printf '%s  %s\n' "${HAPROXY_SHA256}" "${archive}" | sha256sum --check --status; \
+    mkdir -p /usr/src/haproxy; \
+    tar --extract --gzip --file "${archive}" --directory /usr/src/haproxy --strip-components=1; \
+    cd /usr/src/haproxy; \
+    if ! make -j"${BUILD_JOBS}" \
+        TARGET=linux-glibc \
+        OPT_CFLAGS="-O3" \
+        CFLAGS="-pipe -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/haproxy=." \
+        LDFLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed" \
+        ADDLIB="-ljemalloc" \
+        USE_THREAD=1 \
+        USE_OPENSSL=1 \
+        USE_ECH=1 \
+        USE_QUIC=1 \
+        USE_KTLS=1 \
+        USE_TFO=1 \
+        USE_NS=1 \
+        USE_LINUX_CAP=1 \
+        USE_LINUX_TPROXY=1 \
+        USE_GETADDRINFO=1 \
+        USE_SHM_OPEN=1 \
+        USE_PROMEX=1 \
+        USE_STATIC_PCRE2=1 \
+        USE_PCRE2_JIT=1 \
+        PCRE2_CONFIG=/usr/bin/pcre2-config \
+        USE_LUA=1 \
+        LUA_INC=/usr/include/lua5.5 \
+        LUA_LIB="/usr/lib/${multiarch}" \
+        LUA_LIB_NAME=lua \
+        SSL_INC=/usr/include \
+        SSL_LIB="/usr/lib/${multiarch}" \
+        > /tmp/haproxy-build.log 2>&1; then \
+        echo "HAProxy compilation failed; last 200 build-log lines:" >&2; \
+        tail -n 200 /tmp/haproxy-build.log >&2; \
+        exit 1; \
+    fi; \
+    install -D -m 0755 haproxy /opt/forge/artifacts/runtime/usr/sbin/haproxy; \
+    debug_root=/opt/forge/artifacts/debug; \
+    runtime_root=/opt/forge/artifacts/runtime; \
+    mkdir -p "${debug_root}/usr/sbin"; \
+    objcopy --only-keep-debug "${runtime_root}/usr/sbin/haproxy" "${debug_root}/usr/sbin/haproxy.debug"; \
+    strip --strip-unneeded "${runtime_root}/usr/sbin/haproxy"; \
+    find "${runtime_root}" -type f -name '*.so*' -print > /tmp/forge-runtime-shared-objects.txt; \
+    while IFS= read -r shared_object; do \
+        relative_path="${shared_object#${runtime_root}/}"; \
+        if readelf -SW "${shared_object}" | grep -Eq '[[:space:]]\.debug_'; then \
+            debug_file="${debug_root}/${relative_path}.debug"; \
+            mkdir -p "$(dirname "${debug_file}")"; \
+            objcopy --only-keep-debug "${shared_object}" "${debug_file}"; \
+        fi; \
+        strip --strip-unneeded "${shared_object}"; \
+    done < /tmp/forge-runtime-shared-objects.txt; \
+    rm -f /tmp/forge-runtime-shared-objects.txt; \
+    readelf -d haproxy | grep -q 'NEEDED.*libjemalloc.so.2'; \
+    readelf -d haproxy | grep -q 'NEEDED.*libssl.so.4'; \
+    readelf -d haproxy | grep -q 'NEEDED.*libcrypto.so.4'; \
+    if readelf -d haproxy | grep -Eq 'NEEDED.*lib(pcre2-8|lua5\.5)\.so'; then \
+        echo "PCRE2 and Lua are expected to be statically linked." >&2; exit 1; \
+    fi; \
+    ldd -r haproxy; \
+    ./haproxy -vv > /tmp/haproxy-build-info.txt; \
+    cat /tmp/haproxy-build-info.txt; \
+    grep -F "Built with Lua version : Lua ${LUA_VERSION}" /tmp/haproxy-build-info.txt; \
+    grep -F "Built with PCRE2 version : ${PCRE2_VERSION}" /tmp/haproxy-build-info.txt; \
+    printf '%s\n' 'global' '    maxconn 128' 'defaults' '    mode http' '    timeout connect 5s' '    timeout client 5s' '    timeout server 5s' 'frontend forge_health' '    bind 127.0.0.1:18080' '    http-request return status 200 content-type text/plain string forge-ok' > /tmp/forge-haproxy-smoke.cfg; \
+    if [ "${RUN_TESTS}" = "1" ]; then \
+        ./haproxy -c -f /tmp/forge-haproxy-smoke.cfg; \
+        ./haproxy -db -f /tmp/forge-haproxy-smoke.cfg > /tmp/haproxy-smoke.log 2>&1 & \
+        haproxy_pid="$!"; \
+        cleanup() { kill "${haproxy_pid}" >/dev/null 2>&1 || true; wait "${haproxy_pid}" 2>/dev/null || true; }; \
+        trap cleanup EXIT; \
+        ready=0; \
+        attempt=0; \
+        while [ "${attempt}" -lt 20 ]; do \
+            if curl --fail --silent --show-error --max-time 1 http://127.0.0.1:18080 > /tmp/haproxy-response.txt 2>/dev/null; then ready=1; break; fi; \
+            if ! kill -0 "${haproxy_pid}" 2>/dev/null; then cat /tmp/haproxy-smoke.log >&2; exit 1; fi; \
+            attempt="$((attempt + 1))"; sleep 0.25; \
+        done; \
+        test "${ready}" = "1"; \
+        grep -Fx "forge-ok" /tmp/haproxy-response.txt; \
+        cleanup; trap - EXIT; \
+        echo "HAProxy runtime smoke test passed."; \
+    fi; \
+    mkdir -p /opt/forge/artifacts/runtime/etc/ssl/certs /opt/forge/artifacts/development /opt/forge/licenses/haproxy; \
+    printf 'No development link interface; HAProxy is a runtime product.\n' > /opt/forge/artifacts/development/README.txt; \
+    if [ -d /etc/ssl/certs ]; then cp -a /etc/ssl/certs/. /opt/forge/artifacts/runtime/etc/ssl/certs/; fi; \
+    cp -a /usr/src/haproxy/LICENSE /opt/forge/licenses/haproxy/LICENSE; \
+    cp -a /usr/src/haproxy/doc/gpl.txt /opt/forge/licenses/haproxy/gpl.txt; \
+    cp -a /usr/src/haproxy/doc/lgpl.txt /opt/forge/licenses/haproxy/lgpl.txt; \
+    json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }; \
+    source_url_json="$(json_escape "${source_url}")"; \
+    build_options="TARGET=linux-glibc USE_THREAD=1 USE_OPENSSL=1 USE_ECH=1 USE_QUIC=1 USE_KTLS=1 USE_TFO=1 USE_NS=1 USE_LINUX_CAP=1 USE_LINUX_TPROXY=1 USE_GETADDRINFO=1 USE_SHM_OPEN=1 USE_PROMEX=1 USE_STATIC_PCRE2=1 USE_PCRE2_JIT=1 USE_LUA=1 ADDLIB=-ljemalloc"; \
+    build_options_json="$(json_escape "${build_options}")"; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    compiler_json="$(json_escape "${compiler}")"; \
+    printf '{\n  "schemaVersion": 1,\n  "product": "haproxy",\n  "version": "%s",\n  "source": {"url": "%s", "sha256": "%s"},\n  "target": {"architecture": "%s", "gnuTriplet": "%s", "osTarget": "linux-glibc", "cpuTarget": "%s"},\n  "dependencies": [{"product":"jemalloc","version":"%s"},{"product":"openssl-4","version":"%s"},{"product":"pcre2-static","version":"%s","linkage":"static","width":8,"jit":true},{"product":"lua","version":"%s","linkage":"static"}],\n  "artifactInterfaces": {"runtime": "/opt/forge/artifacts/runtime", "debug": "/opt/forge/artifacts/debug"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "options": "%s", "testsRun": %s, "validation": ["ELF dependency inspection","HAProxy feature inspection","stripped runtime ELF with detached debug symbols","configuration validation","HTTP runtime smoke test"]}\n}\n' \
+        "${HAPROXY_VERSION}" "${source_url_json}" "${HAPROXY_SHA256}" \
+        "$(dpkg --print-architecture)" "${host_triple}" "${CPU_TARGET}" \
+        "${JEMALLOC_VERSION}" "${OPENSSL_VERSION}" "${PCRE2_VERSION}" "${LUA_VERSION}" \
+        "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler_json}" "${build_options_json}" "${RUN_TESTS}" \
+        > /opt/forge/metadata.json
+
+
+# Preserve the one non-glibc system DSO required by HAProxy's ELF closure.
+# Debian's distroless CC base provides glibc, libgcc, and libstdc++; libcrypt1
+# is copied explicitly from this build snapshot to avoid an undeclared lookup.
+RUN set -eux; \
+    multiarch="$(gcc -print-multiarch)"; \
+    source_lib="/usr/lib/${multiarch}/libcrypt.so.1"; \
+    test -s "${source_lib}"; \
+    install -D -m 0644 "${source_lib}" "/opt/forge/system-runtime/usr/lib/${multiarch}/libcrypt.so.1"; \
+    install -d -m 0555 \
+        /opt/forge/system-runtime/etc/haproxy/conf.d \
+        /opt/forge/system-runtime/etc/haproxy/data/acl \
+        /opt/forge/system-runtime/etc/haproxy/data/certs \
+        /opt/forge/system-runtime/etc/haproxy/data/dhparams \
+        /opt/forge/system-runtime/etc/haproxy/data/http \
+        /opt/forge/system-runtime/etc/haproxy/data/lua \
+        /opt/forge/system-runtime/etc/haproxy/data/static \
+        /opt/forge/system-runtime/etc/haproxy/data/subnets \
+        /opt/forge/system-runtime/var/lib/haproxy \
+        /opt/forge/system-runtime/run/atlas/haproxy \
+        /opt/forge/system-runtime/run/atlas/ipc/crowdsec-spoa \
+        /opt/forge/system-runtime/usr/share/atlas/contracts \
+        /opt/forge/system-runtime/usr/share/atlas/capabilities; \
+    chown 65532:990 /opt/forge/system-runtime/run/atlas/haproxy; \
+    chmod 2770 /opt/forge/system-runtime/run/atlas/haproxy; \
+    chown 0:997 /opt/forge/system-runtime/run/atlas/ipc/crowdsec-spoa; \
+    chmod 2770 /opt/forge/system-runtime/run/atlas/ipc/crowdsec-spoa; \
+    readelf -h "/opt/forge/system-runtime/usr/lib/${multiarch}/libcrypt.so.1" >/dev/null
+
+
+
+# Run the upstream HAProxy VTC regression suite in a test-only stage. The
+# pinned VTest2 harness and its build dependencies never enter the product
+# artifact or the distroless runtime image.
+FROM builder AS regression-tests
+ARG BUILD_JOBS=1
+ARG VTEST2_COMMIT=4874ccc1505960b577e11ad175ed3d405ff6bd59
+ARG RUN_REGTESTS=1
+
+RUN set -eux; \
+    case "${VTEST2_COMMIT}" in *[!0-9a-f]*|'') echo "VTEST2_COMMIT must be a full Git SHA" >&2; exit 64 ;; esac; \
+    test "${#VTEST2_COMMIT}" -eq 40; \
+    case "${RUN_REGTESTS}" in 0|1) ;; *) echo "RUN_REGTESTS must be 0 or 1" >&2; exit 64 ;; esac; \
+    git init /usr/src/vtest2; \
+    git -C /usr/src/vtest2 remote add origin https://github.com/varnish/VTest2.git; \
+    git -C /usr/src/vtest2 fetch --depth=1 origin "${VTEST2_COMMIT}"; \
+    git -C /usr/src/vtest2 checkout --detach FETCH_HEAD; \
+    test "$(git -C /usr/src/vtest2 rev-parse HEAD)" = "${VTEST2_COMMIT}"; \
+    if ! make -C /usr/src/vtest2 -j"${BUILD_JOBS}" vtest FLAGS="-O2 -Wall -Werror -Wno-error=deprecated-declarations" > /tmp/vtest2-build.log 2>&1; then \
+        echo "VTest2 build failed; last 160 lines:" >&2; \
+        tail -n 160 /tmp/vtest2-build.log >&2; \
+        exit 1; \
+    fi; \
+    readelf -d /usr/src/vtest2/vtest >/dev/null; \
+    ldd -r /usr/src/vtest2/vtest; \
+    if [ "${RUN_REGTESTS}" = "1" ]; then \
+        if ! ( \
+            cd /usr/src/haproxy; \
+            HAPROXY_PROGRAM=/usr/src/haproxy/haproxy \
+            VTEST_PROGRAM=/usr/src/vtest2/vtest \
+            REGTESTS_TYPES=default,bug,devel,slow \
+            VTEST_TIMEOUT=20 \
+            ./scripts/run-regtests.sh --j "${BUILD_JOBS}" --keep-logs \
+        ) > /tmp/haproxy-regtests.log 2>&1; then \
+            echo "HAProxy upstream regression tests failed; last 300 lines:" >&2; \
+            tail -n 300 /tmp/haproxy-regtests.log >&2; \
+            exit 1; \
+        fi; \
+        regtests_result="passed"; \
+    else \
+        regtests_result="skipped"; \
+    fi; \
+    printf '{\n  "schemaVersion": 1,\n  "harness": "VTest2",\n  "harnessRepository": "https://github.com/varnish/VTest2",\n  "harnessCommit": "%s",\n  "suite": "HAProxy VTC regression tests",\n  "testTypes": ["default", "bug", "devel", "slow"],\n  "result": "%s",\n  "testsRun": %s\n}\n' \
+        "${VTEST2_COMMIT}" "${regtests_result}" "${RUN_REGTESTS}" \
+        > /opt/forge/regression-test-metadata.json
+
+
+FROM scratch AS artifact
+ARG HAPROXY_VERSION=3.4.9
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - HAProxy artifact" \
+      org.opencontainers.image.description="HAProxy binary and runtime dependency interface" \
+      org.opencontainers.image.version="${HAPROXY_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="haproxy" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=regression-tests /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=regression-tests /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=regression-tests /opt/forge/provider-metadata/ /opt/forge/provider-metadata/
+COPY --from=regression-tests /opt/forge/licenses/ /opt/forge/licenses/
+
+COPY --from=regression-tests /opt/forge/regression-test-metadata.json /opt/forge/regression-test-metadata.json
+# Final runtime: a glibc-aware distroless base, with only the product's runtime
+# interface and its explicitly reviewed system-library exception.
+FROM ${RUNTIME_BASE_IMAGE} AS runtime
+ARG HAPROXY_VERSION=3.4.9
+ARG CPU_TARGET=generic
+ARG RUNTIME_BASE_IMAGE
+LABEL org.opencontainers.image.title="System Atlas Factory - HAProxy runtime" \
+      org.opencontainers.image.description="Minimal non-root HAProxy 3.4 runtime" \
+      org.opencontainers.image.version="${HAPROXY_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory" \
+      org.opencontainers.image.base.name="${RUNTIME_BASE_IMAGE}" \
+      io.system-atlas-factory.product="haproxy" \
+      io.system-atlas-factory.layer="edge-command-center" \
+      io.system-atlas-factory.runtime-contract="1.0.0" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+
+COPY --from=artifact /opt/forge/artifacts/runtime/ /
+COPY --from=builder /opt/forge/system-runtime/ /
+COPY --from=artifact /opt/forge/licenses/ /usr/share/licenses/forge/
+COPY --from=artifact /opt/forge/metadata.json /usr/share/forge/metadata.json
+COPY --from=artifact /opt/forge/regression-test-metadata.json /usr/share/forge/regression-test-metadata.json
+COPY --from=artifact /opt/forge/provider-metadata/ /usr/share/forge/provider-metadata/
+COPY --chown=0:0 runtime/haproxy.cfg /etc/haproxy/haproxy.cfg
+COPY --chown=0:0 runtime/nsswitch.conf /etc/nsswitch.conf
+COPY --chown=0:0 runtime/atlas-runtime-contract.v1.json /usr/share/atlas/contracts/haproxy-runtime.v1.json
+COPY --chown=0:0 capabilities/geo-ip-access-policy.v1.json /usr/share/atlas/capabilities/geo-ip-access-policy.v1.json
+
+ENV OPENSSL_CONF=/etc/ssl/openssl.cnf \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_DIR=/etc/ssl/certs
+
+USER 65532:65532
+WORKDIR /etc/haproxy
+EXPOSE 8080/tcp
+STOPSIGNAL SIGUSR1
+ENTRYPOINT ["/usr/sbin/haproxy"]
+CMD ["-W", "-db", "-S", "/run/atlas/haproxy/master.sock,uid,65532,gid,990,mode,660,level,admin", "-f", "/etc/haproxy/haproxy.cfg"]

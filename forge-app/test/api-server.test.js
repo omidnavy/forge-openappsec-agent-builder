@@ -104,7 +104,7 @@ test('API generates a profile-specific reference and builds it through the confi
     const containerfile = await readFile(payload.generation.containerfile, 'utf8');
     const buildScript = await readFile(join(payload.generation.output_directory, 'build.sh'), 'utf8');
     assert.match(containerfile, /ARG CPU_TARGET=haswell/);
-    assert.match(buildScript, /haswell\\) cpu_flags="-march=haswell -mtune=haswell"/);
+    assert.match(buildScript, /haswell\) cpu_flags="-march=haswell -mtune=haswell"/);
     const metadata = JSON.parse(await readFile(payload.generation.metadata_file, 'utf8'));
     assert.equal(metadata.cpu_profile, 'haswell');
   }, {

@@ -210,7 +210,7 @@ This command generates a build context; it does not yet execute an image build. 
 
 ### Local API image generation and building
 
-The authenticated loopback API can perform the same reference generation and Buildx build in one request. The server writes generated contexts only beneath its configured workspace; clients cannot provide output paths or shell commands.
+The authenticated loopback API can perform the same reference generation and image build in one request. Podman is the default engine; the request can select Docker Buildx explicitly. The server writes generated contexts only beneath its configured workspace; clients cannot provide output paths or shell commands.
 
 ```sh
 curl -X POST \

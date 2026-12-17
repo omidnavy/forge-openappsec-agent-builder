@@ -97,8 +97,8 @@ jobs:
             requiredPaths: ['/payload.txt', '/supplement.txt'],
           }, {
             captureFiles: {
-              '/payload.txt': true,
-              '/supplement.txt': true,
+              '/payload.txt': 128,
+              '/supplement.txt': 128,
             },
           });
           assert.equal(rootfs.images.length, 1);

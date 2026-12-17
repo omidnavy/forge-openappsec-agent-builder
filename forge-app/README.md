@@ -25,6 +25,16 @@ The authenticated local API accepts `oci_archive: true` on `POST /v1/images`. It
 
 Forge requires **Node.js 26.15.0 or newer** and Podman for the default image engine. Pass `--engine buildx` to use Docker Buildx instead. The repository-level `.nvmrc` pins the validated Node.js baseline; use it with your Node version manager. CI installs the same exact version.
 
+## Development verification
+
+From the repository root, run the complete syntax checks and test suite with:
+
+```sh
+npm --prefix forge-app run check
+```
+
+Forge has no external npm runtime dependencies; Node.js 26.15.0 or newer is sufficient.
+
 ## Commands
 
 Run from the repository root:

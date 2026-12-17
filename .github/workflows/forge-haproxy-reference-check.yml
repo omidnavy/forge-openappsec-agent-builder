@@ -6,6 +6,7 @@ on:
       - forge-haproxy-reference-check-20261218
     paths:
       - "validation/haproxy/**"
+      - "forge-app/**"
       - ".github/workflows/forge-haproxy-reference-check.yml"
   workflow_dispatch:
 
@@ -34,6 +35,10 @@ jobs:
         with:
           node-version: "26.15.0"
           package-manager-cache: false
+
+      - name: Run full Forge syntax checks and test suite
+        working-directory: forge-app
+        run: npm run check
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -191,6 +196,41 @@ jobs:
           }, null, 2));
           NODE
 
+      - name: Build and verify the generated HAProxy artifact image through Forge
+        shell: bash
+        env:
+          FORGE_HAPROXY_OUTPUT: ${{ runner.temp }}/forge-reference-haproxy
+        run: |
+          set -euo pipefail
+          artifact_image=forge-reference-haproxy-artifact:generic
+          node forge-app/src/cli.js image \
+            --context "$FORGE_HAPROXY_OUTPUT" \
+            --tag "$artifact_image" \
+            --platform "$PLATFORM" \
+            --build-contexts "$RUNNER_TEMP/forge-haproxy-build-contexts.json" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg RUN_TESTS=1 \
+            --build-arg RUN_REGTESTS=1 \
+            --build-arg CPU_TARGET=generic \
+            --build-arg "VTEST2_COMMIT=$(cat products/haproxy/vtest2.lock)" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "RUNTIME_BASE_IMAGE=$(cat products/haproxy/runtime-base.lock)" \
+            --target artifact | tee "$RUNNER_TEMP/forge-haproxy-artifact-build.json"
+
+          docker image inspect "$artifact_image" \
+            --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "io.system-atlas-factory.product"}} {{index .Config.Labels "io.system-atlas-factory.cpu-target"}}' \
+            | grep -Fx 'linux/amd64 haproxy generic'
+
+          artifact_container="$(docker create "$artifact_image" /bin/true)"
+          cleanup() { docker rm -f "$artifact_container" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$artifact_container:/opt/forge/metadata.json" "$RUNNER_TEMP/haproxy-artifact-metadata.json"
+          docker cp "$artifact_container:/opt/forge/regression-test-metadata.json" "$RUNNER_TEMP/haproxy-regression-test-metadata.json"
+          jq -e '.product == "haproxy" and .version == "3.4.9" and .build.testsRun == 1' "$RUNNER_TEMP/haproxy-artifact-metadata.json"
+          jq -e '.suite == "HAProxy VTC regression tests" and .result == "passed" and .testsRun == 1' "$RUNNER_TEMP/haproxy-regression-test-metadata.json"
+          cleanup
+          trap - EXIT
+
       - name: Build the generated HAProxy runtime image through Forge
         shell: bash
         env:
@@ -202,6 +242,13 @@ jobs:
             --tag forge-reference-haproxy:generic \
             --platform "$PLATFORM" \
             --build-contexts "$RUNNER_TEMP/forge-haproxy-build-contexts.json" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg RUN_TESTS=1 \
+            --build-arg RUN_REGTESTS=1 \
+            --build-arg CPU_TARGET=generic \
+            --build-arg "VTEST2_COMMIT=$(cat products/haproxy/vtest2.lock)" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "RUNTIME_BASE_IMAGE=$(cat products/haproxy/runtime-base.lock)" \
             --target runtime | tee "$RUNNER_TEMP/forge-haproxy-build.json"
 
           docker image inspect forge-reference-haproxy:generic \
@@ -255,6 +302,13 @@ jobs:
             --tag forge-reference-haproxy:generic \
             --platform "$PLATFORM" \
             --build-contexts "$RUNNER_TEMP/forge-haproxy-build-contexts.json" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg RUN_TESTS=1 \
+            --build-arg RUN_REGTESTS=1 \
+            --build-arg CPU_TARGET=generic \
+            --build-arg "VTEST2_COMMIT=$(cat products/haproxy/vtest2.lock)" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "RUNTIME_BASE_IMAGE=$(cat products/haproxy/runtime-base.lock)" \
             --target runtime \
             --oci-archive "$FORGE_HAPROXY_ARCHIVE" | tee "$RUNNER_TEMP/forge-haproxy-oci-build.json"
 
@@ -291,8 +345,11 @@ jobs:
           name: forge-reference-haproxy-oci
           path: |
             ${{ runner.temp }}/forge-haproxy-runtime.oci.tar
+            ${{ runner.temp }}/forge-haproxy-artifact-build.json
             ${{ runner.temp }}/forge-haproxy-build.json
             ${{ runner.temp }}/forge-haproxy-oci-build.json
+            ${{ runner.temp }}/haproxy-artifact-metadata.json
+            ${{ runner.temp }}/haproxy-regression-test-metadata.json
             ${{ runner.temp }}/haproxy-build-info.txt
             ${{ runner.temp }}/haproxy-health.txt
           if-no-files-found: error

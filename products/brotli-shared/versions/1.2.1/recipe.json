@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "upstream_version": "1.2.1",
+  "recipe_revision": 1,
+  "source": {
+    "kind": "git",
+    "url": "https://github.com/google/brotli",
+    "revision": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d"
+  },
+  "dependencies": [],
+  "artifact": {
+    "kind": "provider",
+    "name": "brotli-shared",
+    "platforms": [
+      "linux/amd64"
+    ],
+    "interfaces": {
+      "provides": [
+        {
+          "kind": "c-library",
+          "name": "brotli",
+          "version": "1.2.1",
+          "abi": "1",
+          "linkages": [
+            "shared"
+          ],
+          "headers": [
+            "brotli/decode.h",
+            "brotli/encode.h",
+            "brotli/types.h"
+          ],
+          "libraries": [
+            {
+              "name": "brotlicommon",
+              "linkage": "shared",
+              "soname": "libbrotlicommon.so.1"
+            },
+            {
+              "name": "brotlidec",
+              "linkage": "shared",
+              "soname": "libbrotlidec.so.1"
+            },
+            {
+              "name": "brotlienc",
+              "linkage": "shared",
+              "soname": "libbrotlienc.so.1"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "cpu_profiles": [
+    "generic"
+  ],
+  "validation": [
+    "run upstream CMake/CTest suite",
+    "verify shared Brotli library SONAMEs and loader dependencies",
+    "compress and decompress a sample payload with the installed Brotli CLI"
+  ],
+  "build_context": {
+    "containerfile": "Containerfile",
+    "context": ".",
+    "include": [
+      "Containerfile",
+      "source.lock"
+    ],
+    "build_arguments": {
+      "toolchains": [
+        "gcc"
+      ],
+      "cpu_profile": "CPU_TARGET"
+    }
+  }
+}

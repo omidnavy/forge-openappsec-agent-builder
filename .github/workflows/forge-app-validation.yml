@@ -54,7 +54,7 @@ jobs:
         run: node forge-app/scripts/verify-buildkit-oci.js
       - name: Probe all declared CPU targets with GCC, Clang and Rust
         run: node scripts/probe-forge-cpu-targets.js
-      - name: Build real zlib and jemalloc provider artifacts
+      - name: Build real zlib, jemalloc and Brotli provider artifacts
         env:
           FORGE_OUTPUT: ${{ runner.temp }}/forge-provider-builds
         run: |
@@ -67,6 +67,7 @@ jobs:
           gcc_version="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; const report = JSON.parse(readFileSync('compiler-capabilities.json', 'utf8')); process.stdout.write(report.summary.gcc.compiler_version)")"
           node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-zlib-result.json"
           node forge-app/src/cli.js build --product jemalloc --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-jemalloc-result.json"
+          node forge-app/src/cli.js build --product brotli-shared --platform linux/amd64 --cpu-profile generic --toolchain gcc --compiler-version "$gcc_version" --compiler-report compiler-capabilities.json --driver buildx --builder "$builder" --output "$FORGE_OUTPUT" --execute > "$FORGE_OUTPUT-brotli-result.json"
           FORGE_REPRO_FIRST_ZLIB="$FORGE_OUTPUT-zlib-result.json" \
           FORGE_REPRO_FIRST_JEMALLOC="$FORGE_OUTPUT-jemalloc-result.json" \
           FORGE_REPRO_OUTPUT="$RUNNER_TEMP/forge-provider-repro-builds" \
@@ -80,7 +81,7 @@ jobs:
       - name: Upload real provider OCI artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: forge-zlib-jemalloc-provider-artifacts
+          name: forge-zlib-jemalloc-brotli-provider-artifacts
           path: ${{ runner.temp }}/forge-provider-builds/artifacts
           if-no-files-found: error
           retention-days: 7

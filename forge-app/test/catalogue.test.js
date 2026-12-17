@@ -189,8 +189,8 @@ test('catalogue reports a symlinked product manifest as invalid, not legacy', as
 
 test('repository catalogue recognizes the first real provider manifests', async () => {
   const catalogue = await loadProductCatalogue();
-  assert.equal(catalogue.total, 23);
-  assert.equal(catalogue.manifestCount, 2);
+  assert.equal(catalogue.total, 24);
+  assert.equal(catalogue.manifestCount, 3);
   assert.equal(catalogue.legacyCount, 21);
   assert.equal(catalogue.invalidCount, 0);
   const product = catalogue.products.find((item) => item.id === 'zlib-shared');
@@ -213,6 +213,22 @@ test('repository catalogue recognizes the first real provider manifests', async 
     kind: 'c-library', name: 'jemalloc', version: '5.4.0', abi: '2',
     linkages: ['shared'], headers: ['jemalloc/jemalloc.h'],
     libraries: [{ name: 'jemalloc', linkage: 'shared', soname: 'libjemalloc.so.2' }],
+  });
+  const brotli = catalogue.products.find((item) => item.id === 'brotli-shared');
+  assert.equal(brotli.status, 'valid');
+  assert.equal(brotli.manifest.id, 'brotli-shared');
+  assert.equal(brotli.versions[0].version, '1.2.1');
+  assert.equal(brotli.versions[0].status, 'valid');
+  assert.deepEqual(brotli.versions[0].data.dependencies, []);
+  assert.deepEqual(brotli.versions[0].data.artifact.interfaces.provides[0], {
+    kind: 'c-library', name: 'brotli', version: '1.2.1', abi: '1',
+    linkages: ['shared'],
+    headers: ['brotli/decode.h', 'brotli/encode.h', 'brotli/types.h'],
+    libraries: [
+      { name: 'brotlicommon', linkage: 'shared', soname: 'libbrotlicommon.so.1' },
+      { name: 'brotlidec', linkage: 'shared', soname: 'libbrotlidec.so.1' },
+      { name: 'brotlienc', linkage: 'shared', soname: 'libbrotlienc.so.1' },
+    ],
   });
 });
 

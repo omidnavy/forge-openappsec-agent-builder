@@ -1,0 +1,71 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG CPU_TARGET=generic
+ARG BUILD_JOBS=4
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends build-essential ca-certificates cmake git jq pkg-config; \
+    rm -rf /var/lib/apt/lists/*
+COPY source.lock /usr/share/forge/source.lock
+RUN set -eux; \
+    case "${CPU_TARGET}" in generic) cpu_flags="-march=x86-64 -mtune=generic" ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
+    case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    source_commit="$(jq -er '.source.commit' /usr/share/forge/source.lock)"; \
+    mkdir -p /usr/src/brotli; \
+    git -C /usr/src/brotli init -q; \
+    git -C /usr/src/brotli remote add origin https://github.com/google/brotli; \
+    git -C /usr/src/brotli fetch --quiet --depth=1 origin refs/tags/v1.2.1; \
+    git -C /usr/src/brotli checkout --quiet --detach FETCH_HEAD; \
+    test "$(git -C /usr/src/brotli rev-parse HEAD)" = "$source_commit"; \
+    cflags="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 $cpu_flags"; \
+    cmake -S /usr/src/brotli -B /usr/src/brotli-build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_FLAGS_RELEASE="$cflags" \
+      -DCMAKE_INSTALL_PREFIX=/usr/local/openresty/brotli \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_INSTALL_RPATH=/usr/local/openresty/brotli/lib \
+      -DBUILD_SHARED_LIBS=ON \
+      -DBROTLI_BUILD_TOOLS=ON \
+      -DBROTLI_BUILD_FOR_PACKAGE=OFF \
+      -DBROTLI_DISABLE_TESTS=OFF; \
+    cmake --build /usr/src/brotli-build --parallel "${BUILD_JOBS}"; \
+    ctest --test-dir /usr/src/brotli-build --output-on-failure; \
+    cmake --install /usr/src/brotli-build --prefix /usr/local/openresty/brotli --strip; \
+    dev=/opt/forge/artifacts/development; run=/opt/forge/artifacts/runtime; \
+    mkdir -p "$dev/usr/local/openresty/brotli" "$run/usr/local/openresty/brotli/lib" /opt/forge/licenses/brotli; \
+    cp -a /usr/local/openresty/brotli/include "$dev/usr/local/openresty/brotli/"; \
+    mkdir -p "$dev/usr/local/openresty/brotli/lib"; \
+    if [ -d /usr/local/openresty/brotli/lib/pkgconfig ]; then cp -a /usr/local/openresty/brotli/lib/pkgconfig "$dev/usr/local/openresty/brotli/lib/"; fi; \
+    mkdir -p "$dev/usr/local/openresty/brotli/lib/pkgconfig"; \
+    cp -a /usr/local/openresty/brotli/bin "$dev/usr/local/openresty/brotli/"; \
+    cp -a /usr/local/openresty/brotli/lib/libbrotli*.so* "$run/usr/local/openresty/brotli/lib/"; \
+    for lib in "$run"/usr/local/openresty/brotli/lib/libbrotli*.so.*; do test -s "$lib"; readelf -d "$lib" | grep -q SONAME; LD_LIBRARY_PATH="$run/usr/local/openresty/brotli/lib" ldd -r "$lib"; done; \
+    /usr/local/openresty/brotli/bin/brotli --version; \
+    printf "System Atlas Brotli provider smoke\n" > /tmp/brotli-input.txt; \
+    /usr/local/openresty/brotli/bin/brotli -q 6 -o /tmp/brotli-input.br /tmp/brotli-input.txt; \
+    /usr/local/openresty/brotli/bin/brotli -d -o /tmp/brotli-output.txt /tmp/brotli-input.br; \
+    cmp /tmp/brotli-input.txt /tmp/brotli-output.txt; \
+    install -m 0644 /usr/src/brotli/LICENSE /opt/forge/licenses/brotli/LICENSE; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    jq --arg compiler "$compiler" --arg cpu "$CPU_TARGET" --arg flags "$cflags" \
+      '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"ctest"}}' \
+      /usr/share/forge/source.lock > /opt/forge/metadata.json; \
+    cp /usr/share/forge/source.lock /opt/forge/source.lock
+FROM scratch AS artifact
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - shared Brotli provider" \
+      org.opencontainers.image.description="Source-built Brotli 1.2.1 shared encoder and decoder libraries" \
+      org.opencontainers.image.version="1.2.1" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="brotli-shared" io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

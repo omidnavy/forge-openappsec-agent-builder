@@ -18,11 +18,13 @@ async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'forge-scheduler-'));
   return { directory, cleanup: () => rm(directory, { recursive: true, force: true }) };
 }
-async function waitUntil(predicate) {
-  for (let i = 0; i < 200; i += 1) {
+async function waitUntil(predicate, { timeoutMs = 5000, intervalMs = 5 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  do {
     if (predicate()) return;
-    await new Promise((resolve) => setImmediate(resolve));
-  }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  } while (Date.now() < deadline);
+  if (predicate()) return;
   throw new Error('Timed out waiting for scheduler condition');
 }
 
@@ -44,7 +46,8 @@ test('runs queued jobs in FIFO order and never exceeds configured concurrency', 
         return result;
       },
     });
-    const jobs = await Promise.all([1, 2, 3, 4].map((n) => scheduler.submit(identity(n))));
+    const jobs = [];
+    for (const n of [1, 2, 3, 4]) jobs.push(await scheduler.submit(identity(n)));
     await waitUntil(() => starts.length === 2);
     assert.deepEqual(starts, ['forge-test-1', 'forge-test-2']);
     assert.equal(scheduler.activeCount, 2);

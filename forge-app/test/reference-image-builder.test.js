@@ -81,6 +81,7 @@ test('accepts a selected Dockerfile target and push output mode', async () => {
       buildContexts: {
         runtime: 'docker-image://localhost/forge/runtime:1.0-generic',
         'runtime-dev': data.runtime,
+        spoa: data.runtime,
       },
     });
     assert.equal(invocation.target, 'artifact');

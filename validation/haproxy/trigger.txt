@@ -1,0 +1,1 @@
+Temporary validation marker for the Forge-generated HAProxy reference build.

@@ -1,0 +1,312 @@
+name: Forge generated HAProxy reference acceptance
+
+on:
+  push:
+    branches:
+      - forge-haproxy-reference-check-20261218
+    paths:
+      - "validation/haproxy/**"
+      - ".github/workflows/forge-haproxy-reference-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-haproxy-reference-check-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generated-haproxy:
+    name: Generate and build HAProxy from its reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PLATFORM: linux/amd64
+      BUILD_JOBS: "4"
+      DEBIAN_SNAPSHOT: "20261209T000000Z"
+    steps:
+      - name: Check out validation snapshot
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.0"
+          package-manager-cache: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Verify runner and pinned reference inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "x86_64"
+          node --version
+          test "$(cat products/haproxy/runtime-base.lock)" = "$(sed -n 's/^ARG RUNTIME_BASE_IMAGE=//p' products/haproxy/Containerfile)"
+          test "$(cat products/haproxy/vtest2.lock)" = "$(sed -n 's/^ARG VTEST2_COMMIT=//p' products/haproxy/Containerfile)"
+          docker pull --platform "$PLATFORM" "$(cat products/haproxy/runtime-base.lock)"
+
+      - name: Build jemalloc 5.4.0 provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --pull --platform "$PLATFORM" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --tag localhost/forge/jemalloc:5.4.0-generic \
+            --file products/jemalloc/Containerfile products/jemalloc/
+
+      - name: Export jemalloc development interface for OpenSSL
+        shell: bash
+        run: |
+          set -euo pipefail
+          destination="$RUNNER_TEMP/forge-jemalloc-development"
+          mkdir -p "$destination"
+          container_id="$(docker create localhost/forge/jemalloc:5.4.0-generic /bin/true)"
+          trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+          docker cp "$container_id:/opt/forge/artifacts/development/." "$destination/"
+          test -s "$destination/usr/include/jemalloc/jemalloc.h"
+          jemalloc_so="$(find "$destination" -type f -name 'libjemalloc.so.2' -print -quit)"
+          test -n "$jemalloc_so"
+          readelf -d "$jemalloc_so" | grep -q 'SONAME.*libjemalloc'
+          docker rm "$container_id" >/dev/null
+          trap - EXIT
+          echo "JEMALLOC_BUILD_CONTEXT=$destination" >> "$GITHUB_ENV"
+
+      - name: Build OpenSSL 4.1.1 provider against jemalloc
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --platform "$PLATFORM" \
+            --build-context jemalloc="$JEMALLOC_BUILD_CONTEXT" \
+            --build-arg JEMALLOC_PROVIDER_REF=localhost/forge/jemalloc:5.4.0-generic \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --tag localhost/forge/openssl-4:4.1.1-generic \
+            --file products/openssl-4/Containerfile products/openssl-4/
+
+      - name: Build PCRE2 10.49 static/JIT provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --pull --platform "$PLATFORM" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --build-arg PCRE2_ENABLE_JIT=yes \
+            --tag localhost/forge/pcre2-static:10.49-generic-jit \
+            --file products/pcre2-static/Containerfile products/pcre2-static/
+
+      - name: Build Lua 5.5.1 static provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --pull --platform "$PLATFORM" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --tag localhost/forge/lua:5.5.1-generic \
+            --file products/lua/Containerfile products/lua/
+
+      - name: Export the four provider interfaces as named contexts
+        shell: bash
+        run: |
+          set -euo pipefail
+          context_root="$RUNNER_TEMP/forge-haproxy-provider-contexts"
+          mkdir -p "$context_root"
+
+          export_provider_context() {
+            local name="$1"
+            local image="$2"
+            local context="$context_root/$name"
+            local container_id
+            mkdir -p "$context/artifacts" "$context/licenses"
+            container_id="$(docker create "$image" /bin/true)"
+            docker cp "$container_id:/opt/forge/artifacts/." "$context/artifacts/"
+            docker cp "$container_id:/opt/forge/metadata.json" "$context/metadata.json"
+            docker cp "$container_id:/opt/forge/licenses/." "$context/licenses/"
+            docker rm "$container_id" >/dev/null
+            test -s "$context/metadata.json"
+          }
+
+          export_provider_context jemalloc localhost/forge/jemalloc:5.4.0-generic
+          export_provider_context openssl localhost/forge/openssl-4:4.1.1-generic
+          export_provider_context pcre2 localhost/forge/pcre2-static:10.49-generic-jit
+          export_provider_context lua localhost/forge/lua:5.5.1-generic
+
+          CONTEXT_ROOT="$context_root" node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+          const root = process.env.CONTEXT_ROOT;
+          const contexts = {
+            jemalloc: root + '/jemalloc',
+            openssl: root + '/openssl',
+            pcre2: root + '/pcre2',
+            lua: root + '/lua',
+          };
+          await writeFile(process.env.RUNNER_TEMP + '/forge-haproxy-build-contexts.json',
+            JSON.stringify(contexts, null, 2) + '\n', { flag: 'wx' });
+          NODE
+
+      - name: Generate the generic HAProxy reference with Forge
+        shell: bash
+        env:
+          FORGE_HAPROXY_OUTPUT: ${{ runner.temp }}/forge-reference-haproxy
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate \
+            --product haproxy \
+            --cpu-profile generic \
+            --output "$FORGE_HAPROXY_OUTPUT"
+
+          FORGE_HAPROXY_OUTPUT="$FORGE_HAPROXY_OUTPUT" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { findRequiredNamedBuildContexts } from './forge-app/src/reference-image-builder.js';
+
+          const root = process.env.FORGE_HAPROXY_OUTPUT;
+          const containerfile = await readFile(root + '/Containerfile', 'utf8');
+          const metadata = JSON.parse(await readFile(root + '.forge-generation.json', 'utf8'));
+          assert.match(containerfile, /^ARG CPU_TARGET=generic$/m);
+          assert.match(containerfile, /OPT_CFLAGS="-O3 -march=x86-64 -mtune=generic"/);
+          assert.deepEqual(findRequiredNamedBuildContexts(containerfile), [
+            'jemalloc', 'lua', 'openssl', 'pcre2',
+          ]);
+          assert.equal(metadata.product, 'haproxy');
+          assert.equal(metadata.cpu_profile, 'generic');
+          assert.ok(metadata.changed_files.some(file => file.path === 'Containerfile'));
+          console.log(JSON.stringify({
+            product: metadata.product,
+            cpu_profile: metadata.cpu_profile,
+            generated_containerfile_sha256: metadata.generated_containerfile_sha256,
+            changed_files: metadata.changed_files,
+            required_contexts: findRequiredNamedBuildContexts(containerfile),
+          }, null, 2));
+          NODE
+
+      - name: Build the generated HAProxy runtime image through Forge
+        shell: bash
+        env:
+          FORGE_HAPROXY_OUTPUT: ${{ runner.temp }}/forge-reference-haproxy
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js image \
+            --context "$FORGE_HAPROXY_OUTPUT" \
+            --tag forge-reference-haproxy:generic \
+            --platform "$PLATFORM" \
+            --build-contexts "$RUNNER_TEMP/forge-haproxy-build-contexts.json" \
+            --target runtime | tee "$RUNNER_TEMP/forge-haproxy-build.json"
+
+          docker image inspect forge-reference-haproxy:generic \
+            --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "io.system-atlas-factory.product"}} {{index .Config.Labels "io.system-atlas-factory.cpu-target"}} {{.Config.User}}' \
+            | grep -Fx 'linux/amd64 haproxy generic 65532:65532'
+
+          docker run --rm --entrypoint /usr/sbin/haproxy \
+            forge-reference-haproxy:generic -vv > "$RUNNER_TEMP/haproxy-build-info.txt"
+          grep -F 'Built with SSL library version : OpenSSL 4.1.1' "$RUNNER_TEMP/haproxy-build-info.txt"
+          grep -F 'Built with Lua version : Lua 5.5.1' "$RUNNER_TEMP/haproxy-build-info.txt"
+          grep -F 'Built with PCRE2 version : 10.49' "$RUNNER_TEMP/haproxy-build-info.txt"
+
+          docker run --rm --entrypoint /usr/sbin/haproxy \
+            forge-reference-haproxy:generic -c -f /etc/haproxy/haproxy.cfg
+
+      - name: Smoke-test the non-root read-only HAProxy runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=forge-haproxy-reference-smoke
+          cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run --detach --name "$name" \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --tmpfs /run/atlas/haproxy:rw,nosuid,nodev,noexec,size=8m,uid=65532,gid=990,mode=2770 \
+            --group-add 990 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --publish 18081:8080 \
+            forge-reference-haproxy:generic
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 1 http://127.0.0.1:18081 > "$RUNNER_TEMP/haproxy-health.txt" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          grep -Fx 'forge-ok' "$RUNNER_TEMP/haproxy-health.txt"
+          docker stop --time 10 "$name"
+
+      - name: Export and verify the generated HAProxy OCI archive through Forge
+        shell: bash
+        env:
+          FORGE_HAPROXY_OUTPUT: ${{ runner.temp }}/forge-reference-haproxy
+          FORGE_HAPROXY_ARCHIVE: ${{ runner.temp }}/forge-haproxy-runtime.oci.tar
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js image \
+            --context "$FORGE_HAPROXY_OUTPUT" \
+            --tag forge-reference-haproxy:generic \
+            --platform "$PLATFORM" \
+            --build-contexts "$RUNNER_TEMP/forge-haproxy-build-contexts.json" \
+            --target runtime \
+            --oci-archive "$FORGE_HAPROXY_ARCHIVE" | tee "$RUNNER_TEMP/forge-haproxy-oci-build.json"
+
+          FORGE_HAPROXY_ARCHIVE="$FORGE_HAPROXY_ARCHIVE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const archive = process.env.FORGE_HAPROXY_ARCHIVE;
+          const result = await inspectOciRootfsFile(archive, {
+            requiredPaths: [
+              'usr/sbin/haproxy',
+              'etc/haproxy/haproxy.cfg',
+              'usr/share/forge/metadata.json',
+            ],
+          });
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          assert.equal(result.verified_layer_count, result.images[0].layers.length);
+          console.log(JSON.stringify({
+            status: 'verified',
+            archive,
+            images: result.image_count,
+            layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+          }, null, 2));
+          NODE
+
+      - name: Upload generated HAProxy OCI archive and build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-reference-haproxy-oci
+          path: |
+            ${{ runner.temp }}/forge-haproxy-runtime.oci.tar
+            ${{ runner.temp }}/forge-haproxy-build.json
+            ${{ runner.temp }}/forge-haproxy-oci-build.json
+            ${{ runner.temp }}/haproxy-build-info.txt
+            ${{ runner.temp }}/haproxy-health.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Write acceptance summary
+        shell: bash
+        run: |
+          {
+            echo "## Generated HAProxy reference acceptance"
+            echo
+            echo "- Forge generated the generic HAProxy Containerfile from the source reference."
+            echo "- Forge built the runtime target with all four validated named provider contexts."
+            echo "- HAProxy 3.4.9 reported the expected OpenSSL 4.1.1, Lua 5.5.1 and PCRE2 10.49 integrations."
+            echo "- Non-root read-only runtime health smoke passed."
+            echo "- Forge exported and verified a linux/amd64 OCI archive."
+          } >> "$GITHUB_STEP_SUMMARY"

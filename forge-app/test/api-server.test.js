@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { startForgeApiServer } from '../src/api-server.js';
 
@@ -221,6 +222,16 @@ test('API returns the generated reference location when the requested image buil
   }, {
     imageBuilderImpl: async () => { throw new Error('Podman image build failed (exit code 1)'); },
   });
+});
+
+test('API refuses a workspace inside the source products directory before creating it', async () => {
+  const testDirectory = dirname(fileURLToPath(import.meta.url));
+  const workspace = join(resolve(testDirectory, '../../products'), '.forge-api-unsafe-workspace');
+  await assert.rejects(
+    startForgeApiServer({ workspaceDirectory: workspace, token: TOKEN, port: 0 }),
+    /outside the source products directory/
+  );
+  await assert.rejects(access(workspace), { code: 'ENOENT' });
 });
 
 test('API refuses a symlink as the configured workspace', async () => {

@@ -128,6 +128,7 @@ test('generate creates every valid reference in its own output directory when pr
       await mkdir(productRoot, { recursive: true });
       await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\n');
     }
+    await mkdir(join(productsRoot, 'not-a-reference'), { recursive: true });
     const result = spawnSync(process.execPath, [
       cli,
       'generate',
@@ -142,6 +143,8 @@ test('generate creates every valid reference in its own output directory when pr
     const summary = JSON.parse(result.stdout);
     assert.equal(summary.cpu_profile, 'generic');
     assert.equal(summary.total, 2);
+    assert.deepEqual(summary.skipped_invalid, []);
+    assert.deepEqual(summary.skipped_without_containerfile, ['not-a-reference']);
     assert.deepEqual(summary.generated.map((item) => item.product), ['alpha', 'beta']);
     for (const product of ['alpha', 'beta']) {
       const containerfile = await readFile(join(output, product, 'Containerfile'), 'utf8');

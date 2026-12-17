@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { resolve } from 'node:path';
 import { getJob, listJobs, requestJobCancellation } from './job-store.js';
 import { createBuildPlan } from './build-planner.js';
 import { loadProductCatalogue } from './catalogue.js';
@@ -267,8 +268,7 @@ async function handleRequest(request, response, storeDirectory, expectedDigest) 
     let plan;
     try {
       plan = await prepareApiBuildPlan(input);
-    } catch (error) {
-      process.stderr.write('Forge API plan preparation diagnostic: ' + String(error?.message || 'unknown error') + String.fromCharCode(10));
+    } catch {
       sendJson(response, 422, { error: { code: 'PLAN_REJECTED', message: 'The requested build plan could not be validated.' } });
       return;
     }

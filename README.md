@@ -26,7 +26,6 @@ node forge-app/src/cli.js generate \
   --output ./generated/zlib
 
 node forge-app/src/cli.js image \
-  --engine podman \
   --context ./generated/zlib \
   --tag local/forge/zlib-shared:generic \
   --oci-archive ./dist/zlib-shared-generic.oci.tar

@@ -55,7 +55,7 @@ Commands:
   cpu-check   Check a complete runtime CPU/OS-state report against a profile
   context     Inspect or snapshot a declared product build context
   generate    Create a CPU-profiled copy of an existing reference build context
-  image       Build, load, push or export a generated reference image with Podman or Docker Buildx
+  image       Build, load, push or export a generated reference image (Podman default; --engine buildx selects Docker Buildx)
   render      Snapshot a context and render validated Containerfile ARG values
   build       Prepare a BuildKit OCI build; execute only with --execute
   jobs        Inspect durable build-job records or request local cancellation

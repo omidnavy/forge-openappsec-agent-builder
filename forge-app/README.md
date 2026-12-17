@@ -1,245 +1,97 @@
 # Forge application
 
-Forge is a Node.js Containerfile-and-image factory. Its primary workflow starts from the existing, working product references, creates a separate CPU-profiled build context, and builds an image from that reference. The manifest-backed planner and richer artifact services remain available as supporting capabilities.
+Forge is a small Node.js CLI and local API for producing CPU-profiled build contexts and images from the existing product references.
 
-## Primary reference workflow
+## Requirements
 
-The reference workflow is intentionally direct: generate a separate CPU-profiled copy of an existing product reference, then build it as an OCI archive.
+- Node.js 26.15.0 or newer.
+- Podman for the default image engine, or Docker Buildx when selected explicitly.
+- A Linux x86-64 build host for the current reference corpus.
 
-```sh
-mkdir -p ./generated ./dist
-node forge-app/src/cli.js generate --product zlib-shared --cpu-profile generic --output ./generated/zlib
-node forge-app/src/cli.js image \
-  --context ./generated/zlib \
-  --tag local/forge/zlib-shared:generic \
-  --oci-archive ./dist/zlib-shared-generic.oci.tar
-```
+## Generate a reference
 
-To generate every valid reference into its own product subdirectory, omit `--product`:
-
-```sh
-node forge-app/src/cli.js generate --cpu-profile generic --output ./generated/all
-```
-
-Supplying `--product ID` keeps the single-product behavior and writes directly to the requested output directory. Invalid catalogue entries and product directories without a regular top-level `Containerfile` are reported in the batch result and skipped.
-
-The OCI export is checked before Forge reports success. Forge verifies the OCI layout, referenced blob digests, image-layer DiffIDs, and the linux/amd64 image configuration. The output path must be in an existing directory and must not already exist. By default, `image` uses Podman and leaves the result in local container storage; `--push` publishes it to a registry. Use `--engine buildx` to select Docker Buildx instead. These output modes are mutually exclusive.
-
-The `image` command also accepts repeatable `--build-arg NAME=VALUE` options for product build controls such as parallel job count or a pinned package snapshot. Forge validates the argument names, rejects duplicate names, and passes each value to Podman or Buildx as a separate argument; values are never evaluated by a shell. The authenticated API intentionally does not expose arbitrary build arguments.
-
-The authenticated local API accepts `oci_archive: true` on `POST /v1/images`. It chooses the archive path inside the configured workspace; clients cannot provide arbitrary filesystem output paths. The response includes the archive path and verification evidence.
-
-## Runtime requirement
-
-Forge requires **Node.js 26.15.0 or newer** and Podman for the default image engine. Pass `--engine buildx` to use Docker Buildx instead. The repository-level `.nvmrc` pins the validated Node.js baseline; use it with your Node version manager. CI installs the same exact version.
-
-## Development verification
-
-From the repository root, run the complete syntax checks and test suite with:
-
-```sh
-npm --prefix forge-app run check
-```
-
-Forge has no external npm runtime dependencies; Node.js 26.15.0 or newer is sufficient.
-
-## Commands
-
-Run from the repository root:
-
-```sh
-node forge-app/src/cli.js --help
-node forge-app/src/cli.js doctor
-node forge-app/src/cli.js catalogue
-node forge-app/src/cli.js profiles --json
-node forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json
-node forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
-node forge-app/src/cli.js context --product zlib-shared --output ./generated/zlib-1.4
-node forge-app/src/cli.js render --product jemalloc --cpu-profile generic --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --output ./generated/jemalloc-5.4.0
-node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --driver buildctl --output ./generated/builds
-node forge-app/src/cli.js build --product zlib-shared --platform linux/amd64 --toolchain gcc --compiler-version GCC_VERSION --compiler-report compiler-capabilities.json --driver buildctl --output ./generated/builds --execute
-```
-
-The `context` command creates a deterministic, byte-preserving snapshot of a recipe's declared build context. It writes the Containerfile and included files plus `forge-build-context.json` with per-file hashes and a context digest. It rejects symlinks, unsafe paths and output directories inside the source product. The `render` command additionally validates exact compiler capability evidence and emits `forge-build-args.json` containing only recipe-mapped Containerfile ARG values. Every mapped ARG must exist in the inspected Containerfile; unsupported toolchains are rejected, optimized profiles require an explicit compiler-flags ARG mapping, and the original Containerfile is never rewritten.
-
-A dry-run plan requires a compiler capability report generated by the Forge compiler probe. The CLI inspects every selected recipe's declared build context and includes its digest and Containerfile hash in that product's build identity:
-
-```sh
-node scripts/probe-forge-cpu-targets.js
-node forge-app/src/cli.js plan \
-  --product zlib-shared \
-  --platform linux/amd64 \
-  --cpu-profile generic \
-  --toolchain gcc \
-  --compiler-version "GCC version string from compiler-capabilities.json" \
-  --compiler-report compiler-capabilities.json
-```
-
-The example illustrates the CLI shape; use an exact compiler version copied from the report. The planner does not build, publish, or execute artifacts. Every returned plan has `executable: false`.
-
-
-
-## Deterministic build-context snapshots
-
-Version recipes may declare `build_context` with a Containerfile path, context root, and explicit included files/directories. The core `createBuildContextSnapshot` service produces a byte-preserving standalone snapshot, preserves file modes, rejects symlinks and unsafe paths, and emits `forge-build-context.json` with per-file SHA-256 values and a deterministic context digest. It does not rewrite Containerfile instructions. The separate renderer emits structured JSON only for recipe-mapped ARGs verified against the inspected Containerfile.
-
-## Runtime CPU and OS-state compatibility
-
-The `cpu-check` command evaluates a native runtime capability report against one exact Forge CPU profile:
-
-```sh
-node forge-app/src/cli.js cpu-probe --output runtime-cpu-report.json
-node forge-app/src/cli.js cpu-check --profile haswell --report runtime-cpu-report.json
-```
-
-The version-1 report is JSON with `schema_version: 1`, `architecture: "x86_64"`, `coverage: "all-process-available-logical-cpus"`, an `available_cpu_ids` array listing every logical CPU in the process's current Linux affinity mask, and a `cpus` array with exactly one record for each listed ID. This is deliberately scoped to CPUs the process can run on (including container cpusets), not a claim about every host CPU. Every logical-CPU entry supplies its numeric `logical_id`, normalized `vendor` (`intel` or `amd`), complete CPUID feature-name array, and hexadecimal `xcr0` value. The report schema rejects unknown fields, duplicate IDs/features, malformed values, and any mismatch between the declared process-available CPU set and observed records. AMX profiles additionally require `amx_tile_permission: true` in every CPU record. Linux reports this as a thread permission; the native collector records the same current thread permission while pinned to each logical CPU, without requesting it. Forge checks every reported logical CPU, rejects vendor mismatches, verifies the profile's minimum feature set, and checks OS-enabled XCR0 state for AVX, AVX-512 and AMX. This deliberately catches heterogeneous-core systems where only some cores satisfy the selected profile.
-
-Exit codes: `0` compatible, `3` incompatible, `4` unknown/incomplete evidence, and `1` for malformed command input or unreadable JSON. Missing or partial evidence is never treated as compatible. `cpu-probe` now builds and runs a small Linux x86-64 native helper, pins its thread to every process-available logical CPU, reads that CPU's kernel-exposed CPUID feature flags from `/proc/cpuinfo`, executes XGETBV when OSXSAVE is available, and queries the thread's current Linux AMX tile-data permission without requesting or changing it. It requires a working C compiler (`CC` or `cc`) and Linux affinity/arch_prctl support. Collection fails closed if any allowed CPU cannot be pinned or matched to a `/proc/cpuinfo` record. The report describes the process's current affinity mask at collection time; it does not claim visibility of CPUs outside a container/cgroup cpuset. Deployment-time enforcement remains future work.
-
-## Provider interfaces
-
-A provider recipe declares the interfaces it exports under `artifact.interfaces.provides`. A consumer declares its required interface on the dependency edge. The current first interface contract is a C library:
-
-- interface kind and name;
-- interface version and ABI identifier;
-- supported linkages;
-- public headers;
-- linker library name and SONAME.
-
-The planner compares the consumer requirement with the provider declaration. Missing declarations leave the plan provisional; version, ABI, linkage, header, or library mismatches fail planning. A matching declaration makes the dependency plan eligible for `ready`, but does not prove that a future built artifact actually contains those files. Builder-side artifact inspection and runtime compatibility checks are still required; the `cpu-check` assessor now validates complete per-logical-CPU CPUID feature and XCR0 evidence, including hybrid-core differences and AMX tile permission.
-
-The initial manifest-backed examples now declare shared C-library interfaces for `zlib-shared` 1.4 and `jemalloc` 5.4.0.
-
-## Artifact handoff manifests
-
-After each successful BuildKit export, Forge writes a deterministic `<product>-<build-identity>.artifact.json` sidecar and a `.sha256` checksum for that manifest. The record captures the pinned source declaration, upstream version and recipe revision, platform, CPU profile, exact compiler target/arguments, planned and resolved build identities, dependency artifact digests, OCI archive checksum and size, OCI manifest/layout digests, and validation evidence. Dependency records use the actual provider outputs handed to BuildKit, not only planned identities. Recipes may pin `source_date_epoch`; when present, Forge passes it to BuildKit and enables `rewrite-timestamp=true` on OCI export, making image metadata and layer file timestamps reproducible. The epoch is part of the planned build identity and artifact manifest. Signing, provenance attestation, builder-version/settings identity, and publication remain future work.
-
-## Current implementation boundary
-
-Implemented: product/recipe schemas, catalogue validation, CPU profile catalogue, compiler capability assessment, exact-version dependency graph resolution, and non-executing compatibility-aware planning.
-
-Implemented: deterministic, byte-preserving build-context snapshots with SHA-256 manifests.
-
-Implemented: explicit profile/toolchain-to-Containerfile ARG mapping and deterministic build-argument rendering. The zlib recipe maps only its generic CPU target because its Containerfile owns the conservative flags; jemalloc maps GCC compiler flags to `CPU_CFLAGS`. Both recipes currently support GCC only.
-
-Implemented: a BuildKit adapter for `oci-image` and `provider` products, including dependency graphs. `forge build` prepares a standalone `buildctl` or Docker Buildx OCI-export invocation by default; actual execution requires the explicit `--execute` flag. For a dependency graph, dry-run emits the dependency-first execution sequence; explicit execution builds each provider, verifies its OCI archive and declared filesystem interface, materializes a verified OCI layout, and passes that layout to the consumer through a digest-pinned BuildKit named context. Every dependency edge must declare a safe `build_context` alias, and the consuming Containerfile must reference that alias. Before use, Forge re-hashes the materialized layout and checks the exact manifest digest. The final consumer artifact identity incorporates the actual provider manifest and layout digests, not only planned dependency identities. BuildKit daemon/client version capture and builder settings in the final artifact identity are not complete yet. The public validation workflow also creates a real BuildKit OCI image from a minimal scratch context and runs the disk-backed verifier against the resulting archive; this exercises actual BuildKit TAR/PAX/compression output rather than relying only on synthetic unit-test archives. After a successful builder exit, Forge verifies the exported OCI tar directly from disk. It indexes TAR entry offsets, hashes referenced config and layer blobs incrementally in bounded 1 MiB chunks, and materializes only bounded JSON metadata (16 MiB maximum per OCI JSON document). It requires an OCI image layout and index, traverses referenced OCI indexes and image manifests, and verifies each referenced blob's size and SHA-256 digest. It also checks image OS/architecture against index platform descriptors, validates the OCI config's rootfs layer count and DiffID syntax, and accepts only recognized OCI layer media types. A second streaming pass now decompresses uncompressed and gzip layers and recomputes each uncompressed DiffID against the image config; zstd layer inspection is explicitly rejected until a decoder is added. The layer payload is never buffered in full. The `inspectOciRootfsFile()` pass also streams each decompressed layer TAR, indexes regular files and links without retaining file payloads, applies OCI whiteouts/opaque whiteouts, and builds the merged path index with directory replacement semantics. It safely resolves in-root absolute and relative symlink targets and hardlink chains, rejecting traversal, dangling links and cycles. Optional required-path, header and SONAME checks can be evaluated against the merged filesystem; requirements must resolve to regular files. The BuildKit adapter now carries each planned product's declared provider interfaces into post-build inspection: every declared public header and library SONAME must be present in the exported OCI rootfs or the build is rejected. The verified rootfs report is included in the build result. This is filesystem/interface presence evidence, not ABI or runtime behavior proof. zstd layer inspection is still unsupported; product-specific validation, runtime compatibility, signing and provenance remain separate.
-
-The initial HTTP API is authenticated and loopback-only, with job inspection and same-host cancellation requests. Build submission, durable queue replay, streaming log transport, the Buildah adapter, broader artifact inspection/validation and export metadata, signing/provenance, and deployment-time CPU/OS-state enforcement remain future work. The new `cpu-check` command assesses externally collected, complete runtime reports but does not collect CPUID/XCR0 data itself.
-
-
-## Durable job inspection
-
-The file-backed job store supports read-only CLI inspection:
-
-```sh
-node forge-app/src/cli.js jobs list --store ./forge-output/jobs
-node forge-app/src/cli.js jobs show --store ./forge-output/jobs --id JOB_UUID
-node forge-app/src/cli.js jobs list --store ./forge-output/jobs --json
-node forge-app/src/cli.js jobs show --store ./forge-output/jobs --id JOB_UUID --json
-```
-
-The list command shows job ID, state, product/version, current stage and update time. The show command displays the non-secret job record and bounded state-event history. JSON output is available for automation. These commands do not expose local artifact paths, process environments, credentials or raw process output. Job-record inspection is read-only; active cancellation requests are routed to the scheduler instance that owns the local build session.
-
-
-
-## Local authenticated HTTP job API
-
-Start the local API with a random URL-safe token (at least 32 characters):
-
-    export FORGE_API_TOKEN="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))")"
-    node forge-app/src/cli.js serve --store ./forge-output/jobs --workspace ./forge-output/generated --port 8765
-
-The server binds only to 127.0.0.1; there is no option to expose it on a LAN or public interface. The token is read from the environment, is never printed or persisted, and must be sent in the Authorization: Bearer ... header. The API does not enable CORS and sends Cache-Control: no-store.
-
-Supported routes:
-
-    curl -X POST -H "Authorization: Bearer $FORGE_API_TOKEN" -H "Content-Type: application/json" --data-binary '{"product":"openappsec-agent","cpu_profile":"haswell","tag":"local/forge/openappsec-agent:haswell"}' http://127.0.0.1:8765/v1/images
-    curl -H "Authorization: Bearer $FORGE_API_TOKEN" http://127.0.0.1:8765/v1/jobs
-    curl -H "Authorization: Bearer $FORGE_API_TOKEN" "http://127.0.0.1:8765/v1/jobs?limit=25&offset=0"
-    curl -H "Authorization: Bearer $FORGE_API_TOKEN" http://127.0.0.1:8765/v1/jobs/JOB_UUID
-    curl -X POST -H "Authorization: Bearer $FORGE_API_TOKEN" http://127.0.0.1:8765/v1/jobs/JOB_UUID/cancel
-    curl -X POST -H "Authorization: Bearer $FORGE_API_TOKEN" -H "Content-Type: application/json" --data-binary @plan-request.json http://127.0.0.1:8765/v1/plans
-
-The list route returns at most 100 records per page (default 50) and a total count. The detail route returns the same validated, non-secret job record and bounded event history as the CLI. A body-free POST to /v1/jobs/JOB_UUID/cancel writes the existing local cancellation request; the active scheduler that owns the writer lock processes it. POST /v1/plans accepts strict JSON containing only catalogue identifiers and a caller-supplied compiler report, with a 1 MiB request limit. Forge checks the report's structure and declared target mapping, then returns a ready plan marked executable=false without starting BuildKit. This is not compiler attestation: the server does not prove that the reported compiler probes actually ran. Do not treat caller-supplied reports alone as trusted execution evidence for future build submission. Do not send filesystem paths, shell commands or arbitrary build contexts. Build submission, durable queue replay, remote cancellation and streaming process logs remain unsupported.
-
-
-
-### Requesting a validated dry-run build plan
-
-Send catalogue identifiers and the compiler capability report as JSON. No server-side file path or host command is accepted:
-
-    curl -X POST -H "Authorization: Bearer $FORGE_API_TOKEN" -H "Content-Type: application/json" --data-binary @plan-request.json http://127.0.0.1:8765/v1/plans
-
-The request is capped at 1 MiB. A successful response contains a ready plan with `executable: false`; provisional dependency graphs or unsupported compiler reports are rejected. This endpoint inspects the existing product build contexts and runs the same planner as the CLI but never invokes BuildKit. The report is supplied by the caller and is only structurally checked; it is not independently attested by Forge and must not be used by itself as trusted execution evidence.
-
-## Dependency-aware build scheduling
-
-The explicit forge build execution path now uses the persisted job scheduler to execute a ready dependency graph. Each product/version node receives its own non-secret job record in the file-backed job store. The executor submits only nodes whose dependencies have completed successfully; independent providers can run concurrently up to the configured concurrency bound of 1–64. The default is 1, preserving sequential execution. A consumer is not admitted until every dependency artifact has passed OCI verification and its digest-pinned layout is available.
-
-The CLI accepts --concurrency N and optional --job-store DIRECTORY with --execute. By default, job records are stored in the jobs subdirectory of the selected output directory. Completed jobs retain allowlisted artifact digests and kind metadata, not build plans, credentials, environment variables, process output or local artifact paths. A failed node is marked failed and other active/queued graph nodes are cancelled. The executor waits for active BuildKit client cancellation to settle before returning the original failure.
-
-The scheduler remains in-process and FIFO. Concurrency applies only to dependency-ready nodes; dependency ordering and artifact handoff remain enforced. CLI job listing and details are available through `forge jobs list` and `forge jobs show`; `forge jobs cancel` records a request for the active local scheduler to process. A local job store admits one writer session at a time through an exclusive lock; it is not a resumable queue or a shared multi-host store. Output artifact paths remain deterministic and existing outputs are not overwritten.
-
-
-## Recovering jobs after a Forge process restart
-
-Forge does not resume an interrupted BuildKit process or reuse a partial OCI archive. After confirming that the previous Forge process has exited, run:
-
-\`\`\`sh
-node forge-app/src/cli.js jobs recover --store ./forge-output/jobs
-\`\`\`
-
-The command acquires an exclusive recovery gate, checks the writer host, PID, PID namespace and kernel boot identity, and marks every nonterminal record as \`interrupted\` with the stable code \`FORGE_PROCESS_RESTARTED\`. Succeeded, failed, cancelled and already interrupted jobs are preserved. Recovered work must be resubmitted using a fresh output directory; BuildKit callbacks, dependency plans, environment variables and credentials are intentionally not persisted.
-
-A scheduler holds an exclusive \`.forge.lock\` file for the lifetime of its writer session. Recovery refuses a live PID, remote-host lock, unavailable or mismatched PID namespace/boot identity, malformed lock file or concurrent recovery. A stale writer lock is removed automatically only when the current process can prove that its hostname, PID namespace and boot ID all match the recorded values. Older locks without this evidence, and stale-lock recovery on non-Linux systems, fail closed. This coordination is for local same-host stores on filesystems with reliable exclusive-create/atomic-rename semantics; network filesystems and multi-host shared stores are not supported. If the recovery process itself is killed while holding \`.forge-recovery.lock\`, inspect its PID, hostname, PID namespace and boot ID; remove the gate only after confirming the owning process from that same scope has exited.
-
-
-### Requesting cancellation of a running build
-
-While a Forge build session is active, use:
-
-\`\`\`sh
-node forge-app/src/cli.js jobs cancel --store ./forge-output/jobs --id JOB_ID
-\`\`\`
-
-The command creates an exclusive cancellation-request record. The scheduler that owns the matching local writer lock polls for the request, removes queued work or aborts the active BuildKit client through its existing \`AbortSignal\`, and records the job as cancelled. The request is accepted only while a same-host writer with matching PID-namespace and boot identity is alive. It is not a durable queue replay or remote cancellation API; jobs already verifying or in a terminal state cannot be cancelled. The shared BuildKit daemon is never signalled.
-
-
-### Structured job progress
-
-Running build jobs record bounded progress events for context snapshotting, BuildKit execution, artifact verification and artifact-manifest creation. Each event contains only a validated stage identifier, a \`started\`/\`completed\` action and a timestamp; Forge does not persist free-form log messages, environment values or raw process output. The job event history is capped at 16 entries while preserving its original creation event. Use \`forge jobs show --store DIRECTORY --id JOB_ID\` or \`--json\` to inspect the progress timeline.
-
-
-## Generate a CPU-profiled reference build context
-
-Forge can produce a separate, profile-specific copy of an existing product directory without changing the source reference:
+Generate one product:
 
 ```sh
 node forge-app/src/cli.js generate \
-  --product openappsec-agent \
-  --cpu-profile haswell \
-  --output ./forge-output/openappsec-agent-haswell
+  --product haproxy \
+  --cpu-profile generic \
+  --output ./generated/haproxy
 ```
 
-The generated directory retains the reference Containerfile and its build inputs. Forge changes only recognized CPU-tuning inputs in the Containerfile and shell build scripts: GCC/Clang `-march` and `-mtune`, Rust `target-cpu`, Go `GOAMD64`, and declared `CPU_TARGET`/`CPU_CFLAGS` hooks. The source product directory is never rewritten. Only the reference Containerfile and its top-level `build.sh` are eligible for text substitutions; nested source and helper scripts are copied byte-for-byte. A sibling `<output>.forge-generation.json` file records the selected profile, the reference and generated Containerfile hashes, and the exact files and substitutions made. It stays outside the build context so a reference `COPY .` instruction cannot accidentally include Forge's report in the image.
+Generate every valid reference into its own product subdirectory:
 
-This command generates a build context; it does not yet execute an image build. Products that consume named dependency contexts still need those dependencies supplied by the build workflow.
+```sh
+node forge-app/src/cli.js generate \
+  --cpu-profile generic \
+  --output ./generated/all
+```
 
+Omit `--product` for batch generation. Forge skips invalid manifests and product directories without a regular top-level `Containerfile`, and reports both groups in its JSON result. Batch output must be outside the source `products/` directory. Single-product generation retains the selected reference's output directory shape.
 
-### Local API image generation and building
+Generation never changes the source product. It copies the complete reference directory, applies only the recognized CPU-tuning substitutions in the root `Containerfile` and top-level `build.sh`, and writes a sibling `.forge-generation.json` report with source/generated Containerfile hashes and changed-file details. Nested files remain byte-for-byte copies.
 
-The authenticated loopback API can perform the same reference generation and image build in one request. Podman is the default engine; the request can select Docker Buildx explicitly. The server writes generated contexts only beneath its configured workspace; clients cannot provide output paths or shell commands.
+## Build an image
+
+```sh
+node forge-app/src/cli.js image \
+  --context ./generated/haproxy \
+  --tag local/forge/haproxy:generic \
+  --oci-archive ./dist/haproxy-generic.oci.tar
+```
+
+Podman is the default engine. Use `--engine buildx` to select Docker Buildx. The command also supports named build contexts (`--build-contexts FILE`), repeatable build arguments (`--build-arg NAME=VALUE`), build targets, registry push and OCI archive export. Push and archive output are mutually exclusive.
+
+Forge invokes the selected engine without a shell. Before reporting a successful OCI export, it verifies the OCI layout, referenced blob digests, layer DiffIDs and the linux/amd64 image configuration. The verifier also supports required-path and SONAME checks in the merged root filesystem where a workflow needs them.
+
+Products requiring external named contexts must be provided those contexts with aliases matching the Containerfile. For Podman, contexts may refer to a local directory or a `docker-image://` image. The API accepts image-backed named contexts only.
+
+## Local API
+
+Start the authenticated, loopback-only API:
+
+```sh
+export FORGE_API_TOKEN="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))")"
+node forge-app/src/cli.js serve --workspace ./forge-output/generated --port 8765
+```
+
+The server binds only to `127.0.0.1`. Its single route is `POST /v1/images`. Send a bearer token and JSON body:
 
 ```sh
 curl -X POST \
   -H "Authorization: Bearer $FORGE_API_TOKEN" \
   -H "Content-Type: application/json" \
   --data-binary '{
-    "product": "openappsec-agent",
-    "cpu_profile": "haswell",
-    "tag": "local/forge/openappsec-agent:haswell"
+    "product": "zlib-shared",
+    "cpu_profile": "generic",
+    "tag": "local/forge/zlib-shared:generic",
+    "oci_archive": true
   }' \
   http://127.0.0.1:8765/v1/images
 ```
 
-The request accepts `product`, optional `cpu_profile` (default `generic`), `tag`, optional `engine` (`podman` by default, or `buildx`), optional `platform` (currently `linux/amd64` only), optional `target`, optional `push`, optional `oci_archive`, and optional `build_contexts`. API named contexts must be `docker-image://IMAGE` references; local filesystem paths are not accepted. The API checks the aliases against the selected reference Containerfile, generates a separate profile-specific context in the configured workspace, and invokes Podman by default. Set the optional `engine` field to `buildx` to select Docker Buildx. It loads the image locally by default; set `"push": true` to publish it, or set `"oci_archive": true` to export and verify an OCI archive beneath the configured workspace. Push and archive output cannot be selected together. The response includes the generated Containerfile location, metadata report and image-build result, including the archive checksum when requested. If the image build fails, the generated context remains available for diagnosis.
+The API accepts the product, CPU profile, image tag, engine, platform, named image contexts, optional target, and either push or OCI archive output. It does not accept host paths, shell commands or arbitrary build arguments. Generated contexts and OCI archives stay inside the configured workspace.
+
+## Inspect available references and profiles
+
+```sh
+node forge-app/src/cli.js doctor
+node forge-app/src/cli.js catalogue
+node forge-app/src/cli.js profiles
+```
+
+The generic CPU profile is the portable default. An optimized profile selects compiler tuning inputs; it is not proof that the target hardware supports that profile. Current image builds target linux/amd64.
+
+## Development checks
+
+From the repository root:
+
+```sh
+npm --prefix forge-app run check
+```
+
+Forge uses Node.js built-ins only; there are no external npm runtime dependencies.
+
+## Scope
+
+Forge creates Containerfiles/build contexts and builds images from the source-controlled references. It does not deploy services, orchestrate System Atlas runtime components, or implement a system control plane. Build planning, dependency scheduling and durable job management are outside this application's current scope.

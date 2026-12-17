@@ -109,6 +109,7 @@ jobs:
           mkdir -p "$contexts_root"/{openssl,pcre2,brotli,zlib,runtime,runtime-dev}
           mkdir -p "$contexts_root"/{openssl,pcre2,brotli,zlib}/licenses "$contexts_root/runtime-dev/usr/share/forge/licenses"
 
+          set -x
           export_provider_context() {
             local image="$1" destination="$2" container_id
             container_id="$(docker create "$image" /bin/true)"

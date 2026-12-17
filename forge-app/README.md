@@ -210,7 +210,7 @@ This command generates a build context; it does not yet execute an image build. 
 
 ### Local API image generation and building
 
-The authenticated loopback API can perform the same reference generation and Buildx build in one request. The server writes generated contexts only beneath its configured workspace; clients cannot provide output paths or shell commands.
+The authenticated loopback API can perform the same reference generation and image build in one request. Podman is the default engine; the request can select Docker Buildx explicitly. The server writes generated contexts only beneath its configured workspace; clients cannot provide output paths or shell commands.
 
 ```sh
 curl -X POST \
@@ -224,4 +224,4 @@ curl -X POST \
   http://127.0.0.1:8765/v1/images
 ```
 
-The request accepts `product`, optional `cpu_profile` (default `generic`), `tag`, optional `platform` (currently `linux/amd64` only), optional `target`, optional `push`, optional `oci_archive`, and optional `build_contexts`. API named contexts must be `docker-image://IMAGE` references; local filesystem paths are not accepted. The API checks the aliases against the selected reference Containerfile, generates a separate profile-specific context in the configured workspace, and invokes Podman by default. Set the optional `engine` field to `buildx` to select Docker Buildx. It loads the image locally by default; set `"push": true` to publish it, or set `"oci_archive": true` to export and verify an OCI archive beneath the configured workspace. Push and archive output cannot be selected together. The response includes the generated Containerfile location, metadata report and image-build result, including the archive checksum when requested. If the image build fails, the generated context remains available for diagnosis.
+The request accepts `product`, optional `cpu_profile` (default `generic`), `tag`, optional `engine` (`podman` by default, or `buildx`), optional `platform` (currently `linux/amd64` only), optional `target`, optional `push`, optional `oci_archive`, and optional `build_contexts`. API named contexts must be `docker-image://IMAGE` references; local filesystem paths are not accepted. The API checks the aliases against the selected reference Containerfile, generates a separate profile-specific context in the configured workspace, and invokes Podman by default. Set the optional `engine` field to `buildx` to select Docker Buildx. It loads the image locally by default; set `"push": true` to publish it, or set `"oci_archive": true` to export and verify an OCI archive beneath the configured workspace. Push and archive output cannot be selected together. The response includes the generated Containerfile location, metadata report and image-build result, including the archive checksum when requested. If the image build fails, the generated context remains available for diagnosis.

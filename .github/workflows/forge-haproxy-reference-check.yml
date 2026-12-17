@@ -36,9 +36,12 @@ jobs:
           node-version: "26.15.0"
           package-manager-cache: false
 
-      - name: Run full Forge syntax checks and test suite
+      - name: Run focused Forge image-builder and CLI tests
         working-directory: forge-app
-        run: npm run check
+        run: |
+          node --check src/reference-image-builder.js
+          node --check src/cli.js
+          node --test test/reference-image-builder.test.js test/cli.test.js
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

@@ -218,6 +218,7 @@ async function generateCommand(argv) {
     if (!owner || owner.status === 'invalid') throw new Error('Reference product is missing or invalid: ' + options['--product']);
     const result = await generateReferenceBuildContext({
       productRoot: resolve(catalogue.root, owner.directory),
+      productsRoot: catalogue.root,
       productId: owner.id,
       profileId: profile.id,
       outputDirectory: outputRoot,
@@ -251,6 +252,7 @@ async function generateCommand(argv) {
   for (const owner of products) {
     results.push(await generateReferenceBuildContext({
       productRoot: resolve(catalogue.root, owner.directory),
+      productsRoot: catalogue.root,
       productId: owner.id,
       profileId: profile.id,
       outputDirectory: resolve(outputRoot, owner.id),

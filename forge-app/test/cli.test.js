@@ -129,6 +129,10 @@ test('generate creates every valid reference in its own output directory when pr
       await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\n');
     }
     await mkdir(join(productsRoot, 'not-a-reference'), { recursive: true });
+    const invalidProduct = join(productsRoot, 'invalid-manifest');
+    await mkdir(invalidProduct, { recursive: true });
+    await writeFile(join(invalidProduct, 'Containerfile'), 'FROM scratch\n');
+    await writeFile(join(invalidProduct, 'product.json'), '{}');
     const result = spawnSync(process.execPath, [
       cli,
       'generate',
@@ -143,7 +147,7 @@ test('generate creates every valid reference in its own output directory when pr
     const summary = JSON.parse(result.stdout);
     assert.equal(summary.cpu_profile, 'generic');
     assert.equal(summary.total, 2);
-    assert.deepEqual(summary.skipped_invalid, []);
+    assert.deepEqual(summary.skipped_invalid, ['invalid-manifest']);
     assert.deepEqual(summary.skipped_without_containerfile, ['not-a-reference']);
     assert.deepEqual(summary.generated.map((item) => item.product), ['alpha', 'beta']);
     for (const product of ['alpha', 'beta']) {
@@ -153,6 +157,32 @@ test('generate creates every valid reference in its own output directory when pr
       assert.equal(metadata.product, product);
       assert.equal(metadata.cpu_profile, 'generic');
     }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('generate batch refuses output paths inside the source products directory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-cli-generate-boundary-'));
+  const productsRoot = join(root, 'products');
+  const output = join(productsRoot, 'generated');
+  try {
+    const productRoot = join(productsRoot, 'alpha');
+    await mkdir(productRoot, { recursive: true });
+    await writeFile(join(productRoot, 'Containerfile'), 'FROM scratch\n');
+    const result = spawnSync(process.execPath, [
+      cli,
+      'generate',
+      '--cpu-profile', 'generic',
+      '--output', output,
+    ], {
+      cwd: resolve(appRoot, '..'),
+      encoding: 'utf8',
+      env: { ...process.env, FORGE_PRODUCTS_ROOT: productsRoot },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /must be outside the reference products directory/);
+    await assert.rejects(readFile(join(output, 'alpha', 'Containerfile')), { code: 'ENOENT' });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

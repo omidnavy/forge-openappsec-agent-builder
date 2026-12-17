@@ -1,0 +1,116 @@
+name: Forge Podman image acceptance
+
+on:
+  push:
+    paths:
+      - "forge-app/**"
+      - ".github/workflows/forge-podman-image-check.yml"
+  pull_request:
+    paths:
+      - "forge-app/**"
+      - ".github/workflows/forge-podman-image-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  podman-default-image:
+    name: Build and verify an OCI image with rootless Podman
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.0"
+          package-manager-cache: false
+
+      - name: Run focused image-builder and CLI tests
+        working-directory: forge-app
+        run: node --test test/reference-image-builder.test.js test/cli.test.js
+
+      - name: Install Podman when it is not present
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman --version
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = "true"
+
+      - name: Build and verify a Forge OCI image with the default engine
+        shell: bash
+        env:
+          FORGE_PODMAN_CONTEXT: ${{ runner.temp }}/forge-podman-context
+          FORGE_PODMAN_ARCHIVE: ${{ runner.temp }}/forge-podman-smoke.oci.tar
+          FORGE_PODMAN_RESULT: ${{ runner.temp }}/forge-podman-smoke.json
+        run: |
+          set -euo pipefail
+          mkdir -p "$FORGE_PODMAN_CONTEXT"
+          cat > "$FORGE_PODMAN_CONTEXT/Containerfile" <<'CONTAINERFILE'
+          FROM scratch
+          ARG FORGE_SMOKE_LABEL=unset
+          ARG FORGE_SMOKE_MARKER=unset
+          LABEL io.system-atlas-factory.podman-smoke="${FORGE_SMOKE_LABEL}" \
+                io.system-atlas-factory.podman-marker="${FORGE_SMOKE_MARKER}"
+          COPY payload.txt /usr/share/forge/podman-smoke.txt
+          CONTAINERFILE
+          printf 'forge-podman-image-check\n' > "$FORGE_PODMAN_CONTEXT/payload.txt"
+
+          node forge-app/src/cli.js image \
+            --context "$FORGE_PODMAN_CONTEXT" \
+            --tag localhost/forge/podman-smoke:generic \
+            --platform linux/amd64 \
+            --build-arg FORGE_SMOKE_LABEL=rootless-podman \
+            --build-arg FORGE_SMOKE_MARKER=forge-oci \
+            --oci-archive "$FORGE_PODMAN_ARCHIVE" \
+            | tee "$FORGE_PODMAN_RESULT"
+
+          jq -e '
+            .status == "built" and
+            .engine == "podman" and
+            .output_mode == "oci-archive" and
+            .archive.image_count == 1 and
+            .archive.verified_layer_count >= 1 and
+            (.args | contains([
+              "--build-arg", "FORGE_SMOKE_LABEL=rootless-podman",
+              "--build-arg", "FORGE_SMOKE_MARKER=forge-oci"
+            ]))
+          ' "$FORGE_PODMAN_RESULT"
+
+          FORGE_PODMAN_ARCHIVE="$FORGE_PODMAN_ARCHIVE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.FORGE_PODMAN_ARCHIVE, {
+            requiredPaths: ['usr/share/forge/podman-smoke.txt'],
+          });
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          assert.ok(result.verified_layer_count > 0);
+          console.log(JSON.stringify({
+            status: 'verified',
+            engine: 'podman',
+            rootless: true,
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+          }, null, 2));
+          NODE
+
+          {
+            echo "## Forge Podman image acceptance"
+            echo
+            echo "- The default Forge image engine built the fixture with rootless Podman."
+            echo "- Repeated build arguments were passed as separate command arguments."
+            echo "- Forge exported and verified a linux/amd64 OCI archive and its root filesystem."
+          } >> "$GITHUB_STEP_SUMMARY"

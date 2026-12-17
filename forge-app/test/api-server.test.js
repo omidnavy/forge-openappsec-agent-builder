@@ -223,8 +223,8 @@ test('API creates a validated dry-run build plan from an in-memory compiler repo
       headers: { ...auth(), 'Content-Type': 'application/json' },
       body: JSON.stringify(planRequest()),
     });
-    assert.equal(response.status, 200);
     const payload = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(payload));
     assert.equal(payload.plan.status, 'ready');
     assert.equal(payload.plan.executable, false);
     assert.equal(payload.plan.root, 'zlib-shared');

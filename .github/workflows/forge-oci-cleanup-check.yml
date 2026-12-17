@@ -24,8 +24,6 @@ jobs:
         with:
           node-version: "26.15.0"
 
-      - name: Check reference image builder syntax and regression tests
+      - name: Run full Forge syntax checks and test suite
         working-directory: forge-app
-        run: |
-          node --check src/reference-image-builder.js
-          node --test test/reference-image-builder.test.js
+        run: npm run check

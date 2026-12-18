@@ -70,15 +70,29 @@ jobs:
           esac
           required_features="$(jq -r --arg profile "$CPU_PROFILE" '.profiles[] | select(.id == $profile) | .minimum_features[]' forge-app/data/cpu-profiles.json)"
           available_flags="$(awk -F: '/^flags/ { sub(/^[[:space:]]+/, "", $2); print $2; exit }' /proc/cpuinfo)"
+          missing_features=()
           for feature in $required_features; do
-            case " $available_flags " in
-              *" $feature "*) ;;
-              *)
-                echo "Runner CPU does not support required $CPU_PROFILE feature: $feature" >&2
-                exit 65
-                ;;
+            case "$feature" in
+              sse3) linux_feature_names="pni sse3" ;;
+              adcx) linux_feature_names="adx adcx" ;;
+              prefetchw) linux_feature_names="3dnowprefetch prefetchw" ;;
+              *) linux_feature_names="$feature" ;;
             esac
+            found=0
+            for linux_feature in $linux_feature_names; do
+              case " $available_flags " in
+                *" $linux_feature "*) found=1; break ;;
+              esac
+            done
+            if [ "$found" != "1" ]; then
+              missing_features+=("$feature")
+            fi
           done
+          if [ "${#missing_features[@]}" -gt 0 ]; then
+            printf 'Runner CPU does not support required %s feature(s): %s\\n' "$CPU_PROFILE" "${missing_features[*]}" >&2
+            printf 'Runner CPU flags: %s\\n' "$available_flags" >&2
+            exit 65
+          fi
           echo "Validated CPU profile $CPU_PROFILE against runner ISA flags."
 
       - name: Generate optimized product contexts with Forge

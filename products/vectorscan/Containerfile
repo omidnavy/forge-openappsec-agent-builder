@@ -1,0 +1,92 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG VECTORSCAN_VERSION=5.4.14
+ARG VECTORSCAN_TAG=vectorscan/5.4.14
+ARG VECTORSCAN_COMMIT=57b313cfe740395ccfeb902951d3805592be115f
+ARG BUILD_JOBS=2
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends build-essential libboost-dev ca-certificates cmake git libpcap-dev libsqlite3-dev pkg-config ragel jq binutils; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /usr/src/vectorscan
+COPY source.lock /usr/share/forge/source.lock
+RUN set -eux; \
+    case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    git init .; \
+    git remote add origin https://github.com/VectorCamp/vectorscan.git; \
+    git fetch --depth 1 origin "refs/tags/${VECTORSCAN_TAG}"; \
+    git checkout --detach "${VECTORSCAN_COMMIT}"; \
+    test "$(git rev-parse HEAD)" = "${VECTORSCAN_COMMIT}"; \
+    test "$(git rev-parse HEAD:CMakeLists.txt)" = 8f9bf54c7fa41688bff88171b7215540cd834343; \
+    test "$(git rev-parse HEAD:README.md)" = 5f46f3ecfc4f0dd20365481c93860f9745e3b3b9; \
+    test "$(git rev-parse HEAD:LICENSE)" = 8324617bf5fb2e219c8b3bb6327b9b39422002c8; \
+    test "$(git rev-parse HEAD:libhs.pc.in)" = 85007156839c92bc01ff89bfcb0e7bcbd850eb30; \
+    test "$(git rev-parse HEAD:cmake/boost.cmake)" = 0373dc0779d511a3088f86f02088fd53e11bdc6e; \
+    test "$(git rev-parse HEAD:cmake/simde.cmake)" = 867592abff633d40dbb81e7db83af49e102a3e33; \
+    test "$(git rev-parse HEAD:.gitmodules)" = 8dd6c091adb85dac725bc349140ffd367207a5c1; \
+    test "$(git rev-parse HEAD:simde)" = 416091ebdb9e901b29d026633e73167d6353a0b0; \
+    git submodule update --init --depth 1; \
+    test "$(git -C simde rev-parse HEAD)" = 416091ebdb9e901b29d026633e73167d6353a0b0; \
+    test "$(git -C simde rev-parse HEAD:simde/x86/sse4.2.h)" = ae9e7569e6232f8e47bb795c52a60b434027a752; \
+    test "$(git -C simde rev-parse HEAD:COPYING)" = c7f6b6d752a96f0a337351de7841cc5fe1ff780d; \
+    cmake -S . -B build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/usr/local/forge/vectorscan \
+      -DCMAKE_INSTALL_LIBDIR=lib \
+      -DCMAKE_C_FLAGS="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -march=x86-64 -mtune=generic" \
+      -DCMAKE_CXX_FLAGS="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -march=x86-64 -mtune=generic" \
+      -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed" \
+      -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed" \
+      -DBUILD_SHARED_LIBS=ON -DBUILD_STATIC_LIBS=OFF \
+      -DFAT_RUNTIME=ON -DUSE_CPU_NATIVE=OFF -DNO_SIMDE_IN_FAT=OFF \
+      -DBUILD_UNIT=ON -DBUILD_TOOLS=ON \
+      -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_DOC=OFF; \
+    if ! cmake --build build --parallel "${BUILD_JOBS}" > /tmp/vectorscan-build.log 2>&1; then tail -n 180 /tmp/vectorscan-build.log >&2; exit 1; fi; \
+    if ! timeout --signal=INT --kill-after=30s 12m cmake --build build --target unit --parallel "${BUILD_JOBS}" > /tmp/vectorscan-test.log 2>&1; then tail -n 220 /tmp/vectorscan-test.log >&2; exit 1; fi; \
+    cmake --install build; \
+    prefix=/usr/local/forge/vectorscan; dev=/opt/forge/artifacts/development; run=/opt/forge/artifacts/runtime; \
+    mkdir -p "${dev}${prefix}" "${run}${prefix}/lib" /opt/forge/licenses/vectorscan /opt/forge/licenses/simde /opt/forge/licenses/boost; \
+    cp -a "${prefix}/include" "${dev}${prefix}/"; \
+    cp -a "${prefix}/lib" "${dev}${prefix}/"; \
+    find "${prefix}/lib" -maxdepth 1 -name 'libhs.so*' -exec cp -a {} "${run}${prefix}/lib/" \;; \
+    test -s "${run}${prefix}/lib/libhs.so"; \
+    concrete_so="$(find "${run}${prefix}/lib" -maxdepth 1 -type f -name 'libhs.so.*' | sort | head -n 1)"; \
+    test -n "${concrete_so}"; \
+    readelf -d "${concrete_so}" | grep -q 'SONAME.*libhs.so'; \
+    LD_LIBRARY_PATH="${run}${prefix}/lib" ldd -r "${concrete_so}"; \
+    export PKG_CONFIG_PATH="${prefix}/lib/pkgconfig"; \
+    test "$(pkg-config --modversion libhs)" = "${VECTORSCAN_VERSION}"; \
+    printf '%s\n' '#include <hs.h>' 'static int hit(unsigned int id, unsigned long long from, unsigned long long to, unsigned int flags, void *ctx) { (void)id; (void)from; (void)to; (void)flags; (*(int *)ctx)++; return 0; }' 'int main(void) { hs_database_t *db = 0; hs_compile_error_t *err = 0; hs_scratch_t *scratch = 0; int matches = 0; const char *input = "FORGE-SURITA"; if (hs_compile("forge-surita", HS_FLAG_CASELESS, HS_MODE_BLOCK, 0, &db, &err) != HS_SUCCESS) return 2; if (hs_alloc_scratch(db, &scratch) != HS_SUCCESS) return 3; if (hs_scan(db, input, 12, 0, scratch, hit, &matches) != HS_SUCCESS) return 4; hs_free_scratch(scratch); hs_free_database(db); return matches == 1 ? 0 : 5; }' > /tmp/vectorscan-smoke.c; \
+    cc /tmp/vectorscan-smoke.c $(pkg-config --cflags --libs libhs) -o /tmp/vectorscan-smoke; \
+    LD_LIBRARY_PATH="${prefix}/lib" /tmp/vectorscan-smoke; \
+    install -m 0644 LICENSE /opt/forge/licenses/vectorscan/LICENSE; \
+    install -m 0644 simde/COPYING /opt/forge/licenses/simde/COPYING; \
+    boost_copyright="$(find /usr/share/doc -maxdepth 3 -type f -path "/usr/share/doc/libboost*/copyright" -print -quit)"; \
+    test -n "${boost_copyright}"; \
+    install -m 0644 "${boost_copyright}" /opt/forge/licenses/boost/copyright; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    jq --arg compiler "${compiler}" --arg snapshot "${DEBIAN_SNAPSHOT}" \
+      '. + {build: {debianSnapshot:$snapshot,compiler:$compiler,testsRun:true,testsMode:"bounded upstream unit target",runtimeDispatch:"FAT_RUNTIME",cpuTarget:"generic x86-64"}}' \
+      /usr/share/forge/source.lock > /opt/forge/metadata.json; \
+    cp /usr/share/forge/source.lock /opt/forge/source.lock
+
+FROM scratch AS artifact
+ARG VECTORSCAN_VERSION=5.4.14
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - Vectorscan provider" \
+      org.opencontainers.image.description="Hyperscan-compatible Vectorscan shared library with x86 runtime dispatch" \
+      org.opencontainers.image.version="${VECTORSCAN_VERSION}" \
+      io.system-atlas-factory.product="vectorscan" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

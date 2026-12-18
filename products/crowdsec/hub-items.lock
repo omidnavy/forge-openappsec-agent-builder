@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "description": "Curated Hub item selection carried forward from archive/old-tests/crowdsec/Containerfile. Item content is supplied by the separately pinned Hub index in source.lock.",
+  "collections": [
+    "crowdsecurity/linux",
+    "crowdsecurity/linux-lpe",
+    "crowdsecurity/http-dos",
+    "crowdsecurity/http-cve",
+    "crowdsecurity/base-http-scenarios",
+    "crowdsecurity/http-extended-context",
+    "crowdsecurity/haproxy",
+    "crowdsecurity/nginx",
+    "openappsec/openappsec",
+    "crowdsecurity/wordpress",
+    "crowdsecurity/iptables",
+    "crowdsecurity/sshd",
+    "crowdsecurity/appsec-virtual-patching",
+    "crowdsecurity/appsec-generic-rules",
+    "crowdsecurity/appsec-crs",
+    "crowdsecurity/appsec-crs-inband",
+    "crowdsecurity/whitelist-good-actors",
+    "crowdsecurity/discord-crawler-whitelist",
+    "crowdsecurity/suricata"
+  ],
+  "parsers": [
+    "crowdsecurity/whitelists",
+    "crowdsecurity/docker-logs",
+    "crowdsecurity/cri-logs"
+  ],
+  "scenarios": [
+    "crowdsecurity/http-dos-bypass-cache",
+    "crowdsecurity/crowdsec-appsec-outofband",
+    "barnoux/crs-anomaly-score"
+  ],
+  "appsecConfigs": [
+    "crowdsecurity/appsec-default"
+  ],
+  "appsecRules": [],
+  "postoverflows": [
+    "crowdsecurity/cdn-whitelist",
+    "crowdsecurity/cdn-arvan-whitelist",
+    "crowdsecurity/seo-bots-whitelist",
+    "crowdsecurity/google-special-crawlers-whitelist",
+    "crowdsecurity/auditd-whitelisted-process",
+    "crowdsecurity/auditd-nvm-whitelist-process",
+    "crowdsecurity/ipv6_to_range",
+    "crowdsecurity/rdns"
+  ],
+  "notes": [
+    "The archived typo crowdsecurity/cdn-qc-whitelsit was intentionally not carried forward.",
+    "This file records names, not an instruction to install every item automatically at startup."
+  ]
+}

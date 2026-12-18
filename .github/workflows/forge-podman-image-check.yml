@@ -211,6 +211,125 @@ jobs:
           }, null, 2));
           NODE
 
+      - name: Generate and build independent Brotli and PCRE2 providers
+        shell: bash
+        env:
+          FORGE_BROTLI_OUTPUT: ${{ runner.temp }}/forge-brotli-shared-generic
+          FORGE_BROTLI_ARCHIVE: ${{ runner.temp }}/forge-brotli-shared-generic.oci.tar
+          FORGE_PCRE2_OUTPUT: ${{ runner.temp }}/forge-pcre2-shared-generic
+          FORGE_PCRE2_ARCHIVE: ${{ runner.temp }}/forge-pcre2-shared-generic.oci.tar
+        run: |
+          set -euo pipefail
+
+          node forge-app/src/cli.js generate \
+            --product brotli-shared \
+            --cpu-profile generic \
+            --output "$FORGE_BROTLI_OUTPUT"
+          node forge-app/src/cli.js image \
+            --context "$FORGE_BROTLI_OUTPUT" \
+            --tag localhost/forge/brotli-shared:1.2.1-generic \
+            --platform linux/amd64 \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$FORGE_BROTLI_ARCHIVE" \
+            > "$RUNNER_TEMP/forge-brotli-shared-build.json"
+          jq -e '.status == "built" and .engine == "podman" and .output_mode == "oci-archive" and .archive.image_count == 1 and .archive.verified_layer_count >= 1' \
+            "$RUNNER_TEMP/forge-brotli-shared-build.json"
+
+          node forge-app/src/cli.js generate \
+            --product pcre2-shared \
+            --cpu-profile generic \
+            --output "$FORGE_PCRE2_OUTPUT"
+          node forge-app/src/cli.js image \
+            --context "$FORGE_PCRE2_OUTPUT" \
+            --tag localhost/forge/pcre2-shared:10.49-generic \
+            --platform linux/amd64 \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$FORGE_PCRE2_ARCHIVE" \
+            > "$RUNNER_TEMP/forge-pcre2-shared-build.json"
+          jq -e '.status == "built" and .engine == "podman" and .output_mode == "oci-archive" and .archive.image_count == 1 and .archive.verified_layer_count >= 1' \
+            "$RUNNER_TEMP/forge-pcre2-shared-build.json"
+
+          FORGE_BROTLI_ARCHIVE="$FORGE_BROTLI_ARCHIVE" FORGE_PCRE2_ARCHIVE="$FORGE_PCRE2_ARCHIVE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const products = [
+            {
+              id: 'brotli-shared',
+              version: '1.2.1',
+              archive: process.env.FORGE_BROTLI_ARCHIVE,
+              requiredPaths: [
+                'opt/forge/metadata.json',
+                'opt/forge/source.lock',
+                'opt/forge/artifacts/development/usr/local/openresty/brotli/include/brotli/encode.h',
+                'opt/forge/artifacts/development/usr/local/openresty/brotli/bin/brotli',
+                'opt/forge/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlicommon.so.1',
+                'opt/forge/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlienc.so.1',
+                'opt/forge/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlidec.so.1',
+              ],
+              requiredSonames: ['libbrotlicommon.so.1', 'libbrotlienc.so.1', 'libbrotlidec.so.1'],
+              testValue: true,
+            },
+            {
+              id: 'pcre2-shared',
+              version: '10.49',
+              archive: process.env.FORGE_PCRE2_ARCHIVE,
+              requiredPaths: [
+                'opt/forge/metadata.json',
+                'opt/forge/artifacts/development/usr/local/openresty/pcre2/include/pcre2.h',
+                'opt/forge/artifacts/development/usr/local/openresty/pcre2/bin/pcre2-config',
+                'opt/forge/artifacts/runtime/usr/local/openresty/pcre2/lib/libpcre2-8.so.0',
+              ],
+              requiredSonames: ['libpcre2-8.so.0'],
+              testValue: 1,
+            },
+          ];
+
+          const accepted = [];
+          for (const product of products) {
+            const result = await inspectOciRootfsFile(product.archive, {
+              requiredPaths: product.requiredPaths,
+              requiredSonames: product.requiredSonames,
+            }, {
+              captureFiles: { 'opt/forge/metadata.json': 32768 },
+            });
+            assert.equal(result.image_count, 1, product.id);
+            assert.equal(result.images[0].os, 'linux', product.id);
+            assert.equal(result.images[0].architecture, 'amd64', product.id);
+            assert.equal(result.images[0].requirements.valid, true, product.id);
+
+            const metadata = JSON.parse(result.images[0].captured_files['opt/forge/metadata.json']);
+            assert.equal(metadata.product, product.id);
+            assert.equal(metadata.version, product.version);
+            assert.equal(metadata.build.testsRun, product.testValue);
+            assert.ok(
+              metadata.build.cpuTarget === 'generic' ||
+              metadata.target?.cpuTarget === 'generic',
+              product.id + ' generic CPU target'
+            );
+            accepted.push({
+              product: product.id,
+              version: metadata.version,
+              cpu_profile: 'generic',
+              upstream_tests: metadata.build.testsRun,
+              image_count: result.image_count,
+              verified_layers: result.verified_layer_count,
+              rootfs_entries: result.images[0].rootfs_entry_count,
+              required_paths: result.images[0].requirements.paths,
+              sonames: result.images[0].requirements.sonames,
+            });
+          }
+          console.log(JSON.stringify({ status: 'verified', products: accepted }, null, 2));
+          NODE
+
+          {
+            echo "- Forge generated and built Brotli 1.2.1 and PCRE2 10.49 from their source references using rootless Podman."
+            echo "- Brotli CTest and PCRE2 upstream make check ran inside their builds; OCI artifact interfaces, runtime SONAMEs and generic CPU metadata were verified."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Generate and build the zlib-shared reference through Forge
         shell: bash
         env:

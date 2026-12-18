@@ -1,0 +1,228 @@
+name: Publish Forge reference matrix to private GHCR
+
+on:
+  workflow_dispatch:
+    inputs:
+      validation_run_id:
+        description: Successful Forge OCI cleanup validation run that uploaded forge-reference-contexts-23x34
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+
+concurrency:
+  group: publish-forge-reference-matrix
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder' && github.ref == 'refs/heads/main'
+    name: Publish and pull-verify private Forge reference bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the validated reference matrix artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: forge-reference-contexts-23x34
+          repository: omidnavy/forge-openappsec-agent-builder
+          run-id: ${{ inputs.validation_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/forge-reference-matrix
+
+      - name: Verify the matrix archive and its 782 generated contexts
+        id: verify
+        shell: bash
+        env:
+          VALIDATION_RUN_ID: ${{ inputs.validation_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$VALIDATION_RUN_ID" =~ ^[0-9]+$ ]]
+          root="$RUNNER_TEMP/forge-reference-matrix"
+          archive="$root/forge-reference-contexts-23x34.tar.gz"
+          checksum="$archive.sha256"
+          test -s "$archive"
+          test -s "$checksum"
+
+          expected="$(awk '{print $1}' "$checksum")"
+          actual="$(sha256sum "$archive" | awk '{print $1}')"
+          test "$expected" = "$actual"
+
+          extracted="$RUNNER_TEMP/forge-reference-matrix-extracted"
+          mkdir -p "$extracted"
+          tar --extract --gzip --file "$archive" --directory "$extracted"
+
+          EXTRACTED="$extracted" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { access, readFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+
+          const root = process.env.EXTRACTED;
+          const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));
+          assert.equal(manifest.source_repository, 'omidnavy/forge');
+          assert.equal(manifest.source_commit, '2ab6dacea180a2fe519b4179f32c95d91559c49f');
+          assert.equal(manifest.cpu_profile_count, 34);
+          assert.equal(manifest.product_count, 23);
+          assert.equal(manifest.generated_contexts, 782);
+          assert.equal(manifest.skipped_invalid, 0);
+          assert.equal(manifest.cpu_profiles.length, 34);
+          assert.equal(manifest.products.length, 23);
+
+          let verified = 0;
+          for (const profile of manifest.cpu_profiles) {
+            for (const product of manifest.products) {
+              await access(join(root, profile, product, 'Containerfile'));
+              verified += 1;
+            }
+          }
+          assert.equal(verified, 782);
+          console.log(JSON.stringify({
+            status: 'verified',
+            source_commit: manifest.source_commit,
+            cpu_profiles: manifest.cpu_profile_count,
+            products: manifest.product_count,
+            generated_contexts: verified,
+          }, null, 2));
+          process.stdout.write('source_commit=' + manifest.source_commit + '\\n');
+          NODE
+
+      - name: Prepare the private OCI package
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/forge-reference-package"
+          mkdir -p "$context"
+          cp "$RUNNER_TEMP/forge-reference-matrix/forge-reference-contexts-23x34.tar.gz" "$context/"
+          cp "$RUNNER_TEMP/forge-reference-matrix/forge-reference-contexts-23x34.tar.gz.sha256" "$context/"
+          cp "$RUNNER_TEMP/forge-reference-matrix-extracted/manifest.json" "$context/"
+          cat > "$context/README.txt" <<'EOF'
+          Forge generated reference context matrix.
+
+          Contents:
+            /opt/forge/reference-contexts-23x34.tar.gz
+            /opt/forge/reference-contexts-23x34.tar.gz.sha256
+            /opt/forge/manifest.json
+
+          The archive contains 23 complete reference build contexts generated
+          independently for each of the 34 declared x86-64 CPU profiles.
+          Extract the archive to inspect each profile/product directory.
+          EOF
+          cat > "$context/Containerfile" <<'EOF'
+          FROM scratch
+          ARG SOURCE_COMMIT
+          LABEL org.opencontainers.image.title="Forge generated reference context matrix"
+          LABEL org.opencontainers.image.source="https://github.com/omidnavy/forge"
+          LABEL org.opencontainers.image.revision="${SOURCE_COMMIT}"
+          LABEL io.system-atlas.forge.matrix="23-products-by-34-profiles"
+          COPY forge-reference-contexts-23x34.tar.gz /opt/forge/reference-contexts-23x34.tar.gz
+          COPY forge-reference-contexts-23x34.tar.gz.sha256 /opt/forge/reference-contexts-23x34.tar.gz.sha256
+          COPY manifest.json /opt/forge/manifest.json
+          COPY README.txt /opt/forge/README.txt
+          EOF
+
+      - name: Require the existing Forge GHCR package to be private
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "GHCR_TOKEN is required." >&2; exit 1; }
+          visibility="$(gh api '/user/packages?package_type=container&per_page=100' --jq '.[] | select(.name == "forge") | .visibility')"
+          test "$visibility" = "private" || {
+            echo "Expected ghcr.io/omidnavy/forge to be private; observed: $visibility" >&2
+            exit 1
+          }
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Authenticate to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Push the verified reference matrix to the private Forge package
+        id: push
+        shell: bash
+        env:
+          VALIDATION_RUN_ID: ${{ inputs.validation_run_id }}
+        run: |
+          set -euo pipefail
+          source_commit="$(jq -er '.source_commit' "$RUNNER_TEMP/forge-reference-matrix-extracted/manifest.json")"
+          image="ghcr.io/omidnavy/forge:reference-contexts-23x34-${source_commit:0:12}"
+          docker buildx build \
+            --progress=plain \
+            --platform linux/amd64 \
+            --build-arg SOURCE_COMMIT="$source_commit" \
+            --tag "$image" \
+            --push \
+            "$RUNNER_TEMP/forge-reference-package"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$source_commit" >> "$GITHUB_OUTPUT"
+
+      - name: Confirm the matrix package is private and not anonymously readable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          IMAGE: ${{ steps.push.outputs.image }}
+        run: |
+          set -euo pipefail
+          visibility="$(gh api '/user/packages?package_type=container&per_page=100' --jq '.[] | select(.name == "forge") | .visibility')"
+          test "$visibility" = "private"
+          docker image rm "$IMAGE" >/dev/null 2>&1 || true
+          docker logout ghcr.io
+          if docker pull "$IMAGE" >"$RUNNER_TEMP/anonymous-pull.log" 2>&1; then
+            echo "ERROR: the Forge matrix package is anonymously readable." >&2
+            exit 1
+          fi
+          if ! grep -Eqi 'unauthorized|denied|authentication required' "$RUNNER_TEMP/anonymous-pull.log"; then
+            cat "$RUNNER_TEMP/anonymous-pull.log" >&2
+            echo "Anonymous pull failed for an unexpected reason." >&2
+            exit 1
+          fi
+
+      - name: Re-authenticate and pull-verify the private matrix package
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Verify the artifact recovered from the private package
+        shell: bash
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+          EXPECTED_SOURCE_COMMIT: ${{ steps.push.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          container_id="$(docker create "$IMAGE")"
+          verify="$RUNNER_TEMP/forge-private-package-verify"
+          mkdir -p "$verify"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/reference-contexts-23x34.tar.gz" "$verify/"
+          docker cp "$container_id:/opt/forge/reference-contexts-23x34.tar.gz.sha256" "$verify/"
+          docker cp "$container_id:/opt/forge/manifest.json" "$verify/"
+          docker cp "$container_id:/opt/forge/README.txt" "$verify/"
+          expected="$(awk '{print $1}' "$verify/forge-reference-contexts-23x34.tar.gz.sha256")"
+          actual="$(sha256sum "$verify/forge-reference-contexts-23x34.tar.gz" | awk '{print $1}')"
+          test "$expected" = "$actual"
+          test "$(jq -er '.source_commit' "$verify/manifest.json")" = "$EXPECTED_SOURCE_COMMIT"
+          test "$(jq -er '.generated_contexts' "$verify/manifest.json")" = "782"
+          test -s "$verify/README.txt"
+          {
+            echo "## Private Forge reference matrix publication"
+            echo
+            printf -- '- Package: `%s`\n' "$IMAGE"
+            printf -- '- Private source commit: `%s`\n' "$EXPECTED_SOURCE_COMMIT"
+            echo "- Matrix: 23 product references x 34 CPU profiles = 782 generated contexts."
+            echo "- GHCR visibility: private."
+            echo "- Anonymous pull: denied."
+            echo "- Authenticated pull-back and archive checksum: passed."
+          } >> "$GITHUB_STEP_SUMMARY"

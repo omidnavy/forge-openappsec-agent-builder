@@ -809,19 +809,23 @@ jobs:
             ],
           }, {
             captureFiles: {
-              'opt/forge/metadata.json': 65536,
+              'opt/forge/metadata.json': 1048576,
             },
           });
           assert.equal(result.image_count, 1);
           assert.equal(result.images[0].os, 'linux');
           assert.equal(result.images[0].architecture, 'amd64');
           assert.equal(result.images[0].requirements.valid, true);
-          const metadata = JSON.parse(result.images[0].captured_files['opt/forge/metadata.json']);
+          const metadataText = result.images[0].captured_files['opt/forge/metadata.json'];
+assert.ok(Buffer.byteLength(metadataText) <= 1048576, 'APISIX metadata must fit within the 1 MiB capture bound');
+const metadata = JSON.parse(metadataText);
           assert.equal(metadata.product, 'apisix');
           assert.equal(metadata.version, '3.21.0');
           assert.equal(metadata.build.cpuTarget, 'generic');
           assert.equal(metadata.build.testsRun, true);
           assert.ok(metadata.resolvedRocks.length > 0);
+assert.equal(metadata.resolvedRockGraph.kind, 'resolved-dependency-graph');
+assert.ok(metadata.resolvedRockGraph.resolver.edgeCount > 0);
           console.log(JSON.stringify({
             status: 'verified',
             product: metadata.product,
@@ -830,6 +834,7 @@ jobs:
             image_count: result.image_count,
             verified_layers: result.verified_layer_count,
             rootfs_entries: result.images[0].rootfs_entry_count,
+  metadata_bytes: Buffer.byteLength(metadataText),
             required_paths: result.images[0].requirements.paths,
           }, null, 2));
           NODE

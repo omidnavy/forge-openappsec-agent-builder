@@ -37,10 +37,10 @@ Generation never changes the source product. It copies the complete reference di
 node forge-app/src/cli.js image \
   --context ./generated/haproxy \
   --tag local/forge/haproxy:generic \
-  --oci-archive ./dist/haproxy-generic.oci.tar
+  --oci-archive ./dist/haproxy-generic.oci.tar.gz
 ```
 
-Podman is the default engine. Use `--engine buildx` to select Docker Buildx. The command also supports named build contexts (`--build-contexts FILE`), repeatable build arguments (`--build-arg NAME=VALUE`), build targets, registry push and OCI archive export. Push and archive output are mutually exclusive.
+Podman is the default engine. Use `--engine buildx` to select Docker Buildx. The command also supports named build contexts (`--build-contexts FILE`), repeatable build arguments (`--build-arg NAME=VALUE`), build targets, registry push and OCI archive export. Push and archive output are mutually exclusive. A `.tar.gz` output suffix creates a gzip-compressed OCI archive; `.tar` keeps the raw TAR layout.
 
 Forge invokes the selected engine without a shell. Before reporting a successful OCI export, it verifies the OCI layout, referenced blob digests, layer DiffIDs and the linux/amd64 image configuration. The verifier also supports required-path and SONAME checks in the merged root filesystem where a workflow needs them.
 

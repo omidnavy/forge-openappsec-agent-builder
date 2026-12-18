@@ -22,7 +22,7 @@ RUN set -eux; \
     test "${BUILD_JOBS}" -gt 0; \
     git init .; \
     git remote add origin https://github.com/VectorCamp/vectorscan.git; \
-    git fetch --depth 1 origin "refs/tags/${VECTORSCAN_TAG}"; \
+    fetched=0; for attempt in 1 2 3 4 5; do if git -c http.version=HTTP/1.1 fetch --depth 1 origin "refs/tags/${VECTORSCAN_TAG}"; then fetched=1; break; fi; echo "Vectorscan source fetch attempt $attempt failed; retrying." >&2; sleep "$((attempt * 5))"; done; test "$fetched" = 1; \
     git checkout --detach "${VECTORSCAN_COMMIT}"; \
     test "$(git rev-parse HEAD)" = "${VECTORSCAN_COMMIT}"; \
     test "$(git rev-parse HEAD:CMakeLists.txt)" = 8f9bf54c7fa41688bff88171b7215540cd834343; \
@@ -33,7 +33,7 @@ RUN set -eux; \
     test "$(git rev-parse HEAD:cmake/simde.cmake)" = 867592abff633d40dbb81e7db83af49e102a3e33; \
     test "$(git rev-parse HEAD:.gitmodules)" = 8dd6c091adb85dac725bc349140ffd367207a5c1; \
     test "$(git rev-parse HEAD:simde)" = 416091ebdb9e901b29d026633e73167d6353a0b0; \
-    git submodule update --init --depth 1; \
+    submodule_fetched=0; for attempt in 1 2 3 4 5; do if git -c http.version=HTTP/1.1 submodule update --init --depth 1; then submodule_fetched=1; break; fi; echo "SIMDe submodule fetch attempt $attempt failed; retrying." >&2; sleep "$((attempt * 5))"; done; test "$submodule_fetched" = 1; \
     test "$(git -C simde rev-parse HEAD)" = 416091ebdb9e901b29d026633e73167d6353a0b0; \
     test "$(git -C simde rev-parse HEAD:simde/x86/sse4.2.h)" = ae9e7569e6232f8e47bb795c52a60b434027a752; \
     test "$(git -C simde rev-parse HEAD:COPYING)" = c7f6b6d752a96f0a337351de7841cc5fe1ff780d; \

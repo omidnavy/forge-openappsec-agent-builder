@@ -78,24 +78,26 @@ jobs:
           }, null, 2));
           NODE
 
-      - name: Generate every current reference with the Haswell profile
+      - name: Generate every current reference with every declared CPU profile
         shell: bash
         run: |
           set -euo pipefail
-          output="$RUNNER_TEMP/forge-all-reference-contexts-haswell"
-          result="$RUNNER_TEMP/forge-all-reference-generation-haswell.json"
-          node forge-app/src/cli.js generate --cpu-profile haswell --output "$output" > "$result"
-          RESULT="$result" node --input-type=module <<'NODE'
+          node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
-          import { access, readFile, readdir } from 'node:fs/promises';
+          import { execFileSync } from 'node:child_process';
+          import { access, readFile, readdir, rm } from 'node:fs/promises';
           import { join } from 'node:path';
+          import { tmpdir } from 'node:os';
+          import { mkdtemp } from 'node:fs/promises';
 
-          const summary = JSON.parse(await readFile(process.env.RESULT, 'utf8'));
-          assert.equal(summary.cpu_profile, 'haswell');
-          assert.deepEqual(summary.skipped_invalid, []);
-          const expected = [];
+          const catalogue = JSON.parse(await readFile('forge-app/data/cpu-profiles.json', 'utf8'));
+          const profiles = catalogue.profiles.map((profile) => profile.id);
+          assert.equal(profiles.length, 34, 'all declared CPU profiles must be exercised');
+          assert.equal(new Set(profiles).size, profiles.length, 'CPU profile IDs must be unique');
+
           const productDirectories = [];
+          const expected = [];
           for (const entry of await readdir('products', { withFileTypes: true })) {
             if (!entry.isDirectory()) continue;
             productDirectories.push(entry.name);
@@ -107,25 +109,61 @@ jobs:
             }
           }
           expected.sort((a, b) => a.localeCompare(b));
+          assert.equal(expected.length, 23, 'validation snapshot must contain all 23 PR references');
+
           const skippedWithoutContainerfile = productDirectories
             .filter((name) => !expected.includes(name))
             .sort((a, b) => a.localeCompare(b));
-          assert.deepEqual(summary.generated.map((item) => item.product), expected);
-          assert.deepEqual(summary.skipped_without_containerfile, skippedWithoutContainerfile);
-          assert.equal(summary.total, expected.length);
-          for (const item of summary.generated) {
-            const containerfile = await readFile(item.containerfile);
-            const metadata = JSON.parse(await readFile(item.metadata_file, 'utf8'));
-            assert.equal(metadata.product, item.product);
-            assert.equal(metadata.cpu_profile, 'haswell');
-            assert.equal(metadata.generated_containerfile_sha256,
-              createHash('sha256').update(containerfile).digest('hex'));
+          let generatedContexts = 0;
+          const acceptedProfiles = [];
+
+          for (const profile of profiles) {
+            const temporaryRoot = await mkdtemp(join(tmpdir(), 'forge-profile-matrix-'));
+            try {
+              const output = join(temporaryRoot, 'generated');
+              const stdout = execFileSync(process.execPath, [
+                'forge-app/src/cli.js',
+                'generate',
+                '--cpu-profile',
+                profile,
+                '--output',
+                output,
+              ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+              const summary = JSON.parse(stdout);
+              assert.equal(summary.cpu_profile, profile);
+              assert.deepEqual(summary.skipped_invalid, [], profile + ': invalid references');
+              assert.deepEqual(summary.skipped_without_containerfile, skippedWithoutContainerfile);
+              assert.deepEqual(summary.generated.map((item) => item.product), expected, profile);
+              assert.equal(summary.total, expected.length, profile);
+
+              for (const item of summary.generated) {
+                const containerfile = await readFile(item.containerfile);
+                const metadata = JSON.parse(await readFile(item.metadata_file, 'utf8'));
+                assert.equal(metadata.product, item.product, profile + '/' + item.product);
+                assert.equal(metadata.cpu_profile, profile, profile + '/' + item.product);
+                assert.equal(
+                  metadata.generated_containerfile_sha256,
+                  createHash('sha256').update(containerfile).digest('hex'),
+                  profile + '/' + item.product + ': generated Containerfile hash',
+                );
+              }
+
+              generatedContexts += summary.total;
+              acceptedProfiles.push(profile);
+              process.stdout.write(profile + ': verified ' + summary.total + ' references\\n');
+            } finally {
+              await rm(temporaryRoot, { recursive: true, force: true });
+            }
           }
+
+          assert.equal(generatedContexts, profiles.length * expected.length);
           console.log(JSON.stringify({
             status: 'verified',
-            cpu_profile: summary.cpu_profile,
-            generated_products: summary.total,
-            skipped_invalid: summary.skipped_invalid,
+            cpu_profiles: acceptedProfiles.length,
+            products: expected.length,
+            generated_contexts: generatedContexts,
+            skipped_invalid: 0,
+            skipped_without_containerfile: skippedWithoutContainerfile,
           }, null, 2));
           NODE
 

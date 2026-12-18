@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -29,6 +30,67 @@ async function fixture() {
   ].join('\n');
   await writeFile(join(context, 'Containerfile'), containerfile);
   return { root, context, runtime, containerfile };
+}
+
+function tarArchive(entries) {
+  const chunks = [];
+  for (const [name, data] of entries) {
+    const header = Buffer.alloc(512);
+    header.write(name, 0, 100, 'utf8');
+    header.write('0000644\0', 100, 8, 'ascii');
+    header.write('0000000\0', 108, 8, 'ascii');
+    header.write('0000000\0', 116, 8, 'ascii');
+    header.write(data.length.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
+    header.write('00000000000\0', 136, 12, 'ascii');
+    header.fill(32, 148, 156);
+    header[156] = 48;
+    header.write('ustar\0', 257, 6, 'ascii');
+    header.write('00', 263, 2, 'ascii');
+    let checksum = 0;
+    for (const byte of header) checksum += byte;
+    header.write(checksum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
+    chunks.push(header, data);
+    const padding = (512 - data.length % 512) % 512;
+    if (padding) chunks.push(Buffer.alloc(padding));
+  }
+  chunks.push(Buffer.alloc(1024));
+  return Buffer.concat(chunks);
+}
+
+function tinyOciArchive() {
+  const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const descriptor = (bytes, mediaType) => ({
+    mediaType,
+    digest: 'sha256:' + digest(bytes),
+    size: bytes.length,
+  });
+  const layer = tarArchive([['hello.txt', Buffer.from('forge archive test')]]);
+  const config = Buffer.from(JSON.stringify({
+    architecture: 'amd64',
+    os: 'linux',
+    rootfs: { type: 'layers', diff_ids: ['sha256:' + digest(layer)] },
+    config: {},
+  }));
+  const manifest = Buffer.from(JSON.stringify({
+    schemaVersion: 2,
+    mediaType: 'application/vnd.oci.image.manifest.v1+json',
+    config: descriptor(config, 'application/vnd.oci.image.config.v1+json'),
+    layers: [descriptor(layer, 'application/vnd.oci.image.layer.v1.tar')],
+  }));
+  const index = Buffer.from(JSON.stringify({
+    schemaVersion: 2,
+    manifests: [{
+      ...descriptor(manifest, 'application/vnd.oci.image.manifest.v1+json'),
+      platform: { os: 'linux', architecture: 'amd64' },
+    }],
+  }));
+  return tarArchive([
+    ['oci-layout', Buffer.from('{"imageLayoutVersion":"1.0.0"}')],
+    ['index.json', index],
+    ['blobs/sha256/' + digest(manifest), manifest],
+    ['blobs/sha256/' + digest(config), config],
+    ['blobs/sha256/' + digest(layer), layer],
+  ]);
 }
 
 test('detects external named contexts but ignores internal Dockerfile stages', () => {
@@ -199,6 +261,49 @@ test('prepares a verified OCI archive export without loading or pushing the imag
     assert.ok(invocation.args.includes('--output'));
     assert.ok(invocation.args.includes('type=oci,dest=' + archive + ',name=local/forge/demo:haswell,compression=gzip'));
     assert.doesNotMatch(invocation.args.join(' '), /--load|--push/);
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('exports and verifies a gzip-compressed OCI archive end to end', async () => {
+  const data = await fixture();
+  const output = join(data.root, 'archives');
+  await mkdir(output);
+  const archivePath = join(output, 'demo.oci.tar.gz');
+  const rawArchive = tinyOciArchive();
+  const invocation = await prepareReferenceImageBuild({
+    contextDirectory: data.context,
+    tag: 'local/forge/demo:generic',
+    ociArchive: archivePath,
+    buildContexts: {
+      runtime: data.runtime,
+      'runtime-dev': data.runtime,
+      spoa: data.runtime,
+    },
+    cwd: data.root,
+  });
+  const child = new EventEmitter();
+  try {
+    const result = await executeReferenceImageBuild(invocation, {
+      stdio: 'ignore',
+      spawnImpl: () => {
+        queueMicrotask(() => {
+          writeFile(invocation.oci_archive_source, rawArchive)
+            .then(() => child.emit('close', 0, null), (error) => child.emit('error', error));
+        });
+        return child;
+      },
+    });
+    const compressed = await readFile(archivePath);
+    assert.deepEqual(gunzipSync(compressed), rawArchive);
+    assert.equal(result.oci_archive, archivePath);
+    assert.equal(result.archive.compression, 'gzip');
+    assert.equal(result.archive.archive_size, compressed.length);
+    assert.equal(result.archive.uncompressed_archive_size, rawArchive.length);
+    assert.equal(result.archive.uncompressed_archive_sha256, createHash('sha256').update(rawArchive).digest('hex'));
+    assert.equal(result.archive.archive_sha256, createHash('sha256').update(compressed).digest('hex'));
+    await assert.rejects(readFile(invocation.oci_archive_source), { code: 'ENOENT' });
   } finally {
     await rm(data.root, { recursive: true, force: true });
   }

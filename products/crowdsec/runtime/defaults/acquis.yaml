@@ -1,0 +1,6 @@
+# Empty-safe default acquisition entry. Replace or extend this file with
+# read-only mounts for the actual log sources selected by the deployment.
+source: file
+filename: /dev/null
+labels:
+  type: syslog

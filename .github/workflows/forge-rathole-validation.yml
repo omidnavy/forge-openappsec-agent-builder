@@ -115,7 +115,7 @@ jobs:
           assert.equal(result.images[0].requirements.valid, true);
           const metadata = JSON.parse(result.images[0].captured_files['usr/share/forge/metadata.json']);
           assert.equal(metadata.product, 'rathole');
-          assert.equal(metadata.version, '0.5.0');
+          assert.equal(metadata.upstreamVersion, '0.5.0');
           assert.equal(metadata.target.cpuTarget, 'generic');
           assert.equal(metadata.target.platform, 'linux/amd64');
 

@@ -219,16 +219,24 @@ jobs:
           mkdir -p "$verify"
           cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
-          docker cp "$container_id:/opt/forge/reference-contexts-23x34.tar.gz" "$verify/"
-          docker cp "$container_id:/opt/forge/reference-contexts-23x34.tar.gz.sha256" "$verify/"
-          docker cp "$container_id:/opt/forge/manifest.json" "$verify/"
-          docker cp "$container_id:/opt/forge/README.txt" "$verify/"
-          expected="$(awk '{print $1}' "$verify/forge-reference-contexts-23x34.tar.gz.sha256")"
-          actual="$(sha256sum "$verify/forge-reference-contexts-23x34.tar.gz" | awk '{print $1}')"
-          test "$expected" = "$actual"
-          test "$(jq -er '.source_commit' "$verify/manifest.json")" = "$EXPECTED_SOURCE_COMMIT"
-          test "$(jq -er '.generated_contexts' "$verify/manifest.json")" = "782"
+
+          docker cp "$container_id:/opt/forge/." "$verify/"
+          find "$verify" -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort
+
+          archive="$verify/forge-reference-contexts-23x34.tar.gz"
+          checksum="$verify/forge-reference-contexts-23x34.tar.gz.sha256"
+          manifest="$verify/manifest.json"
+          test -s "$archive"
+          test -s "$checksum"
+          test -s "$manifest"
           test -s "$verify/README.txt"
+
+          expected="$(awk '{print $1}' "$checksum")"
+          actual="$(sha256sum "$archive" | awk '{print $1}')"
+          test "$expected" = "$actual"
+          test "$(jq -er '.source_commit' "$manifest")" = "$EXPECTED_SOURCE_COMMIT"
+          test "$(jq -er '.generated_contexts' "$manifest")" = "782"
+
           {
             echo "## Private Forge reference matrix publication"
             echo
@@ -237,5 +245,5 @@ jobs:
             echo "- Matrix: 23 product references x 34 CPU profiles = 782 generated contexts."
             echo "- GHCR visibility: private."
             echo "- Anonymous pull: denied."
-            echo "- Authenticated pull-back and archive checksum: passed."
+            echo "- Authenticated pull-back, sidecar presence and archive checksum: passed."
           } >> "$GITHUB_STEP_SUMMARY"

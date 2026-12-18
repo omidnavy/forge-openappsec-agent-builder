@@ -668,7 +668,7 @@ jobs:
             echo "- The runtime build's NGINX configuration, LuaJIT, HTTPS and HTTP smoke tests passed; the exported OCI archive verified the runtime/development interfaces and provider SONAMEs."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Generate and build the open-appsec NGINX attachment against APISIX Runtime
+      - name: Generate and build APISIX Gateway and the open-appsec NGINX attachment
         shell: bash
         run: |
           set -euo pipefail
@@ -747,6 +747,83 @@ jobs:
           test -s "$context_root/runtime-dev/usr/share/forge/apisix-runtime/nginx-src/cc_flags.mk"
           test -s "$context_root/brotli/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlidec.so.1"
           test -s "$context_root/zlib/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1"
+
+          # Build the APISIX Gateway reference with the same four local interfaces.
+          apisix_contexts_file="$RUNNER_TEMP/forge-apisix-build-contexts.json"
+          jq -n \
+            --arg runtime "$context_root/runtime" \
+            --arg runtime_dev "$context_root/runtime-dev" \
+            --arg brotli "$context_root/brotli" \
+            --arg zlib "$context_root/zlib" \
+            '{runtime:$runtime,"runtime-dev":$runtime_dev,brotli:$brotli,zlib:$zlib}' > "$apisix_contexts_file"
+
+          apisix_output="$RUNNER_TEMP/forge-apisix-generic"
+          apisix_archive="$RUNNER_TEMP/forge-apisix-generic.oci.tar"
+          apisix_result="$RUNNER_TEMP/forge-apisix-build.json"
+          node forge-app/src/cli.js generate \
+            --product apisix \
+            --cpu-profile generic \
+            --output "$apisix_output"
+          node forge-app/src/cli.js image \
+            --context "$apisix_output" \
+            --tag localhost/forge/apisix:3.21.0-generic \
+            --platform linux/amd64 \
+            --build-contexts "$apisix_contexts_file" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$apisix_archive" \
+            > "$apisix_result"
+          jq -e '
+            .status == "built" and
+            .engine == "podman" and
+            .output_mode == "oci-archive" and
+            .archive.image_count == 1 and
+            .archive.verified_layer_count >= 1 and
+            (.required_build_contexts | sort) == ["brotli", "runtime", "runtime-dev", "zlib"]
+          ' "$apisix_result"
+
+          FORGE_APISIX_ARCHIVE="$apisix_archive" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.FORGE_APISIX_ARCHIVE, {
+            requiredPaths: [
+              'opt/forge/metadata.json',
+              'opt/forge/source.lock',
+              'opt/forge/artifacts/runtime/usr/local/bin/apisix',
+              'opt/forge/artifacts/runtime/usr/local/apisix/conf/config.yaml',
+            ],
+          }, {
+            captureFiles: {
+              'opt/forge/metadata.json': 65536,
+            },
+          });
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          const metadata = JSON.parse(result.images[0].captured_files['opt/forge/metadata.json']);
+          assert.equal(metadata.product, 'apisix');
+          assert.equal(metadata.version, '3.21.0');
+          assert.equal(metadata.build.cpuTarget, 'generic');
+          assert.equal(metadata.build.testsRun, true);
+          assert.ok(metadata.resolvedRocks.length > 0);
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            cpu_profile: metadata.build.cpuTarget,
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+          }, null, 2));
+          NODE
+
+          {
+            echo "- Forge generated and built APISIX Gateway 3.21.0 from its reference using the local APISIX Runtime, Runtime development, Brotli and zlib contexts."
+            echo "- The generic CPU-target replay build passed upstream CLI/configuration checks, the offline LuaRocks replay, and OCI rootfs verification."
+          } >> "$GITHUB_STEP_SUMMARY"
 
           contexts_file="$RUNNER_TEMP/forge-openappsec-attachment-build-contexts.json"
           jq -n \

@@ -152,7 +152,7 @@ jobs:
 
             generatedContexts += summary.total;
             acceptedProfiles.push(profile);
-            process.stdout.write(profile + ': verified ' + summary.total + ' references\\n');
+            process.stdout.write(profile + ': verified ' + summary.total + ' references\n');
           }
 
           assert.equal(generatedContexts, profiles.length * expected.length);
@@ -168,7 +168,7 @@ jobs:
             skipped_invalid: 0,
             skipped_without_containerfile: skippedWithoutContainerfile,
           };
-          await writeFile(join(matrixRoot, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\\n');
+          await writeFile(join(matrixRoot, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
           console.log(JSON.stringify({ status: 'verified', ...manifest }, null, 2));
           NODE
 

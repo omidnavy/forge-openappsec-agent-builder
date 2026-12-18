@@ -1,10 +1,12 @@
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
+import { gunzipSync } from 'node:zlib';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  compressOciArchiveFile,
   executeReferenceImageBuild,
   findRequiredNamedBuildContexts,
   prepareReferenceImageBuild,
@@ -199,6 +201,50 @@ test('prepares a verified OCI archive export without loading or pushing the imag
     assert.doesNotMatch(invocation.args.join(' '), /--load|--push/);
   } finally {
     await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('prepares gzip-compressed OCI archive exports with a separate temporary TAR path', async () => {
+  const data = await fixture();
+  const output = join(data.root, 'archives');
+  await mkdir(output);
+  const archive = join(output, 'demo.oci.tar.gz');
+  try {
+    const invocation = await prepareReferenceImageBuild({
+      contextDirectory: data.context,
+      tag: 'local/forge/demo:haswell',
+      ociArchive: archive,
+      buildContexts: {
+        runtime: data.runtime,
+        'runtime-dev': data.runtime,
+        spoa: data.runtime,
+      },
+      cwd: data.root,
+    });
+    assert.equal(invocation.oci_archive, archive);
+    assert.equal(invocation.oci_archive_compression, 'gzip');
+    assert.notEqual(invocation.oci_archive_source, archive);
+    assert.ok(invocation.oci_archive_source.endsWith('.tar'));
+    assert.ok(invocation.args.some((arg) => arg.includes('dest=' + invocation.oci_archive_source + ',name=local/forge/demo:haswell,compression=gzip')));
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
+test('compresses an OCI TAR to a gzip file without changing its contents', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-oci-gzip-'));
+  const source = join(root, 'image.oci.tar');
+  const target = join(root, 'image.oci.tar.gz');
+  const bytes = Buffer.alloc(512 * 32, 0x5a);
+  try {
+    await writeFile(source, bytes);
+    const result = await compressOciArchiveFile(source, target);
+    const compressed = await readFile(target);
+    assert.deepEqual(gunzipSync(compressed), bytes);
+    assert.equal(result.archive_size, compressed.length);
+    assert.match(result.archive_sha256, /^[a-f0-9]{64}$/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

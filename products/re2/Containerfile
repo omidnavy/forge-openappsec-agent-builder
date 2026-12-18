@@ -1,0 +1,106 @@
+# syntax=docker/dockerfile:1.7
+ARG GO_BUILDER_IMAGE=golang:1.27.5-trixie@sha256:6fe2543c0b54c17b8b2f76b53fa15c6b4136bcf5bbb2f3f142546d688ca39ae8
+FROM ${GO_BUILDER_IMAGE} AS builder
+
+ARG GO_BUILDER_IMAGE
+ARG RE2_VERSION=2023-03-01
+ARG RE2_SHA256=7a9a4824958586980926a300b4717202485c4b4115ac031822e29aa4ef207e48
+ARG BUILD_JOBS=4
+ARG CPU_TARGET=generic
+ARG CXXFLAGS="-O3 -fPIC"
+
+COPY sources/ /sources/
+
+RUN <<'EOF'
+set -eux
+
+test -n "$RE2_VERSION"
+test "$RE2_VERSION" = "2023-03-01"
+printf '%s' "$RE2_SHA256" | grep -Eq '^[0-9a-f]{64}$'
+case "$BUILD_JOBS" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac
+test "$BUILD_JOBS" -gt 0
+case "$CPU_TARGET" in ''|*[!A-Za-z0-9._+-]*) echo "Invalid CPU_TARGET" >&2; exit 64 ;; esac
+
+archive="/sources/re2-$RE2_VERSION.tar.gz"
+test -s "$archive"
+printf '%s  %s\n' "$RE2_SHA256" "$archive" | sha256sum --check --strict
+
+mkdir -p /usr/src/re2
+tar --extract --gzip --file "$archive" --strip-components=1 --directory /usr/src/re2
+test -s /usr/src/re2/Makefile
+test -s /usr/src/re2/LICENSE
+
+cd /usr/src/re2
+make -j"$BUILD_JOBS" CXXFLAGS="$CXXFLAGS"
+make test
+make install
+
+pkg-config --exists re2
+pkg-config --modversion re2
+libdir="$(pkg-config --variable=libdir re2)"
+includedir="$(pkg-config --variable=includedir re2)"
+pcdir="$(pkg-config --variable=pcfiledir re2)"
+test -s "$libdir/libre2.a"
+test -s "$includedir/re2/re2.h"
+test -s "$pcdir/re2.pc"
+
+development=/opt/forge/artifacts/development
+mkdir -p "$development$includedir" "$development$libdir/pkgconfig"
+cp -a "$includedir/re2" "$development$includedir/"
+install -m 0644 "$libdir/libre2.a" "$development$libdir/libre2.a"
+install -m 0644 "$pcdir/re2.pc" "$development$libdir/pkgconfig/re2.pc"
+
+# The provider intentionally exports only the static archive, headers and
+# pkg-config metadata. It is not a runtime image and carries no shared RE2 ABI.
+if find "$development" -type f \( -name 'libre2.so' -o -name 'libre2.so.*' \) | grep -q .; then
+    echo "Unexpected shared RE2 library in static provider artifact" >&2
+    exit 1
+fi
+
+mkdir -p /opt/forge/licenses/re2
+install -m 0644 LICENSE /opt/forge/licenses/re2/LICENSE
+
+compiler="$(g++ --version | sed -n '1p')"
+json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+compiler_json="$(json_escape "$compiler")"
+cxxflags_json="$(json_escape "$CXXFLAGS")"
+printf '{
+  "schemaVersion": 1,
+  "product": "re2",
+  "version": "%s",
+  "source": {
+    "repository": "https://github.com/google/re2",
+    "tag": "%s",
+    "archiveSha256": "%s",
+    "license": "BSD-3-Clause"
+  },
+  "target": {
+    "platform": "linux/amd64",
+    "cpuTarget": "%s"
+  },
+  "build": {
+    "builderImage": "%s",
+    "compiler": "%s",
+    "cxxflags": "%s",
+    "testsRun": true,
+    "linkage": "static"
+  },
+  "artifactInterfaces": {
+    "development": "/opt/forge/artifacts/development"
+  }
+}
+' "$RE2_VERSION" "$RE2_VERSION" "$RE2_SHA256" "$CPU_TARGET" "$GO_BUILDER_IMAGE" "$compiler_json" "$cxxflags_json" > /opt/forge/metadata.json
+EOF
+
+FROM scratch AS artifact
+ARG RE2_VERSION=2023-03-01
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - RE2 artifact" \
+      org.opencontainers.image.description="Reusable static RE2 development provider" \
+      org.opencontainers.image.version="${RE2_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="re2" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

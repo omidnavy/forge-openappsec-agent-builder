@@ -1,0 +1,514 @@
+name: Build and publish CrowdSec Engine generic OCI images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: forge-crowdsec-reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-crowdsec:
+    name: Build CrowdSec Engine and validate its rootless runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PLATFORM: linux/amd64
+      BUILD_JOBS: "4"
+
+    steps:
+      - name: Check out Forge
+        uses: actions/checkout@v7
+
+      - name: Verify runner and Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "x86_64"
+          docker version
+          docker info
+          command -v jq
+          command -v readelf
+          command -v curl
+          command -v openssl
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Expose GitHub Actions cache runtime
+        uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Resolve and validate pinned CrowdSec build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock="products/crowdsec/source.lock"
+          version="$(jq -er '.version' "$lock")"
+          source_commit="$(jq -er '.source.commit' "$lock")"
+          builder_image="$(jq -er '.build.goBuilderImage' "$lock")"
+          go_version="$(jq -er '.build.goVersion' "$lock")"
+          re2_url="$(jq -er '.build.re2.archiveUrl' "$lock")"
+          re2_sha256="$(jq -er '.build.re2.archiveSha256' "$lock")"
+          re2_version="$(jq -er '.build.re2.tag' "$lock")"
+          re2_provider_ref="$(jq -er '.build.re2.providerRef' "$lock")"
+          provider_lock="products/re2/source.lock"
+          test "$(jq -er '.version' "$provider_lock")" = "$re2_version"
+          test "$(jq -er '.source.archiveUrl' "$provider_lock")" = "$re2_url"
+          test "$(jq -er '.source.archiveSha256' "$provider_lock")" = "$re2_sha256"
+          test "$(jq -er '.build.builderImage' "$provider_lock")" = "$builder_image"
+          hub_repo="$(jq -er '.hub.repository' "$lock")"
+          hub_commit="$(jq -er '.hub.commit' "$lock")"
+          build_timestamp="$(jq -er '.build.buildTimestamp' "$lock")"
+
+          test "$version" = "v1.8.3"
+          printf '%s' "$source_commit" | grep -Eq '^[0-9a-f]{40}$'
+          printf '%s' "$builder_image" | grep -Eq '^golang:1[.]27[.]5-trixie@sha256:[0-9a-f]{64}$'
+          test "$go_version" = "1.27.5"
+          test "$re2_version" = "2023-03-01"
+          printf '%s' "$re2_sha256" | grep -Eq '^[0-9a-f]{64}$'
+          printf '%s' "$hub_commit" | grep -Eq '^[0-9a-f]{40}$'
+          test "$hub_repo" = "https://github.com/crowdsecurity/hub.git"
+
+          echo "CROWDSEC_VERSION=$version" >> "$GITHUB_ENV"
+          echo "CROWDSEC_COMMIT=$source_commit" >> "$GITHUB_ENV"
+          echo "GO_BUILDER_IMAGE=$builder_image" >> "$GITHUB_ENV"
+          echo "GO_VERSION=$go_version" >> "$GITHUB_ENV"
+          echo "RE2_URL=$re2_url" >> "$GITHUB_ENV"
+          echo "RE2_SHA256=$re2_sha256" >> "$GITHUB_ENV"
+          echo "RE2_VERSION=$re2_version" >> "$GITHUB_ENV"
+          echo "RE2_PROVIDER_REF=$re2_provider_ref" >> "$GITHUB_ENV"
+          echo "HUB_REPO=$hub_repo" >> "$GITHUB_ENV"
+          echo "HUB_COMMIT=$hub_commit" >> "$GITHUB_ENV"
+          echo "BUILD_TIMESTAMP=$build_timestamp" >> "$GITHUB_ENV"
+
+      - name: Fetch exact CrowdSec source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/forge-crowdsec-source"
+          git init "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/crowdsecurity/crowdsec.git
+          git -C "$source_dir" fetch --depth=1 origin "$CROWDSEC_COMMIT"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$CROWDSEC_COMMIT"
+          rm -rf "$source_dir/.git"
+          echo "CROWDSEC_SOURCE_CONTEXT=$source_dir" >> "$GITHUB_ENV"
+
+      - name: Fetch and verify native RE2 source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/re2-$RE2_VERSION.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" "$RE2_URL"
+          printf '%s  %s\n' "$RE2_SHA256" "$archive" | sha256sum --check --strict
+          mkdir -p products/re2/sources
+          cp "$archive" "products/re2/sources/re2-$RE2_VERSION.tar.gz"
+          echo "Verified RE2 source archive: $RE2_SHA256"
+
+      - name: Build standalone RE2 provider artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --load \
+            --platform "$PLATFORM" \
+            --cache-from type=gha,scope=forge-re2-2023-03-01-linux-amd64-generic \
+            --cache-to type=gha,scope=forge-re2-2023-03-01-linux-amd64-generic,mode=max,ignore-error=true \
+            --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" \
+            --build-arg RE2_VERSION="$RE2_VERSION" \
+            --build-arg RE2_SHA256="$RE2_SHA256" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg CPU_TARGET=generic \
+            --target artifact \
+            --tag "$RE2_PROVIDER_REF" \
+            --file products/re2/Containerfile \
+            products/re2/
+
+      - name: Export RE2 provider interfaces for CrowdSec and individual artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/forge-re2-provider-context"
+          output="$RUNNER_TEMP/forge-individual-artifacts/re2"
+          mkdir -p "$context/opt/forge/licenses/re2" "$context/opt/forge" \
+                   "$output/artifacts/development" "$output/licenses" "$output/images"
+
+          container_id="$(docker create "$RE2_PROVIDER_REF" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/artifacts/development/." "$context/"
+          docker cp "$container_id:/opt/forge/metadata.json" "$context/opt/forge/metadata.json"
+          docker cp "$container_id:/opt/forge/licenses/re2/." "$context/opt/forge/licenses/re2/"
+          docker cp "$container_id:/opt/forge/artifacts/development/." "$output/artifacts/development/"
+          docker cp "$container_id:/opt/forge/metadata.json" "$output/metadata.json"
+          docker cp "$container_id:/opt/forge/licenses/." "$output/licenses/"
+          cleanup
+          trap - EXIT
+
+          test -s "$context/usr/local/include/re2/re2.h"
+          test -s "$context/usr/local/lib/libre2.a"
+          test -s "$context/usr/local/lib/pkgconfig/re2.pc"
+          jq -e --arg version "$RE2_VERSION" --arg sha "$RE2_SHA256" '
+            .product == "re2" and
+            .version == $version and
+            .source.archiveSha256 == $sha and
+            .target.platform == "linux/amd64" and
+            .target.cpuTarget == "generic" and
+            .build.testsRun == true and
+            .build.linkage == "static"
+          ' "$context/opt/forge/metadata.json" >/dev/null
+          if find "$context" -type f -name 'libre2.so*' | grep -q .; then
+            echo "RE2 provider unexpectedly exported a shared library" >&2
+            exit 1
+          fi
+          docker save "$RE2_PROVIDER_REF" | gzip -1 > "$output/images/re2-provider.docker.tar.gz"
+          printf '%s\n' "$RE2_PROVIDER_REF" > "$output/images/tags.txt"
+          cp products/re2/source.lock "$output/source.lock"
+          (
+            cd "$output"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+          echo "RE2_BUILD_CONTEXT=$context" >> "$GITHUB_ENV"
+
+      - name: Fetch the pinned CrowdSec Hub index and validate the curated selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          hub_dir="$RUNNER_TEMP/forge-crowdsec-hub"
+          git init "$hub_dir"
+          git -C "$hub_dir" remote add origin "$HUB_REPO"
+          git -C "$hub_dir" fetch --depth=1 origin "$HUB_COMMIT"
+          git -C "$hub_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$hub_dir" rev-parse HEAD)" = "$HUB_COMMIT"
+          test -s "$hub_dir/.index.json"
+          jq -e 'type == "object"' "$hub_dir/.index.json" >/dev/null
+
+          selection="products/crowdsec/hub-items.lock"
+          while IFS='|' read -r lock_key index_key; do
+            while IFS= read -r item; do
+              [ -n "$item" ] || continue
+              jq -e --arg type "$index_key" --arg item "$item" '.[$type][$item] != null' "$hub_dir/.index.json" >/dev/null
+              echo "Validated Hub item: $index_key/$item"
+            done < <(jq -r --arg key "$lock_key" '.[$key][]?' "$selection")
+          done <<'MAP'
+          collections|collections
+          parsers|parsers
+          scenarios|scenarios
+          appsecConfigs|appsec-configs
+          appsecRules|appsec-rules
+          postoverflows|postoverflows
+          MAP
+
+          context="$RUNNER_TEMP/forge-crowdsec-hub-context"
+          mkdir -p "$context"
+          cp "$hub_dir/.index.json" "$context/.index.json"
+          echo "HUB_BUILD_CONTEXT=$context" >> "$GITHUB_ENV"
+
+      - name: Build CrowdSec artifact filesystem
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_image="localhost/forge/crowdsec:$CROWDSEC_VERSION-generic"
+          docker buildx build \
+            --load \
+            --platform "$PLATFORM" \
+            --cache-from type=gha,scope=forge-crowdsec-engine-v1.8.3-linux-amd64-generic \
+            --cache-to type=gha,scope=forge-crowdsec-engine-v1.8.3-linux-amd64-generic,mode=max,ignore-error=true \
+            --build-context crowdsec="$CROWDSEC_SOURCE_CONTEXT" \
+            --build-context re2="$RE2_BUILD_CONTEXT" \
+            --build-context hub="$HUB_BUILD_CONTEXT" \
+            --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" \
+            --build-arg CROWDSEC_VERSION="$CROWDSEC_VERSION" \
+            --build-arg CROWDSEC_COMMIT="$CROWDSEC_COMMIT" \
+            --build-arg GO_VERSION="$GO_VERSION" \
+            --build-arg RE2_VERSION="$RE2_VERSION" \
+            --build-arg RE2_SHA256="$RE2_SHA256" \
+            --build-arg RE2_PROVIDER_REF="$RE2_PROVIDER_REF" \
+            --build-arg HUB_COMMIT="$HUB_COMMIT" \
+            --build-arg BUILD_TIMESTAMP="$BUILD_TIMESTAMP" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg CPU_TARGET=generic \
+            --target artifact \
+            --tag "$artifact_image" \
+            --file products/crowdsec/Containerfile \
+            products/crowdsec/
+          echo "CROWDSEC_ARTIFACT_IMAGE=$artifact_image" >> "$GITHUB_ENV"
+
+      - name: Build and inspect rootless CrowdSec runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_image="localhost/forge/crowdsec:$CROWDSEC_VERSION-generic-runtime"
+          docker buildx build \
+            --load \
+            --platform "$PLATFORM" \
+            --cache-from type=gha,scope=forge-crowdsec-engine-v1.8.3-linux-amd64-generic \
+            --cache-to type=gha,scope=forge-crowdsec-engine-v1.8.3-linux-amd64-generic,mode=max,ignore-error=true \
+            --build-context crowdsec="$CROWDSEC_SOURCE_CONTEXT" \
+            --build-context re2="$RE2_BUILD_CONTEXT" \
+            --build-context hub="$HUB_BUILD_CONTEXT" \
+            --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" \
+            --build-arg CROWDSEC_VERSION="$CROWDSEC_VERSION" \
+            --build-arg CROWDSEC_COMMIT="$CROWDSEC_COMMIT" \
+            --build-arg GO_VERSION="$GO_VERSION" \
+            --build-arg RE2_VERSION="$RE2_VERSION" \
+            --build-arg RE2_SHA256="$RE2_SHA256" \
+            --build-arg RE2_PROVIDER_REF="$RE2_PROVIDER_REF" \
+            --build-arg HUB_COMMIT="$HUB_COMMIT" \
+            --build-arg BUILD_TIMESTAMP="$BUILD_TIMESTAMP" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg CPU_TARGET=generic \
+            --target runtime \
+            --tag "$runtime_image" \
+            --file products/crowdsec/Containerfile \
+            products/crowdsec/
+
+          runtime_user="$(docker image inspect "$runtime_image" --format='{{.Config.User}}')"
+          runtime_stop_signal="$(docker image inspect "$runtime_image" --format='{{.Config.StopSignal}}')"
+          exposed_ports="$(docker image inspect "$runtime_image" --format='{{json .Config.ExposedPorts}}')"
+          test "$runtime_user" = "65532:65532"
+          test "$runtime_stop_signal" = "SIGTERM"
+          test "$exposed_ports" = "null"
+
+          docker run --rm "$runtime_image" -version > "$RUNNER_TEMP/crowdsec-version.txt"
+          grep -F "$CROWDSEC_VERSION" "$RUNNER_TEMP/crowdsec-version.txt"
+
+          echo "CROWDSEC_RUNTIME_IMAGE=$runtime_image" >> "$GITHUB_ENV"
+
+      - name: Exercise read-only local LAPI and runtime initialization
+        shell: bash
+        env:
+          CROWDSEC_RUNTIME_IMAGE: localhost/forge/crowdsec:v1.8.3-generic-runtime
+        run: |
+          set -euo pipefail
+          bash products/crowdsec/tests/lapi-smoke.sh
+
+      - name: Authenticate to private Forge GHCR artifacts
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Retrieve matching APISIX Runtime and CrowdSec OpenResty Bouncer artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/omidnavy/forge"
+          runtime_image="$registry:apisix-runtime-1.4.3-linux-amd64-generic-06a6d50e7243"
+          bouncer_image="$registry:crowdsec-openresty-bouncer-1.2.5-linux-amd64-generic-06a6d50e7243"
+          docker pull "$runtime_image"
+          docker pull "$bouncer_image"
+
+          context="$RUNNER_TEMP/forge-crowdsec-openresty-combined"
+          mkdir -p "$context/rootfs"
+          runtime_container="$(docker create "$runtime_image" /bin/true)"
+          bouncer_container="$(docker create "$bouncer_image" /bin/true)"
+          cleanup() {
+            docker rm -f "$runtime_container" "$bouncer_container" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker cp "$runtime_container:/opt/forge/artifacts/runtime/." "$context/rootfs/"
+          docker cp "$bouncer_container:/opt/forge/artifacts/runtime/." "$context/rootfs/"
+          cleanup
+          trap - EXIT
+
+          test -x "$context/rootfs/usr/local/openresty/nginx/sbin/nginx"
+          test -s "$context/rootfs/usr/local/openresty/lualib/crowdsec.lua"
+          test -s "$context/rootfs/usr/local/openresty/nginx/conf/conf.d/crowdsec_openresty.conf"
+
+          # APISIX Runtime is a glibc-linked filesystem overlay, not a scratch-rootfs
+          # executable. Use the same digest-pinned Debian base as its source build
+          # so the ELF loader and host glibc ABI are present in this ephemeral test image.
+          runtime_base_image="debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+          docker pull "$runtime_base_image"
+
+          cat > "$context/Containerfile" <<'EOF'
+          ARG RUNTIME_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          FROM ${RUNTIME_BASE_IMAGE}
+          COPY rootfs/ /
+          RUN set -eu; \
+              test -x /lib64/ld-linux-x86-64.so.2; \
+              /lib64/ld-linux-x86-64.so.2 --list /usr/local/openresty/nginx/sbin/nginx
+          ENTRYPOINT ["/usr/local/openresty/nginx/sbin/nginx"]
+          EOF
+          docker build --pull=false --build-arg RUNTIME_BASE_IMAGE="$runtime_base_image" \
+            --file "$context/Containerfile" --tag localhost/forge/crowdsec-openresty-live:1.2.5 "$context"
+
+          echo "CROWDSEC_OPENRESTY_LIVE_IMAGE=localhost/forge/crowdsec-openresty-live:1.2.5" >> "$GITHUB_ENV"
+
+      - name: Verify the OpenResty bouncer against the Forge CrowdSec Engine LAPI
+        shell: bash
+        env:
+          CROWDSEC_RUNTIME_IMAGE: localhost/forge/crowdsec:v1.8.3-generic-runtime
+          OPENRESTY_RUNTIME_IMAGE: localhost/forge/crowdsec-openresty-live:1.2.5
+        run: |
+          set -euo pipefail
+          bash products/crowdsec-openresty-bouncer/tests/live-engine-integration.sh
+
+      - name: Export individual CrowdSec build and runtime artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/forge-individual-artifacts/crowdsec"
+          mkdir -p "$output/artifacts" "$output/licenses" "$output/images"
+
+          container_id="$(docker create "$CROWDSEC_ARTIFACT_IMAGE" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/artifacts/." "$output/artifacts/"
+          docker cp "$container_id:/opt/forge/metadata.json" "$output/metadata.json"
+          docker cp "$container_id:/opt/forge/licenses/." "$output/licenses/"
+          cleanup
+          trap - EXIT
+
+          docker save "$CROWDSEC_ARTIFACT_IMAGE" | gzip -1 > "$output/images/crowdsec-build.docker.tar.gz"
+          docker save "$CROWDSEC_RUNTIME_IMAGE" | gzip -1 > "$output/images/crowdsec-runtime.docker.tar.gz"
+          printf '%s\n' "$CROWDSEC_ARTIFACT_IMAGE" "$CROWDSEC_RUNTIME_IMAGE" > "$output/images/tags.txt"
+          cp products/crowdsec/source.lock "$output/source.lock"
+          cp products/crowdsec/hub-items.lock "$output/hub-items.lock"
+
+          (
+            cd "$output"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+
+          echo "CROWDSEC_ARTIFACT_OUTPUT=$output" >> "$GITHUB_ENV"
+
+      - name: Publish standalone RE2 provider to private GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          SOURCE_REVISION: 06a6d50e72436d299390c69c6358e2c12d642b6a
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY_TOKEN"
+          registry="ghcr.io/omidnavy/forge"
+          test "$(gh api user/packages/container/forge --jq .visibility)" = private
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          remote="$registry:re2-2023-03-01-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          source_id="$(docker image inspect --format '{{.Id}}' "$RE2_PROVIDER_REF")"
+          docker tag "$RE2_PROVIDER_REF" "$remote"
+          docker push "$remote"
+          docker logout ghcr.io
+          if docker pull "$remote"; then
+            echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+            exit 1
+          fi
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker image rm "$remote" >/dev/null
+          docker pull "$remote"
+          remote_id="$(docker image inspect --format '{{.Id}}' "$remote")"
+          test "$source_id" = "$remote_id"
+
+          verify_dir="$RUNNER_TEMP/re2-ghcr-verify"
+          mkdir -p "$verify_dir/development"
+          verify_container="$(docker create "$remote" /bin/true)"
+          cleanup() { docker rm -f "$verify_container" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$verify_container:/opt/forge/artifacts/development/." "$verify_dir/development/"
+          docker cp "$verify_container:/opt/forge/metadata.json" "$verify_dir/metadata.json"
+          test -s "$verify_dir/development/usr/local/include/re2/re2.h"
+          test -s "$(find "$verify_dir/development/usr/local" -type f -name libre2.a -print -quit)"
+          test -n "$(find "$verify_dir/development/usr/local" -type f -name re2.pc -print -quit)"
+          jq -e '.product == "re2" and .version == "2023-03-01" and .build.testsRun == true and .build.linkage == "static"' "$verify_dir/metadata.json" >/dev/null
+          cleanup
+          trap - EXIT
+
+          visibility="$(gh api "user/packages/container/forge" --jq .visibility)"
+          test "$visibility" = private
+          {
+            echo "## Standalone RE2 provider"
+            echo
+            printf 'Published and pull-verified: %s\n' "$remote"
+            printf 'Image ID: %s\n' "$remote_id"
+            echo "Package visibility: private."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish CrowdSec build and runtime images to private GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          SOURCE_REVISION: 06a6d50e72436d299390c69c6358e2c12d642b6a
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY_TOKEN"
+          registry="ghcr.io/omidnavy/forge"
+          test "$(gh api user/packages/container/forge --jq .visibility)" = private
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          artifact_remote="$registry:crowdsec-engine-v1.8.3-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          runtime_remote="$registry:crowdsec-engine-runtime-v1.8.3-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          artifact_source_id="$(docker image inspect --format '{{.Id}}' "$CROWDSEC_ARTIFACT_IMAGE")"
+          runtime_source_id="$(docker image inspect --format '{{.Id}}' "$CROWDSEC_RUNTIME_IMAGE")"
+
+          docker tag "$CROWDSEC_ARTIFACT_IMAGE" "$artifact_remote"
+          docker tag "$CROWDSEC_RUNTIME_IMAGE" "$runtime_remote"
+          docker push "$artifact_remote"
+          docker push "$runtime_remote"
+          docker logout ghcr.io
+          if docker pull "$artifact_remote"; then
+            echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+            exit 1
+          fi
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker image rm "$artifact_remote" "$runtime_remote" >/dev/null
+          docker pull "$artifact_remote"
+          docker pull "$runtime_remote"
+          artifact_remote_id="$(docker image inspect --format '{{.Id}}' "$artifact_remote")"
+          runtime_remote_id="$(docker image inspect --format '{{.Id}}' "$runtime_remote")"
+          test "$artifact_source_id" = "$artifact_remote_id"
+          test "$runtime_source_id" = "$runtime_remote_id"
+
+          verify_dir="$RUNNER_TEMP/crowdsec-ghcr-verify"
+          mkdir -p "$verify_dir"
+          artifact_container="$(docker create "$artifact_remote" /bin/true)"
+          cleanup() { docker rm -f "$artifact_container" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$artifact_container:/opt/forge/metadata.json" "$verify_dir/metadata.json"
+          docker cp "$artifact_container:/opt/forge/artifacts/runtime/usr/local/bin/crowdsec" "$verify_dir/crowdsec"
+          docker cp "$artifact_container:/opt/forge/artifacts/runtime/usr/local/bin/cscli" "$verify_dir/cscli"
+          test -s "$verify_dir/crowdsec"
+          test -s "$verify_dir/cscli"
+          jq -e '.product == "crowdsec" and .version == "v1.8.3" and .build.re2.linkage == "static"' "$verify_dir/metadata.json" >/dev/null
+          cleanup
+          trap - EXIT
+
+          docker run --rm "$runtime_remote" -version > "$verify_dir/runtime-version.txt"
+          grep -F "$CROWDSEC_VERSION" "$verify_dir/runtime-version.txt"
+          visibility="$(gh api "user/packages/container/forge" --jq .visibility)"
+          test "$visibility" = private
+          {
+            echo "## CrowdSec Engine artifacts"
+            echo
+            printf 'Build artifact: %s\n' "$artifact_remote"
+            printf 'Build image ID: %s\n' "$artifact_remote_id"
+            printf 'Runtime image: %s\n' "$runtime_remote"
+            printf 'Runtime image ID: %s\n' "$runtime_remote_id"
+            echo "Both images were pulled back and verified."
+            echo "Package visibility: private."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write build summary
+        shell: bash
+        run: |
+          {
+            echo "## CrowdSec Engine"
+            echo ""
+            echo "| Component | Selected build |"
+            echo "|---|---|"
+            echo "| CrowdSec | $CROWDSEC_VERSION ($CROWDSEC_COMMIT) |"
+            echo "| Go | $GO_VERSION |"
+            echo "| RE2 provider | $RE2_VERSION, separate static artifact ($RE2_PROVIDER_REF) |"
+            echo "| SQLite | mattn/go-sqlite3, CGO |"
+            echo "| Hub index | $HUB_COMMIT |"
+            echo "| Runtime | scratch, UID/GID 65532:65532 |"
+            echo "| Runtime checks | read-only rootfs, no capabilities, LAPI machine/bouncer/decision smoke |"
+          } >> "$GITHUB_STEP_SUMMARY"

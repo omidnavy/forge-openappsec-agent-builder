@@ -11,7 +11,7 @@ on:
       cpu_profile:
         description: "Forge x86-64 CPU profile to build"
         required: true
-        default: x86-64-v3
+        default: x86-64-v2
         type: string
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
       BUILD_JOBS: "4"
       DEBIAN_SNAPSHOT: "20261209T000000Z"
       OUTPUT_DIR: build-output
-      CPU_PROFILE: ${{ inputs.cpu_profile || 'x86-64-v3' }}
+      CPU_PROFILE: ${{ inputs.cpu_profile || 'x86-64-v2' }}
 
     steps:
       - name: Check out Forge
@@ -730,7 +730,7 @@ jobs:
       - name: Exercise real CrowdSec decision enforcement over the SPOA Unix socket
         shell: bash
         env:
-          HAPROXY_RUNTIME_IMAGE: localhost/forge/haproxy:3.4.9-${{ inputs.cpu_profile || 'x86-64-v3' }}-runtime
+          HAPROXY_RUNTIME_IMAGE: localhost/forge/haproxy:3.4.9-${{ inputs.cpu_profile || 'x86-64-v2' }}-runtime
         run: |
           set -euo pipefail
           bash products/crowdsec-spoa-bouncer/tests/integration-test.sh

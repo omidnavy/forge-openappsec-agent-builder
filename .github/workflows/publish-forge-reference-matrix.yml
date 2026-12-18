@@ -171,6 +171,7 @@ jobs:
             --progress=plain \
             --platform linux/amd64 \
             --build-arg SOURCE_COMMIT="$source_commit" \
+            --file "$RUNNER_TEMP/forge-reference-package/Containerfile" \
             --tag "$image" \
             --push \
             "$RUNNER_TEMP/forge-reference-package"

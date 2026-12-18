@@ -1,0 +1,186 @@
+name: Build and publish CrowdSec host-native OCI artifacts
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/crowdsec-ebpf-bouncer/**"
+      - "products/crowdsec-firewall-bouncer/**"
+      - ".github/workflows/crowdsec-host-artifacts-oci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-crowdsec-host-artifacts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-publish:
+    name: Build, verify and publish both CrowdSec host bundles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PLATFORM: linux/amd64
+      CPU_TARGET: generic
+      SOURCE_REVISION: 06a6d50e72436d299390c69c6358e2c12d642b6a
+
+    steps:
+      - name: Check out Forge product references
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Verify the two product contracts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jq -e '.product == "crowdsec-ebpf-bouncer" and .artifact.kind == "host-native-bundle" and .artifact.ociRuntimeImage == false and .runtime.supportedIpFamilies == ["ipv4"]' products/crowdsec-ebpf-bouncer/source.lock >/dev/null
+          jq -e '.product == "crowdsec-firewall-bouncer" and .artifact.kind == "host-native-bundle" and .artifact.ociRuntimeImage == false and .runtime.defaultBackend == "nftables" and .runtime.nftables.ipv6Enabled == true' products/crowdsec-firewall-bouncer/source.lock >/dev/null
+          echo "Both references identify host-native bundles, not runtime containers."
+
+      - name: Build experimental eBPF/XDP host artifact image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build \
+            --progress=plain \
+            --platform "$PLATFORM" \
+            --load \
+            --build-arg CPU_TARGET=generic \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --target artifact \
+            --tag localhost/forge/crowdsec-ebpf-bouncer:0.0.0-20250917-ccbaff2-generic-artifact \
+            --file products/crowdsec-ebpf-bouncer/Containerfile \
+            products/crowdsec-ebpf-bouncer/
+
+      - name: Build dual-stack firewall host artifact image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build \
+            --progress=plain \
+            --platform "$PLATFORM" \
+            --load \
+            --build-arg CPU_TARGET=generic \
+            --target artifact \
+            --tag localhost/forge/crowdsec-firewall-bouncer:v0.0.38-generic-artifact \
+            --file products/crowdsec-firewall-bouncer/Containerfile \
+            products/crowdsec-firewall-bouncer/
+
+      - name: Verify embedded host bundles, checksums and OCI labels
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          verify_image() {
+            local image="$1"
+            local product="$2"
+            local version="$3"
+            local archive="$4"
+            local expected_kind="$5"
+            local directory="$RUNNER_TEMP/$product"
+            mkdir -p "$directory/dist"
+            local container
+            container="$(docker create "$image" /bin/true)"
+            docker cp "$container:/metadata.json" "$directory/metadata.json"
+            docker cp "$container:/dist/." "$directory/dist/"
+            docker rm "$container" >/dev/null
+
+            test -s "$directory/metadata.json"
+            test -s "$directory/dist/$archive"
+            test -s "$directory/dist/$archive.sha256"
+            (cd "$directory/dist" && sha256sum --check --strict "$archive.sha256")
+            tar -tzf "$directory/dist/$archive" > "$directory/archive-files.txt"
+            grep -q 'install.sh' "$directory/archive-files.txt"
+            grep -q 'uninstall.sh' "$directory/archive-files.txt"
+            jq -e --arg product "$product" --arg version "$version" --arg kind "$expected_kind" '.product == $product and .version == $version and .artifact.kind == $kind and .artifact.runtimeContainerRequired == false' "$directory/metadata.json" >/dev/null
+
+            test "$(docker image inspect "$image" --format '{{ index .Config.Labels "io.system-atlas-factory.product" }}')" = "$product"
+            test "$(docker image inspect "$image" --format '{{ index .Config.Labels "io.system-atlas-factory.artifact-kind" }}')" = "host-native-bundle"
+            echo "Verified $product: embedded host bundle, checksum, metadata and OCI labels."
+          }
+
+          verify_image \
+            localhost/forge/crowdsec-ebpf-bouncer:0.0.0-20250917-ccbaff2-generic-artifact \
+            crowdsec-ebpf-bouncer \
+            0.0.0-20250917+ccbaff2 \
+            crowdsec-ebpf-bouncer-0.0.0-20250917+ccbaff2-linux-amd64-generic.tar.gz \
+            host-native-bundle
+
+          verify_image \
+            localhost/forge/crowdsec-firewall-bouncer:v0.0.38-generic-artifact \
+            crowdsec-firewall-bouncer \
+            v0.0.38 \
+            crowdsec-firewall-bouncer-v0.0.38-linux-amd64-generic.tar.gz \
+            host-native-bundle
+
+      - name: Publish both OCI artifact images to the private Forge package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$REGISTRY_TOKEN"
+          registry="ghcr.io/omidnavy/forge"
+          test "$(gh api user/packages/container/forge --jq .visibility)" = private
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+
+          publish_image() {
+            local source="$1"
+            local tag="$2"
+            local remote="$registry:$tag"
+            local source_id
+            local remote_id
+            local push_output
+            local digest
+
+            source_id="$(docker image inspect "$source" --format '{{.Id}}')"
+            docker tag "$source" "$remote"
+            push_output="$(docker push "$remote" 2>&1)"
+            printf '%s\n' "$push_output"
+            digest="$(grep -oE 'sha256:[0-9a-f]{64}' <<<"$push_output" | tail -n 1)"
+            printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+            echo "$remote|$source_id|$digest" >> "$RUNNER_TEMP/published-images.txt"
+          }
+
+          publish_image \
+            localhost/forge/crowdsec-ebpf-bouncer:0.0.0-20250917-ccbaff2-generic-artifact \
+            crowdsec-ebpf-bouncer-0.0.0-20250917-ccbaff2-linux-amd64-generic-${SOURCE_REVISION:0:12}
+
+          publish_image \
+            localhost/forge/crowdsec-firewall-bouncer:v0.0.38-generic-artifact \
+            crowdsec-firewall-bouncer-v0.0.38-linux-amd64-generic-${SOURCE_REVISION:0:12}
+
+          docker logout ghcr.io
+          first_remote="$(cut -d'|' -f1 "$RUNNER_TEMP/published-images.txt" | head -n1)"
+          if docker pull "$first_remote"; then
+            echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+            exit 1
+          fi
+
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          while IFS='|' read -r remote source_id digest; do
+            docker pull "$remote"
+            remote_id="$(docker image inspect "$remote" --format '{{.Id}}')"
+            test "$remote_id" = "$source_id"
+            printf '%s|%s|%s\n' "$remote" "$digest" "$remote_id" >> "$RUNNER_TEMP/verified-images.txt"
+          done < "$RUNNER_TEMP/published-images.txt"
+
+          {
+            echo "## CrowdSec host-native OCI artifacts — publication passed"
+            echo "- Platform: linux/amd64; CPU profile: generic."
+            echo "- Forge source commit: $SOURCE_REVISION"
+            echo "- These are OCI artifact images containing installable host bundles; neither is a runtime container."
+            echo "- Private package visibility verified; anonymous pull denied."
+            echo "- Both authenticated pull-backs matched their local image IDs."
+            while IFS='|' read -r remote digest image_id; do
+              echo "- `$remote`"
+              echo "  - Manifest digest: `$digest`"
+              echo "  - Image ID verified: `$image_id`"
+            done < "$RUNNER_TEMP/verified-images.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io

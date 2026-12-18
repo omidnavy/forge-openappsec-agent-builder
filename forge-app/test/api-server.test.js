@@ -234,6 +234,24 @@ test('API refuses a workspace inside the source products directory before creati
   await assert.rejects(access(workspace), { code: 'ENOENT' });
 });
 
+test('API refuses nested workspaces through source-tree symlinks before creating directories', async () => {
+  const testDirectory = dirname(fileURLToPath(import.meta.url));
+  const productsRoot = resolve(testDirectory, '../../products');
+  const root = await mkdtemp(join(tmpdir(), 'forge-api-products-symlink-'));
+  const linkedProducts = join(root, 'linked-products');
+  const workspace = join(linkedProducts, 'nested', 'workspace');
+  try {
+    await symlink(productsRoot, linkedProducts);
+    await assert.rejects(
+      startForgeApiServer({ workspaceDirectory: workspace, token: TOKEN, port: 0 }),
+      /outside the source products directory/
+    );
+    await assert.rejects(access(join(productsRoot, 'nested')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('API refuses a symlink as the configured workspace', async () => {
   const root = await mkdtemp(join(tmpdir(), 'forge-api-symlink-'));
   const realWorkspace = join(root, 'real-workspace');

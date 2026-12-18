@@ -134,6 +134,17 @@ function transformReferenceText(source, settings) {
   return { text: output, changes };
 }
 
+async function resolveThroughExistingAncestors(path) {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const parent = dirname(path);
+    if (parent === path) throw error;
+    return join(await resolveThroughExistingAncestors(parent), basename(path));
+  }
+}
+
 async function copyProductTree(sourceDirectory, outputDirectory, relativePath, settings, changedFiles) {
   const entries = await readdir(sourceDirectory, { withFileTypes: true });
   entries.sort((left, right) => left.name.localeCompare(right.name));
@@ -203,23 +214,26 @@ export async function generateReferenceBuildContext({ productRoot, productsRoot,
     throw new Error('Reference product is missing a regular Containerfile');
   }
 
-  const requestedOutputRoot = resolve(outputDirectory);
-  await mkdir(dirname(requestedOutputRoot), { recursive: true });
-  const outputParent = await realpath(dirname(requestedOutputRoot));
-  const outputRoot = join(outputParent, basename(requestedOutputRoot));
-  if (productsRoot) {
-    const realProductsRoot = await realpath(resolve(productsRoot));
-    if (isWithin(realProductsRoot, outputRoot)) {
-      throw new Error('Generated build context must be outside the reference products directory');
-    }
+  let outputRoot = await resolveThroughExistingAncestors(resolve(outputDirectory));
+  const realProductsRoot = productsRoot ? await realpath(resolve(productsRoot)) : null;
+  if (realProductsRoot && isWithin(realProductsRoot, outputRoot)) {
+    throw new Error('Generated build context must be outside the reference products directory');
   }
   if (isWithin(realSourceRoot, outputRoot)) {
     throw new Error('Generated build context must be outside the reference product directory');
   }
-  const metadataPath = outputRoot + '.forge-generation.json';
-  if (isWithin(realSourceRoot, metadataPath)) {
+  let metadataPath = outputRoot + '.forge-generation.json';
+  if ((realProductsRoot && isWithin(realProductsRoot, metadataPath)) || isWithin(realSourceRoot, metadataPath)) {
     throw new Error('Generation metadata must be outside the reference product directory');
   }
+
+  await mkdir(dirname(outputRoot), { recursive: true });
+  const outputParent = await realpath(dirname(outputRoot));
+  outputRoot = join(outputParent, basename(outputRoot));
+  if ((realProductsRoot && isWithin(realProductsRoot, outputRoot)) || isWithin(realSourceRoot, outputRoot)) {
+    throw new Error('Generated build context must be outside the reference products directory');
+  }
+  metadataPath = outputRoot + '.forge-generation.json';
   await mkdir(outputRoot);
 
   const changedFiles = [];

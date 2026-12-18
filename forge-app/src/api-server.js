@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { resolve, join, sep } from 'node:path';
+import { resolve, join, sep, dirname, basename } from 'node:path';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { loadProductCatalogue } from './catalogue.js';
 import { getCpuProfile } from './cpu-profiles.js';
@@ -8,6 +8,17 @@ import { generateReferenceBuildContext } from './reference-containerfile.js';
 import { buildReferenceImage } from './reference-image-builder.js';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9._~-]{32,512}$/;
+
+async function resolveThroughExistingAncestors(path) {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const parent = dirname(path);
+    if (parent === path) throw error;
+    return join(await resolveThroughExistingAncestors(parent), basename(path));
+  }
+}
 const MAX_IMAGE_BODY_BYTES = 64 * 1024;
 
 function tokenDigest(token) {
@@ -289,15 +300,25 @@ export async function startForgeApiServer({
   const catalogue = await loadProductCatalogue();
   const sourceProductsRoot = await realpath(catalogue.root);
   const requestedWorkspace = resolve(workspaceDirectory);
-  if (requestedWorkspace === sourceProductsRoot || requestedWorkspace.startsWith(sourceProductsRoot + sep)) {
+  try {
+    const requestedInfo = await lstat(requestedWorkspace);
+    if (requestedInfo.isSymbolicLink()) {
+      throw new Error('Forge API workspace must be a real directory, not a symlink');
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  const workspacePath = await resolveThroughExistingAncestors(requestedWorkspace);
+  if (workspacePath === sourceProductsRoot || workspacePath.startsWith(sourceProductsRoot + sep)) {
     throw new Error('Forge API workspace must be outside the source products directory');
   }
-  await mkdir(requestedWorkspace, { recursive: true });
-  const workspaceInfo = await lstat(requestedWorkspace);
+  await mkdir(workspacePath, { recursive: true });
+  const workspaceInfo = await lstat(workspacePath);
   if (!workspaceInfo.isDirectory() || workspaceInfo.isSymbolicLink()) {
     throw new Error('Forge API workspace must be a real directory, not a symlink');
   }
-  const workspaceRoot = await realpath(requestedWorkspace);
+  const workspaceRoot = await realpath(workspacePath);
   if (workspaceRoot === sourceProductsRoot || workspaceRoot.startsWith(sourceProductsRoot + sep)) {
     throw new Error('Forge API workspace must be outside the source products directory');
   }

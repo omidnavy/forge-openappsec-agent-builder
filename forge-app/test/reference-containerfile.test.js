@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateReferenceBuildContext } from '../src/reference-containerfile.js';
@@ -116,7 +116,7 @@ test('rejects symlinks in a reference context and cleans up the partial output',
   }
 });
 
-test('resolves output-parent symlinks before enforcing the source-tree boundary', async () => {
+test('rejects nested output paths through symlinks without creating directories in the source tree', async () => {
   const data = await fixture();
   const linkedParent = join(data.root, 'linked-product-parent');
   try {
@@ -126,27 +126,30 @@ test('resolves output-parent symlinks before enforcing the source-tree boundary'
         productRoot: data.productRoot,
         productId: 'demo',
         profileId: 'haswell',
-        outputDirectory: join(linkedParent, 'generated'),
+        outputDirectory: join(linkedParent, 'nested', 'generated'),
       }),
       /outside the reference product directory/,
     );
+    await assert.rejects(access(join(data.productRoot, 'nested')), { code: 'ENOENT' });
   } finally {
     await rm(data.root, { recursive: true, force: true });
   }
 });
 
-test('refuses to write a generated context inside the source product tree', async () => {
+test('refuses nested output paths inside the source product tree before creating parent directories', async () => {
   const data = await fixture();
   try {
     await assert.rejects(
       generateReferenceBuildContext({
         productRoot: data.productRoot,
+        productsRoot: dirname(data.productRoot),
         productId: 'demo',
         profileId: 'haswell',
-        outputDirectory: join(data.productRoot, 'generated'),
+        outputDirectory: join(data.productRoot, 'nested', 'generated'),
       }),
-      /outside the reference product directory/,
+      /outside the reference products directory/,
     );
+    await assert.rejects(access(join(data.productRoot, 'nested')), { code: 'ENOENT' });
   } finally {
     await rm(data.root, { recursive: true, force: true });
   }

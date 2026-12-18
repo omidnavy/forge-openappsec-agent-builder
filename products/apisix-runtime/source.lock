@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "product": "apisix-runtime",
+  "version": "1.4.3",
+  "consumer": {
+    "product": "apisix",
+    "version": "3.21.0",
+    "sourceCommit": "07446140f87b475330ab86f280b94eaf2aeda020",
+    "tag": "3.21.0"
+  },
+  "source": {
+    "repository": "https://github.com/openresty/openresty",
+    "version": "1.31.8.1",
+    "tag": "v1.31.8.1",
+    "commit": "265baf62de60397452f306d61b168ab2c1809d41",
+    "archiveUrl": "https://openresty.org/download/openresty-1.31.8.1.tar.gz",
+    "archiveSha256": "b569c63b420f80a4ac8466f2deffe73ed93ab760026532e039c3658409a997f4",
+    "license": "BSD-2-Clause"
+  },
+  "runtimeRelease": {
+    "repository": "https://github.com/api7/apisix-build-tools",
+    "tag": "apisix-runtime/1.4.3",
+    "commit": "a582dc4dd467732119f35a05a5ee40b406897b98",
+    "nginxCoreVersion": "1.31.9",
+    "nginxPatch": "api7/apisix-nginx-module@1.20.4:patch/1.31.8.1/nginx-1.31.9.patch"
+  },
+  "dependencies": {
+    "openssl": {
+      "product": "openssl-3",
+      "version": "3.5.10",
+      "providerRef": "localhost/forge/openssl-3:3.5.10-generic",
+      "upstreamRuntimePin": "3.5.9",
+      "forgeOverrideReason": "Use the current OpenSSL 3.5 security patch release while retaining the 3.5 ABI line; validate against the OpenResty session-yield patch and APISIX runtime smoke tests."
+    },
+    "pcre2": {
+      "product": "pcre2-shared",
+      "version": "10.49",
+      "providerRef": "localhost/forge/pcre2-shared:10.49-generic-jit"
+    },
+    "zlib": {
+      "version": "1.4",
+      "repository": "https://github.com/madler/zlib",
+      "tag": "v1.4",
+      "commit": "99623ef7097352da7993ba614161fd6a311e046e",
+      "archiveUrl": "https://zlib.net/fossils/zlib-1.4.tar.gz",
+      "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+      "linkage": "static into NGINX",
+      "configureOptions": [
+        "-O3",
+        "-pipe",
+        "-fPIC",
+        "-fstack-protector-strong",
+        "-D_FORTIFY_SOURCE=2",
+        "CPU_TARGET"
+      ]
+    },
+    "luajit": {
+      "version": "2.1-20261023",
+      "source": "OpenResty 1.31.8.1 source bundle",
+      "xcflags": "-DLUAJIT_NUMMODE=2 -DLUAJIT_ENABLE_LUA52COMPAT"
+    },
+    "wasmtime": {
+      "version": "0.38.1",
+      "repository": "https://github.com/bytecodealliance/wasmtime",
+      "commit": "9e2adfb34531610d691f74dd3f559bc5b800eb02",
+      "build": "C API from source with Cargo.lock",
+      "tag": "v0.38.1",
+      "wasmCapi": {
+        "repository": "https://github.com/WebAssembly/wasm-c-api",
+        "commit": "c9d31284651b975f05ac27cee0bab1377560b87e"
+      }
+    }
+  },
+  "modules": {
+    "ngx_multi_upstream_module": {
+      "version": "1.4.1",
+      "repository": "https://github.com/api7/ngx_multi_upstream_module",
+      "commit": "1271391a52e947b576ecbfced05d8bedcd22d04f",
+      "tag": "1.4.1"
+    },
+    "mod_dubbo": {
+      "version": "1.0.2",
+      "repository": "https://github.com/api7/mod_dubbo",
+      "commit": "4aabf9448fe4a49ca71009af8e03645ee5dadd15",
+      "tag": "1.0.2"
+    },
+    "apisix_nginx_module": {
+      "version": "1.20.4",
+      "repository": "https://github.com/api7/apisix-nginx-module",
+      "commit": "be9b5c53efd60060f75055382dfbfd0ba3b7f3a2",
+      "tag": "1.20.4"
+    },
+    "wasm_nginx_module": {
+      "version": "0.7.0",
+      "repository": "https://github.com/api7/wasm-nginx-module",
+      "commit": "0b4b31d6ecfdbc587e8ea455ed6e920a98aadff1",
+      "tag": "0.7.0"
+    },
+    "lua_var_nginx_module": {
+      "version": "v0.5.3",
+      "repository": "https://github.com/api7/lua-var-nginx-module",
+      "commit": "dc04c71e14e8a0407831f9019043d7e6da61b3c3",
+      "tag": "v0.5.3"
+    },
+    "lua_resty_events": {
+      "version": "0.2.0",
+      "repository": "https://github.com/Kong/lua-resty-events",
+      "commit": "8448a92cec36ac04ea522e78f6496ba03c9b1fd8",
+      "tag": "0.2.0"
+    },
+    "ngx_http_ffi_client": {
+      "version": "v0.1.3",
+      "repository": "https://github.com/api7/ngx_http_ffi_client",
+      "commit": "ea8374ddf416ee2553a8aff60189310ca1b6b0c0",
+      "tag": "v0.1.3"
+    },
+    "lua_resty_limit_traffic": {
+      "version": "1.2.0",
+      "repository": "https://github.com/api7/lua-resty-limit-traffic",
+      "commit": "094d4f08869572c87766eff099b7ea3225d75290",
+      "tag": "v1.2.0"
+    }
+  },
+  "build": {
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "debianSnapshot": "20261209T000000Z",
+    "runtimePrefix": "/usr/local/openresty",
+    "nginxConfigure": [
+      "--with-poll_module",
+      "--with-pcre",
+      "--with-pcre-jit",
+      "--with-stream",
+      "--with-stream_ssl_module",
+      "--without-http_rds_json_module",
+      "--without-http_rds_csv_module",
+      "--without-lua_rds_parser",
+      "--with-stream_ssl_preread_module",
+      "--with-stream_realip_module",
+      "--with-http_v2_module",
+      "--with-http_v3_module",
+      "--without-mail_pop3_module",
+      "--without-mail_imap_module",
+      "--without-mail_smtp_module",
+      "--with-http_stub_status_module",
+      "--with-http_realip_module",
+      "--with-http_addition_module",
+      "--with-http_auth_request_module",
+      "--with-http_secure_link_module",
+      "--with-http_random_index_module",
+      "--with-http_gzip_static_module",
+      "--with-http_sub_module",
+      "--with-http_dav_module",
+      "--with-http_flv_module",
+      "--with-http_mp4_module",
+      "--with-http_gunzip_module",
+      "--with-http_ssl_module",
+      "--with-threads",
+      "--with-compat",
+      "--with-zlib=source/zlib-1.4",
+      "--with-zlib-opt=-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 CPU_TARGET"
+    ],
+    "tests": [
+      "OpenResty configure and build",
+      "LuaJIT JIT smoke test",
+      "OpenSSL and PCRE2 dynamic-link validation",
+      "NGINX configuration validation",
+      "Lua content-handler HTTP smoke test",
+      "OpenSSL-backed HTTPS TLS 1.2/1.3 smoke"
+    ]
+  },
+  "artifactInterfaces": {
+    "runtime": "/opt/forge/artifacts/runtime",
+    "development": "/opt/forge/artifacts/development",
+    "providerMetadata": "/opt/forge/provider-metadata"
+  },
+  "developmentInterfaces": {
+    "nginxDynamicModule": {
+      "path": "usr/share/forge/apisix-runtime/nginx-src",
+      "installedAt": "/usr/local/openresty/nginx-src",
+      "includes": [
+        "include_paths.mk",
+        "cc_flags.mk",
+        "objs/ngx_auto_config.h",
+        "objs/ngx_auto_headers.h"
+      ],
+      "requiresProviders": [
+        "openssl-3",
+        "pcre2-shared",
+        "zlib-shared"
+      ],
+      "excludesCompiledObjects": true
+    }
+  }
+}

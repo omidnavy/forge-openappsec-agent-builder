@@ -13,6 +13,7 @@ async function fixture() {
     'ARG CPU_TARGET=generic',
     'ARG CPU_CFLAGS=',
     'RUN case "\${CPU_TARGET}" in generic) echo "-march=x86-64 -mtune=generic" ;; *) exit 1 ;; esac',
+    'RUN test "$CPU_TARGET" = "generic"',
     'ENV GOOS=linux GOARCH=amd64',
     'ENV CGO_ENABLED=1',
     'ENV RUSTFLAGS="-C target-cpu=x86-64 -C link-arg=-Wl,-z,now"',
@@ -48,6 +49,7 @@ test('generates a separate reference context with GCC, Rust, Go and CPU_TARGET t
     assert.match(containerfile, /ARG CPU_TARGET=haswell/);
     assert.match(containerfile, /ARG CPU_CFLAGS="-march=haswell -mtune=haswell"/);
     assert.match(containerfile, /haswell\) echo "-march=haswell -mtune=haswell"/);
+    assert.match(containerfile, /RUN test "\$CPU_TARGET" = "haswell"/);
     assert.match(containerfile, /GOARCH=amd64 GOAMD64=v3/);
     assert.match(containerfile, /CGO_CFLAGS="-march=haswell -mtune=haswell"/);
     assert.match(containerfile, /target-cpu=haswell/);
@@ -83,6 +85,7 @@ test('generic generation retains the conservative generic tuning values', async 
     assert.match(containerfile, /ARG CPU_TARGET=generic/);
     assert.match(containerfile, /ARG CPU_CFLAGS="-march=x86-64 -mtune=generic"/);
     assert.match(containerfile, /-march=x86-64 -mtune=generic/);
+    assert.match(containerfile, /RUN test "\$CPU_TARGET" = "generic"/);
     assert.match(containerfile, /GOARCH=amd64 GOAMD64=v1/);
     assert.match(containerfile, /target-cpu=x86-64/);
   } finally {

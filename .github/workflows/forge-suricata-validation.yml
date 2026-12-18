@@ -83,48 +83,10 @@ jobs:
           node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
           docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
 
-      - name: Export pinned provider interfaces as named build contexts
-        shell: bash
-        env:
-          CONTEXTS_ROOT: ${{ runner.temp }}/forge-suricata-provider-contexts
-          PCRE2_TAG: localhost/forge/pcre2-shared:10.49-generic
-          ZLIB_TAG: localhost/forge/zlib-shared:1.4-generic
-          VECTORSCAN_TAG: localhost/forge/vectorscan:5.4.14-generic
-          CONTEXTS_FILE: ${{ runner.temp }}/forge-suricata-build-contexts.json
-        run: |
-          set -euo pipefail
-          mkdir -p "$CONTEXTS_ROOT"
-          export_provider_context() {
-            local name="$1" tag="$2" context="$CONTEXTS_ROOT/$1" container_id
-            mkdir -p "$context/opt/forge"
-            container_id="$(docker create "$tag" /bin/true)"
-            docker cp "$container_id:/opt/forge/." "$context/opt/forge/"
-            docker rm "$container_id" >/dev/null
-            test -s "$context/opt/forge/metadata.json"
-            test -d "$context/opt/forge/artifacts"
-          }
-          export_provider_context pcre2 "$PCRE2_TAG"
-          export_provider_context zlib "$ZLIB_TAG"
-          export_provider_context vectorscan "$VECTORSCAN_TAG"
-          test -s "$CONTEXTS_ROOT/pcre2/opt/forge/artifacts/development/usr/local/openresty/pcre2/include/pcre2.h"
-          test -s "$CONTEXTS_ROOT/zlib/opt/forge/artifacts/development/usr/local/openresty/zlib/include/zlib.h"
-          test -s "$CONTEXTS_ROOT/vectorscan/opt/forge/artifacts/development/usr/local/forge/vectorscan/include/hs/hs.h"
-          CONTEXTS_ROOT="$CONTEXTS_ROOT" CONTEXTS_FILE="$CONTEXTS_FILE" node --input-type=module <<'NODE'
-          import { writeFile } from 'node:fs/promises';
-          const root = process.env.CONTEXTS_ROOT;
-          const contexts = {
-            pcre2: root + '/pcre2',
-            zlib: root + '/zlib',
-            vectorscan: root + '/vectorscan',
-          };
-          await writeFile(process.env.CONTEXTS_FILE, JSON.stringify(contexts, null, 2) + '\n', { flag: 'wx' });
-          NODE
-
-      - name: Generate and build Suricata through Forge with named provider contexts
+      - name: Generate and build Suricata through Forge with local provider images
         shell: bash
         env:
           OUTPUT: ${{ runner.temp }}/forge-suricata-generic
-          CONTEXTS_FILE: ${{ runner.temp }}/forge-suricata-build-contexts.json
           ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar.gz
           RAW_ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar
           TAG: localhost/forge/suricata:8.0.8-generic
@@ -136,10 +98,9 @@ jobs:
             --context "$OUTPUT" \
             --tag "$TAG" \
             --platform linux/amd64 \
-            --build-contexts "$CONTEXTS_FILE" \
-            --build-arg PCRE2_PROVIDER_IMAGE=pcre2 \
-            --build-arg ZLIB_PROVIDER_IMAGE=zlib \
-            --build-arg VECTORSCAN_PROVIDER_IMAGE=vectorscan \
+            --build-arg PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2-shared:10.49-generic \
+            --build-arg ZLIB_PROVIDER_IMAGE=localhost/forge/zlib-shared:1.4-generic \
+            --build-arg VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic \
             --build-arg BUILD_JOBS=2 \
             --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
             --oci-archive "$ARCHIVE" \

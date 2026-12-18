@@ -158,8 +158,10 @@ jobs:
           assert.equal(generatedContexts, profiles.length * expected.length);
           const manifest = {
             schema_version: 1,
-            source_repository: process.env.GITHUB_REPOSITORY,
-            source_commit: process.env.GITHUB_SHA,
+            source_repository: 'omidnavy/forge',
+            source_commit: '2ab6dacea180a2fe519b4179f32c95d91559c49f',
+            validation_repository: process.env.GITHUB_REPOSITORY,
+            validation_commit: process.env.GITHUB_SHA,
             cpu_profiles: acceptedProfiles,
             products: expected,
             cpu_profile_count: acceptedProfiles.length,

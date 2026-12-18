@@ -6,6 +6,8 @@ ARG DEBIAN_SNAPSHOT=20261209T000000Z
 ARG BUILD_JOBS=4
 ARG CPU_TARGET=generic
 
+# Forge rewrites this value for the selected CPU profile; replay-rocks.sh consumes it.
+ENV FORGE_CPU_CFLAGS="-march=x86-64 -mtune=generic"
 ENV DEBIAN_FRONTEND=noninteractive
 
 # Import the exact OpenResty runtime and matching development interfaces.

@@ -1,0 +1,21 @@
+# CrowdSec SPOA Bouncer Docker-style environment-expanded configuration.
+# Upstream expands ${VAR} using its strict environment expansion before YAML parsing.
+log_mode: stdout
+log_level: "${LOG_LEVEL}"
+update_frequency: "${UPDATE_FREQUENCY}"
+api_url: "${CROWDSEC_URL}"
+api_key: "${CROWDSEC_KEY}"
+insecure_skip_verify: ${INSECURE_SKIP_VERIFY}
+
+# Unix-domain socket is the default. TCP remains opt-in.
+listen_tcp: "${LISTEN_TCP}"
+listen_unix: "${LISTEN_UNIX}"
+
+# Optional AppSec challenge endpoint, disabled by default.
+challenge_http_listen: "${CHALLENGE_HTTP_LISTEN}"
+appsec_url: "${APPSEC_URL}"
+
+prometheus:
+  enabled: ${PROMETHEUS_ENABLED}
+  listen_addr: "${PROMETHEUS_ADDR}"
+  listen_port: "${PROMETHEUS_PORT}"

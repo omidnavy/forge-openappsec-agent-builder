@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "product": "crowdsec-spoa-bouncer",
+  "version": "v0.4.0",
+  "source": {
+    "repository": "https://github.com/crowdsecurity/cs-haproxy-spoa-bouncer.git",
+    "tag": "v0.4.0",
+    "commit": "60de9e913d65816d24e37bf6f8d33435a2aeae6c",
+    "releasedAt": "2026-09-24T12:39:09Z",
+    "license": "MIT"
+  },
+  "build": {
+    "goVersion": "1.27.5",
+    "goBuilderImage": "golang:1.27.5-alpine3.25@sha256:8880bf9b77fb0f31eaf36b526f5a11eeaa808318e3d54468af6ec8771f2229fb",
+    "cgoEnabled": false,
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "buildTimestamp": "2026-09-24_12:39:09"
+  },
+  "integrationTest": {
+    "crowdsecEngineImage": "crowdsecurity/crowdsec:v1.8.3@sha256:e89986940647f740f7ffd617e2d46d1a4032538bd1a9b3c24c94efb750093bda",
+    "curlImage": "curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a",
+    "testScope": "LAPI decision stream to HAProxy SPOE over a group-restricted Unix socket"
+  }
+}

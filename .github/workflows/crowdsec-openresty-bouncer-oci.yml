@@ -6,6 +6,7 @@ on:
       - forge-oci-cleanup-check-20261218
     paths:
       - ".github/workflows/crowdsec-openresty-bouncer-oci.yml"
+      - "products/crowdsec-openresty-bouncer/build.sh"
   workflow_dispatch:
 
 permissions:

@@ -70,7 +70,7 @@ curl -X POST \
   http://127.0.0.1:8765/v1/images
 ```
 
-The API accepts the product, CPU profile, image tag, engine, platform, named image contexts, optional target, and either push or OCI archive output. It does not accept host paths, shell commands or arbitrary build arguments. Generated contexts and OCI archives stay inside the configured workspace.
+The API accepts the product, CPU profile, image tag, engine, platform, named image contexts, optional target, and either push or OCI archive output. Setting `oci_archive` to `true` writes a gzip-compressed `.oci.tar.gz` into the configured workspace. The API does not accept host paths, shell commands or arbitrary build arguments. Generated contexts and OCI archives stay inside the configured workspace.
 
 ## Inspect available references and profiles
 

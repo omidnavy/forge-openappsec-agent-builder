@@ -829,6 +829,10 @@ jobs:
           assert.equal(metadata.build.nginxDynamicModuleLoadTest, true);
           assert.equal(metadata.build.testedNginxCoreVersion, '1.31.9');
           assert.equal(metadata.build.cpuTarget, 'generic');
+          assert.equal(metadata.source.commit, '4c88f6389e301fd1958b0448f0e0ce01888a20c5');
+          assert.equal(metadata.build.attachmentCommit, metadata.source.commit);
+          assert.equal(metadata.build.brotliVersion, '1.2.1');
+          assert.equal(metadata.build.zlibVersion, '1.4');
           assert.equal(metadata.integration.runtimeProduct, 'apisix-runtime');
           assert.equal(metadata.integration.runtimeVersion, '1.4.3');
           assert.equal(metadata.integration.modulePath, '/usr/lib/nginx/modules/ngx_cp_attachment_module.so');

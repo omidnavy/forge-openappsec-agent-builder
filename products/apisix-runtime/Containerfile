@@ -1,0 +1,55 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG BUILD_JOBS=4
+ARG CPU_TARGET=generic
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Import only the APISIX/OpenResty-specific dependency interfaces.
+COPY --from=openssl /artifacts/runtime/ /
+COPY --from=openssl /artifacts/development/ /opt/forge/provider-development/openssl/
+COPY --from=openssl /metadata.json /opt/forge/provider-metadata/openssl-3.json
+COPY --from=openssl /licenses/ /opt/forge/licenses/openssl-3/
+COPY --from=pcre2 /artifacts/runtime/ /
+COPY --from=pcre2 /artifacts/development/ /opt/forge/provider-development/pcre2/
+COPY --from=pcre2 /metadata.json /opt/forge/provider-metadata/pcre2-shared.json
+COPY --from=pcre2 /licenses/ /opt/forge/licenses/pcre2-shared/
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+      build-essential ca-certificates cmake curl gawk git jq libssl-dev libunwind-dev \
+      libxml2-dev make patch pkg-config python3 xz-utils; \
+    curl --fail --location --retry 3 https://sh.rustup.rs -o /tmp/rustup-init.sh; \
+    sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.64.0 --no-modify-path; \
+    rm -f /tmp/rustup-init.sh; \
+    /root/.cargo/bin/rustc --version | grep -F "rustc 1.64.0"; \
+    /root/.cargo/bin/cargo --version; \
+    rm -rf /var/lib/apt/lists/*; \
+    ldconfig
+
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+COPY source.lock /usr/share/forge/source.lock
+COPY build.sh /usr/local/bin/forge-build-apisix-runtime
+RUN chmod 0755 /usr/local/bin/forge-build-apisix-runtime && \
+    BUILD_JOBS="${BUILD_JOBS}" CPU_TARGET="${CPU_TARGET}" /usr/local/bin/forge-build-apisix-runtime
+
+FROM scratch AS artifact
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - APISIX Runtime artifact" \
+      org.opencontainers.image.description="Source-built OpenResty/APISIX Runtime 1.4.3 with pinned APISIX NGINX modules" \
+      org.opencontainers.image.version="1.4.3" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="apisix-runtime" io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/provider-metadata/ /opt/forge/provider-metadata/
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

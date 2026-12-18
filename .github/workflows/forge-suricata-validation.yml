@@ -177,6 +177,7 @@ jobs:
           ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar.gz
           RAW_ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar
           TAG: localhost/forge/suricata:8.0.8-generic
+          CONTEXTS_FILE: ${{ runner.temp }}/forge-suricata-build-contexts.json
         run: |
           set -euo pipefail
           node forge-app/src/cli.js image \
@@ -184,9 +185,10 @@ jobs:
             --context "$OUTPUT" \
             --tag "$TAG" \
             --platform linux/amd64 \
-            --build-arg PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2-shared:10.49-generic \
-            --build-arg ZLIB_PROVIDER_IMAGE=localhost/forge/zlib-shared:1.4-generic \
-            --build-arg VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic \
+            --build-contexts "$CONTEXTS_FILE" \
+            --build-arg PCRE2_PROVIDER_IMAGE=pcre2 \
+            --build-arg ZLIB_PROVIDER_IMAGE=zlib \
+            --build-arg VECTORSCAN_PROVIDER_IMAGE=vectorscan \
             --build-arg BUILD_JOBS=2 \
             --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
             --oci-archive "$ARCHIVE" \

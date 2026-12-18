@@ -1,9 +1,18 @@
 name: Build and verify Sonyl Advanced Cache
 
 on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/vinyl-cache/**"
+      - "forge-app/**"
+      - "tests/sonyl-runtime-smoke.sh"
+      - ".github/workflows/sonyl-vinyl-cache.yml"
   pull_request:
     paths:
       - "products/vinyl-cache/**"
+      - "forge-app/**"
       - "tests/sonyl-runtime-smoke.sh"
       - ".github/workflows/sonyl-vinyl-cache.yml"
   workflow_dispatch:
@@ -37,19 +46,35 @@ jobs:
       - name: Set up BuildKit
         uses: docker/setup-buildx-action@v3
 
-      - name: Build pinned generic x86-64 runtime image
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26.15.0"
+          package-manager-cache: false
+
+      - name: Run Forge application checks
+        working-directory: forge-app
+        run: npm run check
+
+      - name: Generate and build Sonyl through Forge
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker buildx build \
-            --platform linux/amd64 \
-            --load \
+          output="$RUNNER_TEMP/sonyl-vinyl-cache-generic"
+          node forge-app/src/cli.js generate \
+            --product vinyl-cache \
+            --cpu-profile generic \
+            --output "$output"
+          node forge-app/src/cli.js image \
+            --engine buildx \
+            --context "$output" \
             --tag localhost/forge/vinyl-cache:9.1.1-generic \
-            --file products/vinyl-cache/Containerfile \
-            products/vinyl-cache
+            --platform linux/amd64 \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
           docker image inspect localhost/forge/vinyl-cache:9.1.1-generic \
             --format '{{ index .Config.Labels "io.system-atlas-factory.atlas-name" }}' | grep -Fx Sonyl
-          echo "The image build passed archive checksum verification, upstream make check, dynamic-link checks and the build-stage cache smoke test."
+          echo "Forge generated and built the pinned image; archive checksum verification, upstream make check, dynamic-link checks and the build-stage cache smoke test ran inside the build."
 
       - name: Test non-root read-only runtime with executable workdir
         shell: bash

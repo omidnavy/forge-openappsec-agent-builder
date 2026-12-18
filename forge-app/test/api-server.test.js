@@ -100,7 +100,7 @@ test('API generates a profile-specific reference and builds it through the confi
     assert.equal(received.options.platform, 'linux/amd64');
     assert.equal(received.options.push, false);
     assert.ok(received.options.ociArchive.startsWith(workspaceDirectory));
-    assert.ok(received.options.ociArchive.endsWith('.oci.tar'));
+    assert.ok(received.options.ociArchive.endsWith('.oci.tar.gz'));
     assert.equal(received.execution.stdio, 'ignore');
     const containerfile = await readFile(payload.generation.containerfile, 'utf8');
     const buildScript = await readFile(join(payload.generation.output_directory, 'build.sh'), 'utf8');

@@ -1,0 +1,229 @@
+name: Forge Vectorscan and Suricata reference acceptance
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/vectorscan/**"
+      - "products/suricata/**"
+      - "products/pcre2-shared/**"
+      - "products/zlib-shared/**"
+      - "forge-app/**"
+      - ".github/workflows/forge-suricata-validation.yml"
+  pull_request:
+    paths:
+      - "products/vectorscan/**"
+      - "products/suricata/**"
+      - "products/pcre2-shared/**"
+      - "products/zlib-shared/**"
+      - "forge-app/**"
+      - ".github/workflows/forge-suricata-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-suricata-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    name: Build Vectorscan provider and Suricata 8.0.8 through Forge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out the source-aligned references
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26.15.0"
+          package-manager-cache: false
+
+      - name: Run Forge syntax checks and full test suite
+        working-directory: forge-app
+        run: npm run check
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Generate and build the PCRE2 provider through Forge
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-pcre2-shared-generic
+          TAG: localhost/forge/pcre2-shared:10.49-generic
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate --product pcre2-shared --cpu-profile generic --output "$OUTPUT"
+          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
+          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+
+      - name: Generate and build the zlib provider through Forge
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-zlib-shared-generic
+          TAG: localhost/forge/zlib-shared:1.4-generic
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate --product zlib-shared --cpu-profile generic --output "$OUTPUT"
+          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
+          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+
+      - name: Generate and build the Vectorscan provider through Forge
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-vectorscan-generic
+          TAG: localhost/forge/vectorscan:5.4.14-generic
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate --product vectorscan --cpu-profile generic --output "$OUTPUT"
+          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
+          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+
+      - name: Export pinned provider interfaces as named build contexts
+        shell: bash
+        env:
+          CONTEXTS_ROOT: ${{ runner.temp }}/forge-suricata-provider-contexts
+          PCRE2_TAG: localhost/forge/pcre2-shared:10.49-generic
+          ZLIB_TAG: localhost/forge/zlib-shared:1.4-generic
+          VECTORSCAN_TAG: localhost/forge/vectorscan:5.4.14-generic
+          CONTEXTS_FILE: ${{ runner.temp }}/forge-suricata-build-contexts.json
+        run: |
+          set -euo pipefail
+          mkdir -p "$CONTEXTS_ROOT"
+          export_provider_context() {
+            local name="$1" tag="$2" context="$CONTEXTS_ROOT/$1" container_id
+            mkdir -p "$context/opt/forge"
+            container_id="$(docker create "$tag" /bin/true)"
+            docker cp "$container_id:/opt/forge/." "$context/opt/forge/"
+            docker rm "$container_id" >/dev/null
+            test -s "$context/opt/forge/metadata.json"
+            test -d "$context/opt/forge/artifacts"
+          }
+          export_provider_context pcre2 "$PCRE2_TAG"
+          export_provider_context zlib "$ZLIB_TAG"
+          export_provider_context vectorscan "$VECTORSCAN_TAG"
+          test -s "$CONTEXTS_ROOT/pcre2/opt/forge/artifacts/development/usr/local/openresty/pcre2/include/pcre2.h"
+          test -s "$CONTEXTS_ROOT/zlib/opt/forge/artifacts/development/usr/local/openresty/zlib/include/zlib.h"
+          test -s "$CONTEXTS_ROOT/vectorscan/opt/forge/artifacts/development/usr/local/forge/vectorscan/include/hs/hs.h"
+          CONTEXTS_ROOT="$CONTEXTS_ROOT" CONTEXTS_FILE="$CONTEXTS_FILE" node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+          const root = process.env.CONTEXTS_ROOT;
+          const contexts = {
+            pcre2: root + '/pcre2',
+            zlib: root + '/zlib',
+            vectorscan: root + '/vectorscan',
+          };
+          await writeFile(process.env.CONTEXTS_FILE, JSON.stringify(contexts, null, 2) + '\n', { flag: 'wx' });
+          NODE
+
+      - name: Generate and build Suricata through Forge with named provider contexts
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-suricata-generic
+          CONTEXTS_FILE: ${{ runner.temp }}/forge-suricata-build-contexts.json
+          ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar.gz
+          RAW_ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar
+          TAG: localhost/forge/suricata:8.0.8-generic
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate --product suricata --cpu-profile generic --output "$OUTPUT"
+          node forge-app/src/cli.js image \
+            --engine buildx \
+            --context "$OUTPUT" \
+            --tag "$TAG" \
+            --platform linux/amd64 \
+            --build-contexts "$CONTEXTS_FILE" \
+            --build-arg PCRE2_PROVIDER_IMAGE=pcre2 \
+            --build-arg ZLIB_PROVIDER_IMAGE=zlib \
+            --build-arg VECTORSCAN_PROVIDER_IMAGE=vectorscan \
+            --build-arg BUILD_JOBS=2 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$ARCHIVE" \
+            | tee "$RUNNER_TEMP/forge-suricata-build.json"
+          jq -e '.status == "built" and .engine == "buildx" and .output_mode == "oci-archive" and .archive.compression == "gzip" and .archive.image_count == 1 and .archive.verified_layer_count >= 1' "$RUNNER_TEMP/forge-suricata-build.json"
+
+          gzip --decompress --stdout "$ARCHIVE" > "$RAW_ARCHIVE"
+          RAW_ARCHIVE="$RAW_ARCHIVE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.RAW_ARCHIVE, {
+            requiredPaths: [
+              'usr/bin/suricata',
+              'etc/suricata/suricata.yaml',
+              'opt/forge/metadata.json',
+              'opt/forge/source.lock',
+              'opt/forge/suricata-build-info.txt',
+              'usr/local/openresty/pcre2/lib/libpcre2-8.so.0',
+              'usr/local/openresty/zlib/lib/libz.so.1',
+              'usr/local/forge/vectorscan/lib/libhs.so',
+            ],
+            requiredSonames: [
+              'libpcre2-8.so.0',
+              'libz.so.1',
+              'libhs.so',
+              'libnetfilter_queue.so.1',
+              'libnfnetlink.so.0',
+            ],
+          }, {
+            captureFiles: {
+              'opt/forge/metadata.json': 32768,
+              'opt/forge/suricata-build-info.txt': 32768,
+            },
+          });
+
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          const metadata = JSON.parse(result.images[0].captured_files['opt/forge/metadata.json']);
+          const buildInfo = result.images[0].captured_files['opt/forge/suricata-build-info.txt'];
+          assert.equal(metadata.product, 'suricata');
+          assert.equal(metadata.version, '8.0.8');
+          assert.equal(metadata.target.cpuTarget, 'generic');
+          assert.equal(metadata.build.testsRun, true);
+          assert.match(buildInfo, /AF_PACKET support:\s+yes/);
+          assert.match(buildInfo, /AF_XDP support:\s+no/);
+          assert.match(buildInfo, /NFQueue support:\s+yes/);
+          assert.match(buildInfo, /Hyperscan support:\s+yes/);
+
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            cpu_profile: metadata.target.cpuTarget,
+            upstream_tests: metadata.build.testsRun,
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+            sonames: result.images[0].requirements.sonames,
+          }, null, 2));
+          NODE
+
+      - name: Verify the final Suricata runtime without network or privileges
+        shell: bash
+        env:
+          TAG: localhost/forge/suricata:8.0.8-generic
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" -V | grep -F '8.0.8'
+          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" --build-info | grep -E 'AF_PACKET support: +yes'
+          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" --build-info | grep -E 'NFQueue support: +yes'
+
+      - name: Record acceptance proof
+        if: success()
+        run: |
+          {
+            echo "## Suricata 8.0.8 / Vectorscan 5.4.14 accepted through Forge"
+            echo "- Built PCRE2 10.49, zlib 1.4 and Vectorscan 5.4.14 provider artifacts through Forge."
+            echo "- Passed Vectorscan bounded upstream unit tests and its Hyperscan-compatible API smoke during the provider build."
+            echo "- Built Suricata 8.0.8 from its pinned source through Forge using exact named provider interfaces."
+            echo "- Passed Suricata bounded upstream make check, configuration validation and offline PCAP-to-EVE smoke during the build."
+            echo "- Verified AF_PACKET enabled, NFQUEUE enabled, AF_XDP disabled, OCI layer integrity, provider SONAME closure and non-root runtime."
+            echo "- Generic linux/amd64 only; the separate live NFQUEUE verdict smoke and System Atlas integration are not claimed."
+          } >> "$GITHUB_STEP_SUMMARY"

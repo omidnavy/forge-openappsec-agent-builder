@@ -1,0 +1,301 @@
+# syntax=docker/dockerfile:1.7
+ARG GO_BUILDER_IMAGE=golang:1.27.5-trixie@sha256:6fe2543c0b54c17b8b2f76b53fa15c6b4136bcf5bbb2f3f142546d688ca39ae8
+FROM $GO_BUILDER_IMAGE AS builder
+
+ARG GO_BUILDER_IMAGE
+ARG CROWDSEC_VERSION=v1.8.3
+ARG CROWDSEC_COMMIT=8a7a177463d6e2a4505eed6e83a624c68319edd7
+ARG GO_VERSION=1.27.5
+ARG RE2_VERSION=2023-03-01
+ARG RE2_SHA256=7a9a4824958586980926a300b4717202485c4b4115ac031822e29aa4ef207e48
+ARG RE2_PROVIDER_REF=localhost/forge/re2:2023-03-01-generic
+ARG HUB_COMMIT=c1f9aab9638b8cce27a8a0d7c807bf25273cedab
+ARG BUILD_TIMESTAMP=2026-12-07_12:21:00
+ARG BUILD_JOBS=4
+ARG CPU_TARGET=generic
+
+ENV GOOS=linux
+ENV GOARCH=amd64
+ENV GOTOOLCHAIN=local
+ENV CGO_ENABLED=1
+ENV PKG_CONFIG_PATH=/usr/local/lib/pkgconfig:/usr/local/lib64/pkgconfig
+ENV GO_TAGS=netgo,osusergo,expr_debug,nomsgpack,sqlite_omit_load_extension,re2_cgo
+
+COPY --from=crowdsec / /src/
+COPY --from=re2 / /
+COPY --from=hub /.index.json /tmp/hub/.index.json
+COPY runtime/defaults/config.yaml /tmp/forge-config.yaml
+COPY runtime/defaults/acquis.yaml /tmp/forge-acquis.yaml
+COPY runtime/entrypoint/main.go /tmp/forge-entrypoint.go
+COPY hub-items.lock /tmp/hub-items.lock
+
+WORKDIR /src
+
+RUN <<'EOF'
+set -eux
+
+test "$(go env GOVERSION)" = "go$GO_VERSION"
+test -s go.mod
+test -s go.sum
+test -s LICENSE
+test "$(grep -m1 '^go ' go.mod | awk '{print $2}')" = "1.27.3"
+test "$CROWDSEC_VERSION" = "v1.8.3"
+test "$CROWDSEC_COMMIT" = "8a7a177463d6e2a4505eed6e83a624c68319edd7"
+test "$RE2_VERSION" = "2023-03-01"
+test "$HUB_COMMIT" = "c1f9aab9638b8cce27a8a0d7c807bf25273cedab"
+
+# CrowdSec upstream uses native RE2 and the mattn CGO SQLite backend by default.
+# RE2 is a separately built Forge provider. Consume its static development
+# interface; never compile RE2 as part of the CrowdSec product build.
+test -s /usr/local/include/re2/re2.h
+test -s /usr/local/lib/libre2.a
+pkg-config --exists re2
+pkg-config --modversion re2
+
+# Validate the pinned Hub index exists and is syntactically valid JSON.
+test -s /tmp/hub/.index.json
+python3 -m json.tool /tmp/hub/.index.json >/dev/null
+
+# Verify the Go module graph before tests or compilation.
+go mod download
+go mod verify
+
+# Compile every upstream package and test file. The full upstream suite
+# assumes host facilities that a hermetic builder intentionally does not expose
+# (Docker socket, journalctl, root-only permission semantics and privileged
+# syslog ports). Do not grant the build container host privileges to satisfy it.
+# Execute deterministic, host-independent core tests separately; product-level
+# acquisition/LAPI behavior is covered by our dedicated runtime integration tests.
+RE2_LIBDIR="$(pkg-config --variable=libdir re2)"
+test -s "$RE2_LIBDIR/libre2.a"
+go test -run '^$' -count=1 -tags="$GO_TAGS" ./...
+TEST_LOCAL_ONLY=1 go test -count=1 -tags="$GO_TAGS" \
+    ./pkg/parser ./pkg/pipeline ./pkg/leakybucket ./pkg/types ./pkg/metrics
+
+make build \
+    DOCKER_BUILD=1 \
+    BUILD_VERSION="$CROWDSEC_VERSION" \
+    BUILD_TAG="$CROWDSEC_COMMIT" \
+    BUILD_TIMESTAMP="$BUILD_TIMESTAMP" \
+    BUILD_STATIC=1
+
+test -x cmd/crowdsec/crowdsec
+test -x cmd/crowdsec-cli/cscli
+
+# Static ELF closure is a runtime contract for the scratch image.
+for binary in cmd/crowdsec/crowdsec cmd/crowdsec-cli/cscli; do
+    readelf -h "$binary" >/dev/null
+    if readelf -l "$binary" | grep -q INTERP; then
+        echo "$binary unexpectedly requires a dynamic ELF interpreter." >&2
+        exit 1
+    fi
+    if readelf -d "$binary" 2>/dev/null | grep -q NEEDED; then
+        echo "$binary unexpectedly has dynamic library dependencies." >&2
+        exit 1
+    fi
+done
+
+# Stage a complete, independently consumable runtime filesystem.
+runtime=/opt/forge/artifacts/runtime
+development=/opt/forge/artifacts/development
+mkdir -p "$runtime/usr/local/bin" \
+         "$runtime/usr/local/lib/crowdsec/plugins" \
+         "$runtime/usr/share/crowdsec/defaults/etc/crowdsec" \
+         "$runtime/usr/share/forge" \
+         "$runtime/etc/crowdsec" \
+         "$runtime/etc/ssl/certs" \
+         "$runtime/etc" \
+         "$runtime/var/lib/crowdsec/data" \
+         "$runtime/tmp" \
+         "$development"
+
+install -m 0755 cmd/crowdsec/crowdsec "$runtime/usr/local/bin/crowdsec"
+install -m 0755 cmd/crowdsec-cli/cscli "$runtime/usr/local/bin/cscli"
+
+for plugin_dir in cmd/notification-*; do
+    [ -d "$plugin_dir" ] || continue
+    plugin_name="$(basename "$plugin_dir" | sed 's/^notification-//')"
+    plugin_bin="$plugin_dir/notification-$plugin_name"
+    if [ -x "$plugin_bin" ]; then
+        readelf -h "$plugin_bin" >/dev/null
+        if readelf -l "$plugin_bin" | grep -q INTERP; then
+            echo "$plugin_bin unexpectedly requires a dynamic ELF interpreter." >&2
+            exit 1
+        fi
+        if readelf -d "$plugin_bin" 2>/dev/null | grep -q NEEDED; then
+            echo "$plugin_bin unexpectedly has dynamic library dependencies." >&2
+            exit 1
+        fi
+        install -m 0755 "$plugin_bin" "$runtime/usr/local/lib/crowdsec/plugins/"
+    fi
+done
+
+# Copy upstream default config and patterns, but never embed generated machine
+# or Central API credentials. The initializer creates local machine credentials
+# in the writable config/data mounts on first start.
+cp -a config/. "$runtime/usr/share/crowdsec/defaults/etc/crowdsec/"
+rm -f "$runtime/usr/share/crowdsec/defaults/etc/crowdsec/local_api_credentials.yaml"
+rm -f "$runtime/usr/share/crowdsec/defaults/etc/crowdsec/online_api_credentials.yaml"
+install -m 0644 /tmp/forge-config.yaml \
+    "$runtime/usr/share/crowdsec/defaults/etc/crowdsec/config.yaml"
+install -m 0644 /tmp/forge-acquis.yaml \
+    "$runtime/usr/share/crowdsec/defaults/etc/crowdsec/acquis.yaml"
+install -D -m 0644 /tmp/hub/.index.json \
+    "$runtime/usr/share/crowdsec/defaults/etc/crowdsec/hub/.index.json"
+install -m 0644 /tmp/hub-items.lock \
+    "$runtime/usr/share/crowdsec/hub-items.lock"
+
+# A small static initializer seeds only missing defaults and registers the
+# local agent using cscli. No secret or writable database is created at build time.
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" \
+    -o "$runtime/usr/local/bin/forge-crowdsec-entrypoint" \
+    /tmp/forge-entrypoint.go
+
+install -D -m 0644 /etc/ssl/certs/ca-certificates.crt \
+    "$runtime/etc/ssl/certs/ca-certificates.crt"
+if [ -d /usr/share/zoneinfo ]; then
+    mkdir -p "$runtime/usr/share"
+    cp -a /usr/share/zoneinfo "$runtime/usr/share/zoneinfo"
+fi
+
+printf 'crowdsec:x:65532:65532:CrowdSec runtime:/nonexistent:/sbin/nologin\n' \
+    > "$runtime/etc/passwd"
+printf 'crowdsec:x:65532:\n' > "$runtime/etc/group"
+
+# Runtime mount points are owned by the unprivileged process. Static defaults
+# remain root-owned/read-only inside the image.
+chown -R 65532:65532 "$runtime/etc/crowdsec" "$runtime/var/lib/crowdsec" "$runtime/tmp"
+chmod 0750 "$runtime/etc/crowdsec" "$runtime/var/lib/crowdsec" \
+    "$runtime/var/lib/crowdsec/data" "$runtime/tmp"
+chown -R 0:0 "$runtime/usr/share/crowdsec" "$runtime/usr/share/forge" \
+    "$runtime/usr/local/lib/crowdsec" "$runtime/usr/local/bin"
+chmod -R u=rwX,go=rX "$runtime/usr/share/crowdsec" \
+    "$runtime/usr/share/forge" "$runtime/usr/local/lib/crowdsec" \
+    "$runtime/usr/local/bin"
+
+# Keep a reproducible build and dependency record with the development artifact.
+cp /opt/forge/metadata.json "$development/re2-provider-metadata.json"
+go list -m all > "$development/go-modules.txt"
+go version -m cmd/crowdsec/crowdsec > "$development/crowdsec-build-info.txt"
+go version -m cmd/crowdsec-cli/cscli > "$development/cscli-build-info.txt"
+cp go.mod "$development/go.mod"
+cp go.sum "$development/go.sum"
+cp /tmp/hub-items.lock "$development/hub-items.lock"
+printf 'CrowdSec source commit: %s\nGo toolchain: %s\nRE2: %s (static)\nSQLite: mattn/go-sqlite3 (CGO)\nTarget: linux/amd64 (generic)\n' \
+    "$CROWDSEC_COMMIT" "$GO_VERSION" "$RE2_VERSION" \
+    > "$development/README.txt"
+
+# Preserve upstream and dependency license notices.
+mkdir -p /opt/forge/licenses/crowdsec/third-party
+install -m 0644 LICENSE /opt/forge/licenses/crowdsec/LICENSE
+install -m 0644 /opt/forge/licenses/re2/LICENSE /opt/forge/licenses/crowdsec/third-party/RE2-LICENSE
+go list -m -f '{{.Path}}@{{.Version}}|{{.Dir}}' all |
+while IFS='|' read -r module_id module_dir; do
+    [ -d "$module_dir" ] || continue
+    module_file="$(printf '%s' "$module_id" | tr '/@' '__')"
+    for pattern in LICENSE LICENSE.* COPYING COPYING.* NOTICE NOTICE.*; do
+        for license_file in "$module_dir/"$pattern; do
+            if [ -f "$license_file" ]; then
+                cp "$license_file" "/opt/forge/licenses/crowdsec/third-party/$module_file-$(basename "$license_file")"
+            fi
+        done
+    done
+done
+
+cat > /opt/forge/metadata.json <<META
+{
+  "schemaVersion": 1,
+  "product": "crowdsec",
+  "version": "$CROWDSEC_VERSION",
+  "source": {
+    "repository": "https://github.com/crowdsecurity/crowdsec",
+    "tag": "$CROWDSEC_VERSION",
+    "commit": "$CROWDSEC_COMMIT",
+    "license": "MIT"
+  },
+  "target": {
+    "platform": "linux/amd64",
+    "cpuTarget": "$CPU_TARGET",
+    "architecture": "amd64"
+  },
+  "build": {
+    "goVersion": "$GO_VERSION",
+    "goBuilderImage": "$GO_BUILDER_IMAGE",
+    "cgoEnabled": true,
+    "sqliteBackend": "mattn/go-sqlite3",
+    "re2": {
+      "version": "$RE2_VERSION",
+      "sha256": "$RE2_SHA256",
+      "provider": "$RE2_PROVIDER_REF",
+      "linkage": "static"
+    },
+    "staticLink": true,
+    "buildTimestamp": "$BUILD_TIMESTAMP",
+    "validation": [
+      "RE2 upstream tests",
+      "Go module verification",
+      "CrowdSec Go unit tests (local-only)",
+      "static ELF dependency inspection",
+      "non-root read-only LAPI integration smoke"
+    ]
+  },
+  "hub": {
+    "repository": "https://github.com/crowdsecurity/hub",
+    "commit": "$HUB_COMMIT",
+    "selection": "/usr/share/crowdsec/hub-items.lock",
+    "index": "/usr/share/crowdsec/defaults/etc/crowdsec/hub/.index.json"
+  },
+  "artifactInterfaces": {
+    "runtime": "/opt/forge/artifacts/runtime",
+    "development": "/opt/forge/artifacts/development"
+  },
+  "runtime": {
+    "user": "65532:65532",
+    "filesystem": "scratch",
+    "writablePaths": [
+      "/etc/crowdsec",
+      "/var/lib/crowdsec/data",
+      "/tmp"
+    ],
+    "defaultLapiListener": "0.0.0.0:8080",
+    "prometheusEnabledByDefault": false,
+    "pprofEnabledByDefault": false,
+    "credentialsGeneratedAtRuntime": true
+  }
+}
+META
+EOF
+
+FROM scratch AS artifact
+ARG CROWDSEC_VERSION=v1.8.3
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - CrowdSec Security Engine artifact"
+LABEL org.opencontainers.image.description="Static CrowdSec Security Engine, CLI, notification plugins and pinned Hub index"
+LABEL org.opencontainers.image.version="$CROWDSEC_VERSION"
+LABEL org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="crowdsec"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/
+
+FROM scratch AS runtime
+ARG CROWDSEC_VERSION=v1.8.3
+LABEL org.opencontainers.image.title="System Atlas Factory - CrowdSec Security Engine runtime"
+LABEL org.opencontainers.image.description="Rootless static CrowdSec Security Engine with runtime-generated machine credentials"
+LABEL org.opencontainers.image.version="$CROWDSEC_VERSION"
+LABEL org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="crowdsec"
+
+COPY --from=builder /opt/forge/artifacts/runtime/ /
+COPY --from=builder /opt/forge/metadata.json /usr/share/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /usr/share/licenses/forge/
+
+ENV CONFIG_FILE=/etc/crowdsec/config.yaml
+ENV CROWDSEC_MACHINE_ID=crowdsec-local
+ENV CROWDSEC_DATA_DIR=/var/lib/crowdsec/data
+ENV TMPDIR=/tmp
+
+USER 65532:65532
+WORKDIR /
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/forge-crowdsec-entrypoint"]
+CMD ["-no-capi", "-c", "/etc/crowdsec/config.yaml"]

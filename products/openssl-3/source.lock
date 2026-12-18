@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "product": "openssl-3",
+  "version": "3.5.10",
+  "source": {
+    "repository": "https://github.com/openssl/openssl",
+    "tag": "openssl-3.5.10",
+    "commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+    "archiveUrl": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+    "archiveSha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+    "license": "Apache-2.0"
+  },
+  "compatibility": {
+    "openresty": "1.31.8.1",
+    "patch": "openssl-3.5.5-sess_set_get_cb_yield.patch",
+    "patchSource": "https://github.com/openresty/openresty/tree/v1.31.8.1/patches",
+    "upstreamRuntimePin": "3.5.9",
+    "forgeOverride": "3.5.10"
+  },
+  "build": {
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "configureOptions": [
+      "shared",
+      "no-comp",
+      "enable-ktls",
+      "--with-rand-seed=os"
+    ],
+    "linkage": "shared",
+    "tests": "focused upstream tests: test_evp, test_genpkey, test_pkey, test_x509, test_sslapi, test_membio",
+    "testUser": "forge-test",
+    "testUid": 10001,
+    "testParallelism": "HARNESS_JOBS=BUILD_JOBS",
+    "fullTestSuiteOptIn": "RUN_FULL_TESTS=1"
+  },
+  "artifactInterfaces": {
+    "development": "/opt/forge/artifacts/development",
+    "runtime": "/opt/forge/artifacts/runtime"
+  }
+}

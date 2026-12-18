@@ -6,6 +6,7 @@ on:
       - forge-oci-cleanup-check-20261218
     paths:
       - "forge-app/**"
+      - "products/**"
       - ".github/workflows/forge-oci-cleanup-check.yml"
 
 permissions:

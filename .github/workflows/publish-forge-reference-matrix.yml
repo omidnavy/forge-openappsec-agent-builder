@@ -7,11 +7,6 @@ on:
         description: Successful Forge OCI cleanup validation run that uploaded forge-reference-contexts-23x34
         required: true
         type: string
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/publish-forge-reference-matrix.yml"
 
 permissions:
   contents: read
@@ -24,7 +19,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'omidnavy/forge-openappsec-agent-builder' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Publish final complete Forge 23x34 matrix')
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     name: Publish and pull-verify private Forge reference bundle
     runs-on: ubuntu-latest
     timeout-minutes: 30

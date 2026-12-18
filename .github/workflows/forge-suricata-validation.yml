@@ -50,44 +50,86 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Generate and build the PCRE2 provider through Forge
+      - name: Export the PCRE2 provider OCI layout through Forge
         shell: bash
         env:
           OUTPUT: ${{ runner.temp }}/forge-pcre2-shared-generic
+          ARCHIVE: ${{ runner.temp }}/forge-pcre2-shared-generic.oci.tar.gz
+          LAYOUT: ${{ runner.temp }}/forge-suricata-oci-layouts/pcre2
           TAG: localhost/forge/pcre2-shared:10.49-generic
         run: |
           set -euo pipefail
+          mkdir -p "$LAYOUT"
           node forge-app/src/cli.js generate --product pcre2-shared --cpu-profile generic --output "$OUTPUT"
-          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
-          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z --oci-archive "$ARCHIVE" | tee "$RUNNER_TEMP/forge-pcre2-build.json"
+          jq -e '.status == "built" and .output_mode == "oci-archive" and .archive.compression == "gzip" and .archive.image_count == 1' "$RUNNER_TEMP/forge-pcre2-build.json"
+          gzip --decompress --stdout "$ARCHIVE" | tar --extract --directory="$LAYOUT"
+          test -s "$LAYOUT/oci-layout" && test -s "$LAYOUT/index.json"
 
-      - name: Generate and build the zlib provider through Forge
+      - name: Export the zlib provider OCI layout through Forge
         shell: bash
         env:
           OUTPUT: ${{ runner.temp }}/forge-zlib-shared-generic
+          ARCHIVE: ${{ runner.temp }}/forge-zlib-shared-generic.oci.tar.gz
+          LAYOUT: ${{ runner.temp }}/forge-suricata-oci-layouts/zlib
           TAG: localhost/forge/zlib-shared:1.4-generic
         run: |
           set -euo pipefail
+          mkdir -p "$LAYOUT"
           node forge-app/src/cli.js generate --product zlib-shared --cpu-profile generic --output "$OUTPUT"
-          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
-          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z --oci-archive "$ARCHIVE" | tee "$RUNNER_TEMP/forge-zlib-build.json"
+          jq -e '.status == "built" and .output_mode == "oci-archive" and .archive.compression == "gzip" and .archive.image_count == 1' "$RUNNER_TEMP/forge-zlib-build.json"
+          gzip --decompress --stdout "$ARCHIVE" | tar --extract --directory="$LAYOUT"
+          test -s "$LAYOUT/oci-layout" && test -s "$LAYOUT/index.json"
 
-      - name: Generate and build the Vectorscan provider through Forge
+      - name: Export the Vectorscan provider OCI layout through Forge
         shell: bash
         env:
           OUTPUT: ${{ runner.temp }}/forge-vectorscan-generic
+          ARCHIVE: ${{ runner.temp }}/forge-vectorscan-generic.oci.tar.gz
+          LAYOUT: ${{ runner.temp }}/forge-suricata-oci-layouts/vectorscan
           TAG: localhost/forge/vectorscan:5.4.14-generic
         run: |
           set -euo pipefail
+          mkdir -p "$LAYOUT"
           node forge-app/src/cli.js generate --product vectorscan --cpu-profile generic --output "$OUTPUT"
-          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
-          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+          node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z --oci-archive "$ARCHIVE" | tee "$RUNNER_TEMP/forge-vectorscan-build.json"
+          jq -e '.status == "built" and .output_mode == "oci-archive" and .archive.compression == "gzip" and .archive.image_count == 1' "$RUNNER_TEMP/forge-vectorscan-build.json"
+          gzip --decompress --stdout "$ARCHIVE" | tar --extract --directory="$LAYOUT"
+          test -s "$LAYOUT/oci-layout" && test -s "$LAYOUT/index.json"
 
+      - name: Map provider OCI layouts into named build contexts
+        shell: bash
+        env:
+          CONTEXTS_ROOT: ${{ runner.temp }}/forge-suricata-oci-layouts
+          CONTEXTS_FILE: ${{ runner.temp }}/forge-suricata-build-contexts.json
+        run: |
+          set -euo pipefail
+          CONTEXTS_ROOT="$CONTEXTS_ROOT" CONTEXTS_FILE="$CONTEXTS_FILE" node --input-type=module <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises';
+          const root = process.env.CONTEXTS_ROOT;
+          const contexts = {};
+          for (const name of ['pcre2', 'zlib', 'vectorscan']) {
+            const layout = `${root}/${name}`;
+            const index = JSON.parse(await readFile(`${layout}/index.json`, 'utf8'));
+            if (!Array.isArray(index.manifests) || index.manifests.length !== 1) {
+              throw new Error(`${name} provider OCI layout must contain exactly one image`);
+            }
+            const digest = index.manifests[0].digest;
+            if (typeof digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(digest)) {
+              throw new Error(`${name} provider OCI layout has an invalid manifest digest`);
+            }
+            contexts[name] = `oci-layout://${layout}@${digest}`;
+          }
+          await writeFile(process.env.CONTEXTS_FILE, JSON.stringify(contexts, null, 2) + '\n', { flag: 'wx' });
+          console.log(JSON.stringify(contexts, null, 2));
+          NODE
       - name: Generate and load the Suricata runtime image through Forge
         shell: bash
         env:
           OUTPUT: ${{ runner.temp }}/forge-suricata-generic
           TAG: localhost/forge/suricata:8.0.8-generic
+          CONTEXTS_FILE: ${{ runner.temp }}/forge-suricata-build-contexts.json
         run: |
           set -euo pipefail
           node forge-app/src/cli.js generate --product suricata --cpu-profile generic --output "$OUTPUT"
@@ -96,9 +138,10 @@ jobs:
             --context "$OUTPUT" \
             --tag "$TAG" \
             --platform linux/amd64 \
-            --build-arg PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2-shared:10.49-generic \
-            --build-arg ZLIB_PROVIDER_IMAGE=localhost/forge/zlib-shared:1.4-generic \
-            --build-arg VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic \
+            --build-contexts "$CONTEXTS_FILE" \
+            --build-arg PCRE2_PROVIDER_IMAGE=pcre2 \
+            --build-arg ZLIB_PROVIDER_IMAGE=zlib \
+            --build-arg VECTORSCAN_PROVIDER_IMAGE=vectorscan \
             --build-arg BUILD_JOBS=2 \
             --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
             | tee "$RUNNER_TEMP/forge-suricata-runtime-build.json"

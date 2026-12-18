@@ -178,9 +178,9 @@ jobs:
             echo "- Private package visibility verified; anonymous pull denied."
             echo "- Both authenticated pull-backs matched their local image IDs."
             while IFS='|' read -r remote digest image_id; do
-              echo "- `$remote`"
-              echo "  - Manifest digest: `$digest`"
-              echo "  - Image ID verified: `$image_id`"
+              printf -- '- %s\n' "$remote"
+              printf '  - Manifest digest: %s\n' "$digest"
+              printf '  - Image ID verified: %s\n' "$image_id"
             done < "$RUNNER_TEMP/verified-images.txt"
           } >> "$GITHUB_STEP_SUMMARY"
           docker logout ghcr.io

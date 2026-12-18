@@ -20,7 +20,7 @@ jobs:
   build:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - name: Checkout Forge
         uses: actions/checkout@v4
@@ -41,7 +41,19 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/omidnavy/forge:apisix-runtime-1.4.3-linux-amd64-generic-06a6d50e7243"
-          docker pull "$image"
+          pulled=0
+          for attempt in $(seq 1 60); do
+            if docker pull "$image"; then
+              pulled=1
+              break
+            fi
+            echo "Pinned APISIX Runtime image is not published yet; retry $attempt/60 in 30 seconds."
+            sleep 30
+          done
+          test "$pulled" = 1 || {
+            echo "Timed out waiting for the exact APISIX Runtime tag." >&2
+            exit 1
+          }
           container="$(docker create "$image" /bin/true)"
           context="$RUNNER_TEMP/apisix-runtime-context"
           mkdir -p "$context"

@@ -1,0 +1,17 @@
+diff --git a/core/compression/CMakeLists.txt b/core/compression/CMakeLists.txt
+--- a/core/compression/CMakeLists.txt
++++ b/core/compression/CMakeLists.txt
+@@ -1,10 +1,13 @@
+ add_definitions(-DZLIB_CONST)
+ 
++find_package(ZLIB REQUIRED)
++
+ add_library(osrc_compression_utils SHARED compression_utils.cc)
+ 
+ target_link_libraries(osrc_compression_utils
+     ${Brotli_LIBRARIES}
++    ZLIB::ZLIB
+ )
+ 
+ install(TARGETS osrc_compression_utils DESTINATION lib)
+ install(TARGETS osrc_compression_utils DESTINATION nginx_attachment/lib)

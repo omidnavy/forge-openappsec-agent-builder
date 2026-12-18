@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "product": "crowdsec",
+  "version": "v1.8.3",
+  "source": {
+    "repository": "https://github.com/crowdsecurity/crowdsec.git",
+    "tag": "v1.8.3",
+    "commit": "8a7a177463d6e2a4505eed6e83a624c68319edd7",
+    "releasedAt": "2026-12-07T12:21:00Z",
+    "license": "MIT"
+  },
+  "build": {
+    "goVersion": "1.27.5",
+    "upstreamGoMinimum": "1.27.3",
+    "goBuilderImage": "golang:1.27.5-trixie@sha256:6fe2543c0b54c17b8b2f76b53fa15c6b4136bcf5bbb2f3f142546d688ca39ae8",
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "cgoEnabled": true,
+    "sqliteBackend": "mattn/go-sqlite3",
+    "re2": {
+      "repository": "https://github.com/google/re2.git",
+      "tag": "2023-03-01",
+      "archiveUrl": "https://github.com/google/re2/archive/2023-03-01.tar.gz",
+      "archiveSha256": "7a9a4824958586980926a300b4717202485c4b4115ac031822e29aa4ef207e48",
+      "linkage": "static",
+      "providerProduct": "products/re2",
+      "providerRef": "localhost/forge/re2:2023-03-01-generic",
+      "artifactInterface": "development"
+    },
+    "staticLink": true,
+    "buildTimestamp": "2026-12-07_12:21:00"
+  },
+  "hub": {
+    "repository": "https://github.com/crowdsecurity/hub.git",
+    "commit": "c1f9aab9638b8cce27a8a0d7c807bf25273cedab"
+  },
+  "integrationTest": {
+    "curlImage": "curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a",
+    "testScope": "rootless read-only Engine startup, local LAPI machine registration, bouncer registration and decision persistence"
+  }
+}

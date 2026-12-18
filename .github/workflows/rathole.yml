@@ -99,7 +99,7 @@ jobs:
           test "$local_id" = "$remote_id"
 
           digest="$(docker buildx imagetools inspect "$remote" | awk '/^Digest:/ { print $2; exit }')"
-          printf '%s\\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
           {
             echo "## Rathole generic OCI publication passed"
             echo "- Image: $remote"

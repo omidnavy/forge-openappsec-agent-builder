@@ -152,7 +152,8 @@ jobs:
         shell: bash
         env:
           FORGE_PODMAN_CONTEXT: ${{ runner.temp }}/forge-podman-context
-          FORGE_PODMAN_ARCHIVE: ${{ runner.temp }}/forge-podman-smoke.oci.tar
+          FORGE_PODMAN_ARCHIVE: ${{ runner.temp }}/forge-podman-smoke.oci.tar.gz
+          FORGE_PODMAN_ARCHIVE_TAR: ${{ runner.temp }}/forge-podman-smoke.oci.tar
           FORGE_PODMAN_RESULT: ${{ runner.temp }}/forge-podman-smoke.json
         run: |
           set -euo pipefail
@@ -180,6 +181,7 @@ jobs:
             .status == "built" and
             .engine == "podman" and
             .output_mode == "oci-archive" and
+            .archive.compression == "gzip" and
             .archive.image_count == 1 and
             .archive.verified_layer_count >= 1 and
             (.args | contains([
@@ -188,7 +190,8 @@ jobs:
             ]))
           ' "$FORGE_PODMAN_RESULT"
 
-          FORGE_PODMAN_ARCHIVE="$FORGE_PODMAN_ARCHIVE" node --input-type=module <<'NODE'
+          gzip --decompress --stdout "$FORGE_PODMAN_ARCHIVE" > "$FORGE_PODMAN_ARCHIVE_TAR"
+          FORGE_PODMAN_ARCHIVE="$FORGE_PODMAN_ARCHIVE_TAR" node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
 
@@ -867,5 +870,5 @@ jobs:
             echo
             echo "- The default Forge image engine built the fixture with rootless Podman."
             echo "- Repeated build arguments were passed as separate command arguments."
-            echo "- Forge exported and verified a linux/amd64 OCI archive and its root filesystem."
+            echo "- Forge exported a gzip-compressed OCI .tar.gz and verified the image before compression; the workflow verified its decompressed linux/amd64 root filesystem."
           } >> "$GITHUB_STEP_SUMMARY"

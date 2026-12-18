@@ -150,14 +150,10 @@ jobs:
           docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
 
           local_images=(
-            "localhost/forge/pcre2-shared:10.49-generic"
-            "localhost/forge/zlib-shared:1.4-generic"
             "localhost/forge/vectorscan:5.4.14-generic"
             "localhost/forge/suricata:8.0.8-generic"
           )
           image_tags=(
-            "pcre2-shared-10.49-linux-amd64-generic-${SOURCE_REVISION:0:12}"
-            "zlib-shared-1.4-linux-amd64-generic-${SOURCE_REVISION:0:12}"
             "vectorscan-5.4.14-linux-amd64-generic-${SOURCE_REVISION:0:12}"
             "suricata-8.0.8-linux-amd64-generic-${SOURCE_REVISION:0:12}"
           )
@@ -192,8 +188,8 @@ jobs:
             remote_id="$(docker image inspect "$remote" --format '{{.Id}}')"
             test "$remote_id" = "${local_ids[$index]}"
             {
-              echo "- `$remote`"
-              echo "  - Manifest digest: `${digests[$index]}`"
+              printf -- '- %s\n' "$remote"
+              printf '  - Manifest digest: %s\n' "${digests[$index]}"
               echo "  - Local image ID matched authenticated pull-back."
             } >> "$GITHUB_STEP_SUMMARY"
           done
@@ -201,10 +197,10 @@ jobs:
 
           {
             echo "## Generic linux/amd64 OCI publication passed"
-            echo "- Forge source commit: `$SOURCE_REVISION`"
+            printf -- '- Forge source commit: %s\n' "$SOURCE_REVISION"
             echo "- CPU profile: generic."
             echo "- Package visibility verified as private."
-            echo "- Anonymous pull denied; all four authenticated pull-backs matched local image IDs."
+            echo "- Anonymous pull denied; both authenticated pull-backs matched local image IDs."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Suricata build and runtime diagnostics

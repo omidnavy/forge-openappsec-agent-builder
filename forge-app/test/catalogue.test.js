@@ -189,9 +189,9 @@ test('catalogue reports a symlinked product manifest as invalid, not legacy', as
 
 test('repository catalogue recognizes the first real provider manifests', async () => {
   const catalogue = await loadProductCatalogue();
-  assert.equal(catalogue.total, 30);
+  assert.equal(catalogue.total, 32);
   assert.equal(catalogue.manifestCount, 3);
-  assert.equal(catalogue.legacyCount, 27);
+  assert.equal(catalogue.legacyCount, 29);
   assert.equal(catalogue.invalidCount, 0);
   const product = catalogue.products.find((item) => item.id === 'zlib-shared');
   assert.equal(product.status, 'valid');

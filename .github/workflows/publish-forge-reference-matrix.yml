@@ -119,8 +119,8 @@ jobs:
           Forge generated reference context matrix.
 
           Contents:
-            /opt/forge/reference-contexts-23x34.tar.gz
-            /opt/forge/reference-contexts-23x34.tar.gz.sha256
+            /opt/forge/forge-reference-contexts-23x34.tar.gz
+            /opt/forge/forge-reference-contexts-23x34.tar.gz.sha256
             /opt/forge/manifest.json
 
           The archive contains 23 complete reference build contexts generated
@@ -134,8 +134,8 @@ jobs:
           LABEL org.opencontainers.image.source="https://github.com/omidnavy/forge"
           LABEL org.opencontainers.image.revision="${SOURCE_COMMIT}"
           LABEL io.system-atlas.forge.matrix="23-products-by-34-profiles"
-          COPY forge-reference-contexts-23x34.tar.gz /opt/forge/reference-contexts-23x34.tar.gz
-          COPY forge-reference-contexts-23x34.tar.gz.sha256 /opt/forge/reference-contexts-23x34.tar.gz.sha256
+          COPY forge-reference-contexts-23x34.tar.gz /opt/forge/forge-reference-contexts-23x34.tar.gz
+          COPY forge-reference-contexts-23x34.tar.gz.sha256 /opt/forge/forge-reference-contexts-23x34.tar.gz.sha256
           COPY manifest.json /opt/forge/manifest.json
           COPY README.txt /opt/forge/README.txt
           EOF

@@ -11,7 +11,7 @@ on:
       cpu_profile:
         description: "Forge x86-64 CPU profile to build"
         required: true
-        default: broadwell
+        default: x86-64-v3
         type: string
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
       BUILD_JOBS: "4"
       DEBIAN_SNAPSHOT: "20261209T000000Z"
       OUTPUT_DIR: build-output
-      CPU_PROFILE: ${{ inputs.cpu_profile || 'broadwell' }}
+      CPU_PROFILE: ${{ inputs.cpu_profile || 'x86-64-v3' }}
 
     steps:
       - name: Check out Forge
@@ -74,6 +74,8 @@ jobs:
           for feature in $required_features; do
             case "$feature" in
               sse3) linux_feature_names="pni sse3" ;;
+              osxsave) linux_feature_names="avx osxsave" ;;
+              lzcnt) linux_feature_names="abm lzcnt" ;;
               adcx) linux_feature_names="adx adcx" ;;
               prefetchw) linux_feature_names="3dnowprefetch prefetchw" ;;
               *) linux_feature_names="$feature" ;;
@@ -728,7 +730,7 @@ jobs:
       - name: Exercise real CrowdSec decision enforcement over the SPOA Unix socket
         shell: bash
         env:
-          HAPROXY_RUNTIME_IMAGE: localhost/forge/haproxy:3.4.9-${{ inputs.cpu_profile || 'broadwell' }}-runtime
+          HAPROXY_RUNTIME_IMAGE: localhost/forge/haproxy:3.4.9-${{ inputs.cpu_profile || 'x86-64-v3' }}-runtime
         run: |
           set -euo pipefail
           bash products/crowdsec-spoa-bouncer/tests/integration-test.sh

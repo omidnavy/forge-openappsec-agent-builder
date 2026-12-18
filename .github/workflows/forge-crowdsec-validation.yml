@@ -1,0 +1,300 @@
+name: Forge CrowdSec Engine and Hub reference acceptance
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/crowdsec/**"
+      - "products/re2/**"
+      - "forge-app/**"
+      - ".github/workflows/forge-crowdsec-validation.yml"
+  pull_request:
+    paths:
+      - "products/crowdsec/**"
+      - "products/re2/**"
+      - "forge-app/**"
+      - ".github/workflows/forge-crowdsec-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-crowdsec-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    name: Build CrowdSec Engine v1.8.3 and validate the pinned Hub selection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out the source-aligned references
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26.15.0"
+          package-manager-cache: false
+
+      - name: Run Forge syntax checks and full test suite
+        working-directory: forge-app
+        run: npm run check
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Resolve current locked CrowdSec, RE2 and Hub inputs
+        id: locks
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFile, appendFile } from 'node:fs/promises';
+          const cs = JSON.parse(await readFile('products/crowdsec/source.lock', 'utf8'));
+          const re2 = JSON.parse(await readFile('products/re2/source.lock', 'utf8'));
+          const output = process.env.GITHUB_OUTPUT;
+          const values = {
+            crowdsec_version: cs.version,
+            crowdsec_commit: cs.source.commit,
+            go_version: cs.build.goVersion,
+            go_builder_image: cs.build.goBuilderImage,
+            re2_version: re2.version,
+            re2_url: re2.source.archiveUrl,
+            re2_sha256: re2.source.archiveSha256,
+            re2_builder_image: re2.build.builderImage,
+            hub_repository: cs.hub.repository,
+            hub_commit: cs.hub.commit,
+            build_timestamp: cs.build.buildTimestamp,
+          };
+          for (const [key, value] of Object.entries(values)) {
+            if (typeof value !== 'string' || value.length === 0 || value.includes('\n')) throw new Error('Invalid lock value: ' + key);
+            await appendFile(output, key + '=' + value + '\n');
+          }
+          if (cs.build.re2.archiveSha256 !== re2.source.archiveSha256 || cs.build.re2.archiveUrl !== re2.source.archiveUrl) throw new Error('CrowdSec and RE2 source locks disagree');
+          if (cs.build.re2.providerProduct !== 'products/re2') throw new Error('Unexpected RE2 provider reference');
+          if (cs.hub.repository !== 'https://github.com/crowdsecurity/hub.git') throw new Error('Unexpected Hub repository');
+          console.log(JSON.stringify(values, null, 2));
+          NODE
+
+      - name: Generate and build static RE2 provider through Forge
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-re2-generic
+          TAG: localhost/forge/re2:2023-03-01-generic
+          RE2_VERSION: ${{ steps.locks.outputs.re2_version }}
+          RE2_URL: ${{ steps.locks.outputs.re2_url }}
+          RE2_SHA256: ${{ steps.locks.outputs.re2_sha256 }}
+          GO_BUILDER_IMAGE: ${{ steps.locks.outputs.re2_builder_image }}
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate --product re2 --cpu-profile generic --output "$OUTPUT"
+          mkdir -p "$OUTPUT/sources"
+          archive="$OUTPUT/sources/re2-$RE2_VERSION.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" "$RE2_URL"
+          printf '%s  %s\n' "$RE2_SHA256" "$archive" | sha256sum --check --strict
+          node forge-app/src/cli.js image \
+            --engine buildx \
+            --context "$OUTPUT" \
+            --tag "$TAG" \
+            --platform linux/amd64 \
+            --target artifact \
+            --build-arg "GO_BUILDER_IMAGE=$GO_BUILDER_IMAGE" \
+            --build-arg "RE2_VERSION=$RE2_VERSION" \
+            --build-arg "RE2_SHA256=$RE2_SHA256" \
+            --build-arg BUILD_JOBS=4
+          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
+
+      - name: Export the RE2 development interface for the CrowdSec build context
+        shell: bash
+        env:
+          TAG: localhost/forge/re2:2023-03-01-generic
+          CONTEXT: ${{ runner.temp }}/forge-re2-context
+        run: |
+          set -euo pipefail
+          mkdir -p "$CONTEXT/opt/forge/licenses/re2" "$CONTEXT/opt/forge"
+          container_id="$(docker create "$TAG" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/artifacts/development/." "$CONTEXT/"
+          docker cp "$container_id:/opt/forge/metadata.json" "$CONTEXT/opt/forge/metadata.json"
+          docker cp "$container_id:/opt/forge/licenses/re2/." "$CONTEXT/opt/forge/licenses/re2/"
+          test -s "$CONTEXT/usr/local/include/re2/re2.h"
+          test -s "$CONTEXT/usr/local/lib/libre2.a"
+          test -s "$CONTEXT/usr/local/lib/pkgconfig/re2.pc"
+          jq -e '.product == "re2" and .version == "2023-03-01" and .target.platform == "linux/amd64" and .target.cpuTarget == "generic" and .build.testsRun == true and .build.linkage == "static"' "$CONTEXT/opt/forge/metadata.json"
+
+      - name: Fetch immutable CrowdSec source and pinned Hub index
+        shell: bash
+        env:
+          CROWDSEC_COMMIT: ${{ steps.locks.outputs.crowdsec_commit }}
+          HUB_REPOSITORY: ${{ steps.locks.outputs.hub_repository }}
+          HUB_COMMIT: ${{ steps.locks.outputs.hub_commit }}
+          CROWDSEC_CONTEXT: ${{ runner.temp }}/forge-crowdsec-source
+          HUB_CONTEXT: ${{ runner.temp }}/forge-crowdsec-hub
+        run: |
+          set -euo pipefail
+          git init "$CROWDSEC_CONTEXT"
+          git -C "$CROWDSEC_CONTEXT" remote add origin https://github.com/crowdsecurity/crowdsec.git
+          git -C "$CROWDSEC_CONTEXT" fetch --depth=1 origin "$CROWDSEC_COMMIT"
+          git -C "$CROWDSEC_CONTEXT" checkout --detach FETCH_HEAD
+          test "$(git -C "$CROWDSEC_CONTEXT" rev-parse HEAD)" = "$CROWDSEC_COMMIT"
+          rm -rf "$CROWDSEC_CONTEXT/.git"
+
+          hub_source="$RUNNER_TEMP/forge-crowdsec-hub-source"
+          git init "$hub_source"
+          git -C "$hub_source" remote add origin "$HUB_REPOSITORY"
+          git -C "$hub_source" fetch --depth=1 origin "$HUB_COMMIT"
+          git -C "$hub_source" checkout --detach FETCH_HEAD
+          test "$(git -C "$hub_source" rev-parse HEAD)" = "$HUB_COMMIT"
+          test -s "$hub_source/.index.json"
+          mkdir -p "$HUB_CONTEXT"
+          cp "$hub_source/.index.json" "$HUB_CONTEXT/.index.json"
+          jq -e 'type == "object"' "$HUB_CONTEXT/.index.json" >/dev/null
+
+      - name: Validate every curated Hub item against the pinned index
+        shell: bash
+        env:
+          HUB_CONTEXT: ${{ runner.temp }}/forge-crowdsec-hub
+        run: |
+          set -euo pipefail
+          while IFS='|' read -r lock_key index_key; do
+            while IFS= read -r item; do
+              [ -n "$item" ] || continue
+              jq -e --arg type "$index_key" --arg item "$item" '.[$type][$item] != null' "$HUB_CONTEXT/.index.json" >/dev/null
+              echo "Validated pinned Hub item: $index_key/$item"
+            done < <(jq -r --arg key "$lock_key" '.[$key][]?' products/crowdsec/hub-items.lock)
+          done <<'MAP'
+          collections|collections
+          parsers|parsers
+          scenarios|scenarios
+          appsecConfigs|appsec-configs
+          appsecRules|appsec-rules
+          postoverflows|postoverflows
+          MAP
+          jq -e '.collections["crowdsecurity/suricata"] != null' "$HUB_CONTEXT/.index.json"
+
+      - name: Generate and build the CrowdSec artifact through Forge
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-crowdsec-generic
+          TAG: localhost/forge/crowdsec:v1.8.3-generic
+          CONTEXTS_FILE: ${{ runner.temp }}/forge-crowdsec-build-contexts.json
+          CROWDSEC_CONTEXT: ${{ runner.temp }}/forge-crowdsec-source
+          RE2_CONTEXT: ${{ runner.temp }}/forge-re2-context
+          HUB_CONTEXT: ${{ runner.temp }}/forge-crowdsec-hub
+          GO_BUILDER_IMAGE: ${{ steps.locks.outputs.go_builder_image }}
+          CROWDSEC_VERSION: ${{ steps.locks.outputs.crowdsec_version }}
+          CROWDSEC_COMMIT: ${{ steps.locks.outputs.crowdsec_commit }}
+          GO_VERSION: ${{ steps.locks.outputs.go_version }}
+          RE2_VERSION: ${{ steps.locks.outputs.re2_version }}
+          RE2_SHA256: ${{ steps.locks.outputs.re2_sha256 }}
+          HUB_COMMIT: ${{ steps.locks.outputs.hub_commit }}
+          BUILD_TIMESTAMP: ${{ steps.locks.outputs.build_timestamp }}
+        run: |
+          set -euo pipefail
+          CROWDSEC_CONTEXT="$CROWDSEC_CONTEXT" RE2_CONTEXT="$RE2_CONTEXT" HUB_CONTEXT="$HUB_CONTEXT" CONTEXTS_FILE="$CONTEXTS_FILE" node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+          const contexts = {
+            crowdsec: process.env.CROWDSEC_CONTEXT,
+            re2: process.env.RE2_CONTEXT,
+            hub: process.env.HUB_CONTEXT,
+          };
+          await writeFile(process.env.CONTEXTS_FILE, JSON.stringify(contexts, null, 2) + '\n', { flag: 'wx' });
+          NODE
+
+          node forge-app/src/cli.js generate --product crowdsec --cpu-profile generic --output "$OUTPUT"
+          node forge-app/src/cli.js image \
+            --engine buildx \
+            --context "$OUTPUT" \
+            --tag "$TAG" \
+            --platform linux/amd64 \
+            --target artifact \
+            --build-contexts "$CONTEXTS_FILE" \
+            --build-arg "GO_BUILDER_IMAGE=$GO_BUILDER_IMAGE" \
+            --build-arg "CROWDSEC_VERSION=$CROWDSEC_VERSION" \
+            --build-arg "CROWDSEC_COMMIT=$CROWDSEC_COMMIT" \
+            --build-arg "GO_VERSION=$GO_VERSION" \
+            --build-arg "RE2_VERSION=$RE2_VERSION" \
+            --build-arg "RE2_SHA256=$RE2_SHA256" \
+            --build-arg "RE2_PROVIDER_REF=localhost/forge/re2:$RE2_VERSION-generic" \
+            --build-arg "HUB_COMMIT=$HUB_COMMIT" \
+            --build-arg "BUILD_TIMESTAMP=$BUILD_TIMESTAMP" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg CPU_TARGET=generic
+
+      - name: Build the rootless CrowdSec runtime through Forge
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-crowdsec-generic
+          TAG: localhost/forge/crowdsec:v1.8.3-generic-runtime
+          CONTEXTS_FILE: ${{ runner.temp }}/forge-crowdsec-build-contexts.json
+          GO_BUILDER_IMAGE: ${{ steps.locks.outputs.go_builder_image }}
+          CROWDSEC_VERSION: ${{ steps.locks.outputs.crowdsec_version }}
+          CROWDSEC_COMMIT: ${{ steps.locks.outputs.crowdsec_commit }}
+          GO_VERSION: ${{ steps.locks.outputs.go_version }}
+          RE2_VERSION: ${{ steps.locks.outputs.re2_version }}
+          RE2_SHA256: ${{ steps.locks.outputs.re2_sha256 }}
+          HUB_COMMIT: ${{ steps.locks.outputs.hub_commit }}
+          BUILD_TIMESTAMP: ${{ steps.locks.outputs.build_timestamp }}
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js image \
+            --engine buildx \
+            --context "$OUTPUT" \
+            --tag "$TAG" \
+            --platform linux/amd64 \
+            --target runtime \
+            --build-contexts "$CONTEXTS_FILE" \
+            --build-arg "GO_BUILDER_IMAGE=$GO_BUILDER_IMAGE" \
+            --build-arg "CROWDSEC_VERSION=$CROWDSEC_VERSION" \
+            --build-arg "CROWDSEC_COMMIT=$CROWDSEC_COMMIT" \
+            --build-arg "GO_VERSION=$GO_VERSION" \
+            --build-arg "RE2_VERSION=$RE2_VERSION" \
+            --build-arg "RE2_SHA256=$RE2_SHA256" \
+            --build-arg "RE2_PROVIDER_REF=localhost/forge/re2:$RE2_VERSION-generic" \
+            --build-arg "HUB_COMMIT=$HUB_COMMIT" \
+            --build-arg "BUILD_TIMESTAMP=$BUILD_TIMESTAMP" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg CPU_TARGET=generic
+
+          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}} {{.Config.User}} {{.Config.StopSignal}}' | grep -Fx 'linux/amd64 65532:65532 SIGTERM'
+          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" -version
+
+      - name: Verify the exact Hub snapshot in the runtime image
+        shell: bash
+        env:
+          TAG: localhost/forge/crowdsec:v1.8.3-generic-runtime
+          HUB_COMMIT: ${{ steps.locks.outputs.hub_commit }}
+          CROWDSEC_VERSION: ${{ steps.locks.outputs.crowdsec_version }}
+        run: |
+          set -euo pipefail
+          container_id="$(docker create "$TAG" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/usr/share/forge/metadata.json" "$RUNNER_TEMP/crowdsec-metadata.json"
+          docker cp "$container_id:/usr/share/crowdsec/defaults/etc/crowdsec/hub/.index.json" "$RUNNER_TEMP/crowdsec-hub-index.json"
+          docker cp "$container_id:/usr/share/crowdsec/hub-items.lock" "$RUNNER_TEMP/crowdsec-hub-items.lock"
+          jq -e --arg version "$CROWDSEC_VERSION" --arg hub "$HUB_COMMIT" '.product == "crowdsec" and .version == $version and .hub.commit == $hub and .target.cpuTarget == "generic" and .build.staticLink == true' "$RUNNER_TEMP/crowdsec-metadata.json"
+          jq -e '.collections["crowdsecurity/suricata"] != null' "$RUNNER_TEMP/crowdsec-hub-index.json"
+          grep -Fx '    "crowdsecurity/suricata"' "$RUNNER_TEMP/crowdsec-hub-items.lock"
+
+      - name: Exercise non-root read-only CrowdSec LAPI
+        shell: bash
+        env:
+          CROWDSEC_RUNTIME_IMAGE: localhost/forge/crowdsec:v1.8.3-generic-runtime
+        run: bash products/crowdsec/tests/lapi-smoke.sh
+
+      - name: Record acceptance proof
+        if: success()
+        run: |
+          {
+            echo "## CrowdSec Engine v1.8.3 and current Hub selection passed"
+            echo "- Built the static RE2 provider and CrowdSec artifact/runtime through Forge using pinned source commits and verified archive SHA-256."
+            echo "- Validated every curated Hub lock item against the immutable Hub index, including crowdsecurity/suricata."
+            echo "- Go module verification, local-only CrowdSec tests, static ELF checks and non-root read-only LAPI integration passed."
+            echo "- Runtime metadata records the exact Hub commit; no GHCR publication or bouncer integration is claimed by this workflow."
+            echo "- Generic linux/amd64 only."
+          } >> "$GITHUB_STEP_SUMMARY"

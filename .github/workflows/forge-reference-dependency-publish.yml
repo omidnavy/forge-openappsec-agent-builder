@@ -1,0 +1,1684 @@
+name: Forge generic HAProxy, CrowdSec SPOA and APISIX image publication
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/**"
+      - "forge-app/**"
+      - ".github/workflows/forge-reference-dependency-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: forge-reference-dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-dependencies:
+    name: Build HAProxy, CrowdSec SPOA and generic linux/amd64 providers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PLATFORM: linux/amd64
+      BUILD_JOBS: "4"
+      DEBIAN_SNAPSHOT: "20261209T000000Z"
+      OUTPUT_DIR: build-output
+
+    steps:
+      - name: Check out Forge
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Verify runner and Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "x86_64"
+          docker version
+          docker info
+          command -v jq
+          command -v readelf
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Expose GitHub Actions cache runtime
+        uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Fetch pinned CrowdSec SPOA Bouncer source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_lock="products/crowdsec-spoa-bouncer/source.lock"
+          spoa_version="$(jq -er '.version' "$source_lock")"
+          spoa_commit="$(jq -er '.source.commit' "$source_lock")"
+          spoa_build_timestamp="$(jq -er '.build.buildTimestamp' "$source_lock")"
+          go_builder_image="$(jq -er '.build.goBuilderImage' "$source_lock")"
+          crowdsec_engine_image="$(jq -er '.integrationTest.crowdsecEngineImage' "$source_lock")"
+          curl_test_image="$(jq -er '.integrationTest.curlImage' "$source_lock")"
+          printf '%s' "$spoa_version" | grep -Eq '^v[0-9]+[.][0-9]+[.][0-9]+$'
+          printf '%s' "$spoa_commit" | grep -Eq '^[0-9a-f]{40}$'
+          printf '%s' "$go_builder_image" | grep -Eq '^golang:1[.]27[.]5-alpine3[.]25@sha256:[0-9a-f]{64}$'
+          printf '%s' "$crowdsec_engine_image" | grep -Eq '^crowdsecurity/crowdsec:v1[.]8[.]3@sha256:[0-9a-f]{64}$'
+          printf '%s' "$curl_test_image" | grep -Eq '^curlimages/curl:8[.]24[.]0@sha256:[0-9a-f]{64}$'
+
+          source_dir="$RUNNER_TEMP/forge-crowdsec-spoa-source"
+          git init "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/crowdsecurity/cs-haproxy-spoa-bouncer.git
+          git -C "$source_dir" fetch --depth=1 origin "refs/tags/$spoa_version"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$spoa_commit"
+          rm -rf "$source_dir/.git"
+
+          echo "SPOA_VERSION=$spoa_version" >> "$GITHUB_ENV"
+          echo "SPOA_COMMIT=$spoa_commit" >> "$GITHUB_ENV"
+          echo "SPOA_BUILD_TIMESTAMP=$spoa_build_timestamp" >> "$GITHUB_ENV"
+          echo "GO_BUILDER_IMAGE=$go_builder_image" >> "$GITHUB_ENV"
+          echo "SPOA_SOURCE_CONTEXT=$source_dir" >> "$GITHUB_ENV"
+          echo "CROWDSEC_ENGINE_IMAGE=$crowdsec_engine_image" >> "$GITHUB_ENV"
+          echo "CURL_TEST_IMAGE=$curl_test_image" >> "$GITHUB_ENV"
+
+
+      - name: Build jemalloc 5.4.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --load \
+            --cache-from type=gha,scope=forge-haproxy-jemalloc-5.4.0-linux-amd64-generic \
+            --cache-to type=gha,scope=forge-haproxy-jemalloc-5.4.0-linux-amd64-generic,mode=max,ignore-error=true \
+            --pull \
+            --platform "$PLATFORM" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --tag localhost/forge/jemalloc:5.4.0-generic \
+            --file products/jemalloc/Containerfile \
+            products/jemalloc/
+
+      - name: Export jemalloc development interface for the OpenSSL build context
+        shell: bash
+        run: |
+          set -euo pipefail
+          JEMALLOC_BUILD_CONTEXT="$RUNNER_TEMP/forge-jemalloc-development"
+          mkdir -p "$JEMALLOC_BUILD_CONTEXT"
+          container_id="$(docker create localhost/forge/jemalloc:5.4.0-generic /bin/true)"
+          cleanup() {
+            docker rm -f "$container_id" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/artifacts/development/." "$JEMALLOC_BUILD_CONTEXT/"
+          cleanup
+          trap - EXIT
+          test -s "$JEMALLOC_BUILD_CONTEXT/usr/include/jemalloc/jemalloc.h"
+          jemalloc_so="$(find "$JEMALLOC_BUILD_CONTEXT" -type f -name 'libjemalloc.so.2' -print -quit)"
+          test -n "$jemalloc_so"
+          readelf -d "$jemalloc_so" | grep -q 'SONAME.*libjemalloc'
+          echo "JEMALLOC_BUILD_CONTEXT=$JEMALLOC_BUILD_CONTEXT" >> "$GITHUB_ENV"
+
+      - name: Build OpenSSL 4.1.1 against the jemalloc provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$JEMALLOC_BUILD_CONTEXT"
+          docker buildx build \
+            --load \
+            --cache-from type=gha,scope=forge-openssl-4-4.1.1-linux-amd64-generic \
+            --cache-to type=gha,scope=forge-openssl-4-4.1.1-linux-amd64-generic,mode=max,ignore-error=true \
+            --platform "$PLATFORM" \
+            --build-context jemalloc="$JEMALLOC_BUILD_CONTEXT" \
+            --build-arg JEMALLOC_PROVIDER_REF=localhost/forge/jemalloc:5.4.0-generic \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --tag localhost/forge/openssl-4:4.1.1-generic \
+            --file products/openssl-4/Containerfile \
+            products/openssl-4/
+
+      - name: Build static PCRE2 10.49 with JIT
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --load \
+            --cache-from type=gha,scope=forge-pcre2-static-10.49-linux-amd64-generic \
+            --cache-to type=gha,scope=forge-pcre2-static-10.49-linux-amd64-generic,mode=max,ignore-error=true \
+            --pull \
+            --platform "$PLATFORM" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --build-arg PCRE2_ENABLE_JIT=yes \
+            --tag localhost/forge/pcre2-static:10.49-generic-jit \
+            --file products/pcre2-static/Containerfile \
+            products/pcre2-static/
+
+      - name: Build static Lua 5.5.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --load \
+            --cache-from type=gha,scope=forge-haproxy-lua-5.5.1-linux-amd64-generic \
+            --cache-to type=gha,scope=forge-haproxy-lua-5.5.1-linux-amd64-generic,mode=max,ignore-error=true \
+            --pull \
+            --platform "$PLATFORM" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg CPU_TARGET=generic \
+            --tag localhost/forge/lua:5.5.1-generic \
+            --file products/lua/Containerfile \
+            products/lua/
+
+      - name: Export dependency interfaces for the HAProxy build
+        shell: bash
+        run: |
+          set -euo pipefail
+          CONTEXT_ROOT="$RUNNER_TEMP/forge-haproxy-provider-contexts"
+          mkdir -p "$CONTEXT_ROOT"
+
+          export_provider_context() {
+            local product="$1"
+            local image="$2"
+            local context="$CONTEXT_ROOT/$product"
+            local container_id
+
+            mkdir -p "$context/artifacts" "$context/licenses"
+            container_id="$(docker create "$image" /bin/true)"
+            docker cp "$container_id:/opt/forge/artifacts/." "$context/artifacts/"
+            docker cp "$container_id:/opt/forge/metadata.json" "$context/metadata.json"
+            docker cp "$container_id:/opt/forge/licenses/." "$context/licenses/"
+            docker rm "$container_id" >/dev/null
+            test -s "$context/metadata.json"
+          }
+
+          export_provider_context jemalloc localhost/forge/jemalloc:5.4.0-generic
+          export_provider_context openssl localhost/forge/openssl-4:4.1.1-generic
+          export_provider_context pcre2 localhost/forge/pcre2-static:10.49-generic-jit
+          export_provider_context lua localhost/forge/lua:5.5.1-generic
+
+          echo "HAPROXY_PROVIDER_CONTEXT_ROOT=$CONTEXT_ROOT" >> "$GITHUB_ENV"
+
+          contexts_file="$RUNNER_TEMP/forge-haproxy-build-contexts.json"
+          CONTEXT_ROOT="$CONTEXT_ROOT" CONTEXTS_FILE="$contexts_file" node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+
+          const root = process.env.CONTEXT_ROOT;
+          const contexts = {
+            jemalloc: root + '/jemalloc',
+            openssl: root + '/openssl',
+            pcre2: root + '/pcre2',
+            lua: root + '/lua',
+          };
+          await writeFile(process.env.CONTEXTS_FILE, JSON.stringify(contexts, null, 2) + '\n', { flag: 'wx' });
+          NODE
+          echo "HAPROXY_BUILD_CONTEXTS_FILE=$contexts_file" >> "$GITHUB_ENV"
+
+      - name: Load pinned distroless runtime base
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_base_image="$(cat products/haproxy/runtime-base.lock)"
+          printf '%s' "$runtime_base_image" | grep -Eq '^gcr[.]io/distroless/cc-debian13@sha256:[0-9a-f]{64}$'
+          docker pull --platform "$PLATFORM" "$runtime_base_image"
+          echo "RUNTIME_BASE_IMAGE=$runtime_base_image" >> "$GITHUB_ENV"
+          vtest2_commit="$(cat products/haproxy/vtest2.lock)"
+          printf '%s' "$vtest2_commit" | grep -Eq '^[0-9a-f]{40}$'
+          echo "VTEST2_COMMIT=$vtest2_commit" >> "$GITHUB_ENV"
+          printf '%s\n' "$runtime_base_image" > "$RUNNER_TEMP/forge-haproxy-runtime-base-image.txt"
+          echo "Using pinned runtime base: $runtime_base_image"
+
+      - name: Generate the generic HAProxy reference with Forge
+        shell: bash
+        run: |
+          set -euo pipefail
+          generated_context="$RUNNER_TEMP/forge-reference-haproxy"
+          node forge-app/src/cli.js generate \
+            --product haproxy \
+            --cpu-profile generic \
+            --output "$generated_context"
+          test -s "$generated_context/Containerfile"
+          echo "HAPROXY_GENERATED_CONTEXT=$generated_context" >> "$GITHUB_ENV"
+
+      - name: Build the HAProxy artifact image through Forge
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$HAPROXY_PROVIDER_CONTEXT_ROOT/jemalloc"
+          test -d "$HAPROXY_PROVIDER_CONTEXT_ROOT/openssl"
+          test -d "$HAPROXY_PROVIDER_CONTEXT_ROOT/pcre2"
+          test -d "$HAPROXY_PROVIDER_CONTEXT_ROOT/lua"
+          node forge-app/src/cli.js image \
+
+            --engine buildx \
+            --context "$HAPROXY_GENERATED_CONTEXT" \
+            --tag localhost/forge/haproxy:3.4.9-generic \
+            --platform "$PLATFORM" \
+            --build-contexts "$HAPROXY_BUILD_CONTEXTS_FILE" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg RUN_REGTESTS=1 \
+            --build-arg CPU_TARGET=generic \
+            --build-arg "VTEST2_COMMIT=$VTEST2_COMMIT" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "RUNTIME_BASE_IMAGE=$RUNTIME_BASE_IMAGE" \
+            --target artifact
+
+      - name: Build CrowdSec SPOA Bouncer artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_image="localhost/forge/crowdsec-spoa-bouncer:${SPOA_VERSION}-generic"
+          docker buildx build --load --cache-from type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic --cache-to type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic,mode=max,ignore-error=true --pull --platform "$PLATFORM" --build-context spoa="$SPOA_SOURCE_CONTEXT" --build-arg SPOA_VERSION="$SPOA_VERSION" --build-arg SPOA_COMMIT="$SPOA_COMMIT" --build-arg SPOA_BUILD_TIMESTAMP="$SPOA_BUILD_TIMESTAMP" --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" --target artifact --tag "$artifact_image" --file products/crowdsec-spoa-bouncer/Containerfile products/crowdsec-spoa-bouncer/
+          echo "SPOA_ARTIFACT_IMAGE=$artifact_image" >> "$GITHUB_ENV"
+
+      - name: Build and validate the non-root CrowdSec SPOA runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_image="localhost/forge/crowdsec-spoa-bouncer:${SPOA_VERSION}-generic-runtime"
+          docker buildx build --load --cache-from type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic --cache-to type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic,mode=max,ignore-error=true --platform "$PLATFORM" --build-context spoa="$SPOA_SOURCE_CONTEXT" --build-arg SPOA_VERSION="$SPOA_VERSION" --build-arg SPOA_COMMIT="$SPOA_COMMIT" --build-arg SPOA_BUILD_TIMESTAMP="$SPOA_BUILD_TIMESTAMP" --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" --target runtime --tag "$runtime_image" --file products/crowdsec-spoa-bouncer/Containerfile products/crowdsec-spoa-bouncer/
+          test "$(docker image inspect "$runtime_image" --format='{{.Config.User}}')" = "65532:65532"
+          test "$(docker image inspect "$runtime_image" --format='{{json .Config.ExposedPorts}}')" = "null"
+          test "$(docker image inspect "$runtime_image" --format='{{.Config.StopSignal}}')" = "SIGTERM"
+          docker run --rm --read-only --tmpfs /tmp:rw,nosuid,nodev,size=16m --tmpfs /run/atlas/ipc/crowdsec-spoa:rw,nosuid,nodev,noexec,size=8m,uid=0,gid=997,mode=2770 --group-add 997 --cap-drop=ALL --security-opt=no-new-privileges --env CROWDSEC_URL=http://127.0.0.1:8080/ --env CROWDSEC_KEY=forge-config-validation-only "$runtime_image" -t
+          echo "SPOA_RUNTIME_IMAGE=$runtime_image" >> "$GITHUB_ENV"
+      - name: Build and verify the non-root distroless runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_image="localhost/forge/haproxy:3.4.9-generic-runtime"
+          node forge-app/src/cli.js image \
+
+            --engine buildx \
+            --context "$HAPROXY_GENERATED_CONTEXT" \
+            --tag "$runtime_image" \
+            --platform "$PLATFORM" \
+            --build-contexts "$HAPROXY_BUILD_CONTEXTS_FILE" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg RUN_REGTESTS=1 \
+            --build-arg CPU_TARGET=generic \
+            --build-arg "VTEST2_COMMIT=$VTEST2_COMMIT" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "RUNTIME_BASE_IMAGE=$RUNTIME_BASE_IMAGE" \
+            --target runtime
+
+          runtime_user="$(docker image inspect "$runtime_image" --format='{{.Config.User}}')"
+          runtime_stop_signal="$(docker image inspect "$runtime_image" --format='{{.Config.StopSignal}}')"
+          runtime_base_label="$(docker image inspect "$runtime_image" --format='{{index .Config.Labels "org.opencontainers.image.base.name"}}')"
+          test "$runtime_user" = "65532:65532"
+          test "$runtime_stop_signal" = "SIGUSR1"
+          test "$runtime_base_label" = "$RUNTIME_BASE_IMAGE"
+
+          docker run --rm \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --tmpfs /run/atlas/haproxy:rw,nosuid,nodev,noexec,size=8m,uid=65532,gid=990,mode=2770 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            "$runtime_image" -c -f /etc/haproxy/haproxy.cfg
+
+          docker run --rm "$runtime_image" -vv > "$RUNNER_TEMP/haproxy-runtime-build-info.txt"
+          grep -F "Built with SSL library version : OpenSSL 4.1.1" "$RUNNER_TEMP/haproxy-runtime-build-info.txt"
+          grep -F "Built with Lua version : Lua 5.5.1" "$RUNNER_TEMP/haproxy-runtime-build-info.txt"
+          grep -F "Built with PCRE2 version : 10.49" "$RUNNER_TEMP/haproxy-runtime-build-info.txt"
+
+          container_name="forge-haproxy-runtime-smoke"
+          cleanup() { docker rm -f "$container_name" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker run --detach \
+            --name "$container_name" \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --tmpfs /run/atlas/haproxy:rw,nosuid,nodev,noexec,size=8m,uid=65532,gid=990,mode=2770 \
+            --group-add 990 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --publish 127.0.0.1:18081:8080 \
+            "$runtime_image"
+
+          ready=0
+          attempt=0
+          while [ "$attempt" -lt 30 ]; do
+            if curl --fail --silent --show-error --max-time 1 http://127.0.0.1:18081 > "$RUNNER_TEMP/haproxy-runtime-response.txt" 2>/dev/null; then
+              ready=1
+              break
+            fi
+            if [ "$(docker inspect --format='{{.State.Running}}' "$container_name")" != "true" ]; then
+              docker logs "$container_name" >&2
+              exit 1
+            fi
+            attempt="$((attempt + 1))"
+            sleep 0.25
+          done
+          test "$ready" = "1"
+          grep -Fx "forge-ok" "$RUNNER_TEMP/haproxy-runtime-response.txt"
+
+          readonly_root="$(docker inspect --format='{{.HostConfig.ReadonlyRootfs}}' "$container_name")"
+          configured_user="$(docker inspect --format='{{.Config.User}}' "$container_name")"
+          test "$readonly_root" = "true"
+          test "$configured_user" = "65532:65532"
+
+          docker stop --time 15 "$container_name" >/dev/null
+          exit_code="$(docker inspect --format='{{.State.ExitCode}}' "$container_name")"
+          test "$exit_code" = "0"
+          cleanup
+          trap - EXIT
+
+          # Exercise NSS/Docker DNS and an outbound TLS handshake against a
+          # locally generated CA. This avoids dependence on public internet
+          # availability while testing the final image's actual resolver and
+          # OpenSSL certificate verification paths.
+          command -v openssl
+          tls_test_dir="$RUNNER_TEMP/forge-haproxy-dns-tls"
+          mkdir -p "$tls_test_dir"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$tls_test_dir/ca.key" \
+            -out "$tls_test_dir/ca.pem" \
+            -subj "/CN=Forge Runtime Test CA" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign"
+          openssl req -new -newkey rsa:2048 -nodes \
+            -keyout "$tls_test_dir/tls-upstream.key" \
+            -out "$tls_test_dir/tls-upstream.csr" \
+            -subj "/CN=tls-upstream"
+          cat > "$tls_test_dir/tls-upstream.ext" <<'EOF'
+          subjectAltName=DNS:tls-upstream
+          basicConstraints=critical,CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth
+          EOF
+          openssl x509 -req \
+            -in "$tls_test_dir/tls-upstream.csr" \
+            -CA "$tls_test_dir/ca.pem" \
+            -CAkey "$tls_test_dir/ca.key" \
+            -CAcreateserial \
+            -out "$tls_test_dir/tls-upstream.crt" \
+            -days 1 \
+            -sha256 \
+            -extfile "$tls_test_dir/tls-upstream.ext"
+          cat "$tls_test_dir/tls-upstream.crt" "$tls_test_dir/tls-upstream.key" > "$tls_test_dir/tls-upstream.pem"
+          chmod 0644 "$tls_test_dir/ca.pem" "$tls_test_dir/tls-upstream.pem"
+          openssl verify -CAfile "$tls_test_dir/ca.pem" -verify_hostname tls-upstream "$tls_test_dir/tls-upstream.crt"
+
+          cat > "$tls_test_dir/upstream.cfg" <<'EOF'
+          global
+          maxconn 64
+          defaults
+          mode http
+          timeout connect 3s
+          timeout client 5s
+          timeout server 5s
+          frontend forge_tls_upstream
+          bind :18443 ssl crt /tmp/tls-upstream.pem
+          http-request return status 200 content-type text/plain string forge-tls-ok
+          EOF
+
+          cat > "$tls_test_dir/client.cfg" <<'EOF'
+          global
+              maxconn 64
+              log stdout format raw local0
+          defaults
+              mode http
+              log global
+              option httplog
+              option log-health-checks
+              timeout connect 3s
+              timeout client 5s
+              timeout server 5s
+          frontend forge_tls_dns_client
+          bind :8080
+          default_backend forge_tls_dns_backend
+          backend forge_tls_dns_backend
+          server tls_upstream tls-upstream:18443 ssl verify required ca-file /tmp/forge-test-ca.pem verifyhost tls-upstream sni str(tls-upstream) resolvers docker_dns init-addr libc,none
+          resolvers docker_dns
+          nameserver docker 127.0.0.11:53
+          resolve_retries 3
+          timeout resolve 1s
+          timeout retry 1s
+          hold valid 10s
+          hold obsolete 30s
+          EOF
+
+          tls_network="forge-haproxy-dns-tls"
+          tls_upstream_container="forge-haproxy-tls-upstream"
+          tls_client_container="forge-haproxy-dns-tls-client"
+          cleanup_tls() {
+            docker rm -f "$tls_client_container" "$tls_upstream_container" >/dev/null 2>&1 || true
+            docker network rm "$tls_network" >/dev/null 2>&1 || true
+          }
+          trap cleanup_tls EXIT
+          docker network create "$tls_network" >/dev/null
+
+          docker run --detach \
+            --network "$tls_network" \
+            --network-alias tls-upstream \
+            --name "$tls_upstream_container" \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --mount "type=bind,src=$tls_test_dir/upstream.cfg,dst=/tmp/upstream.cfg,readonly" \
+            --mount "type=bind,src=$tls_test_dir/tls-upstream.pem,dst=/tmp/tls-upstream.pem,readonly" \
+            "$runtime_image" -W -db -f /tmp/upstream.cfg
+
+          docker run --detach \
+            --network "$tls_network" \
+            --name "$tls_client_container" \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --mount "type=bind,src=$tls_test_dir/client.cfg,dst=/tmp/client.cfg,readonly" \
+            --mount "type=bind,src=$tls_test_dir/ca.pem,dst=/tmp/forge-test-ca.pem,readonly" \
+            --publish 127.0.0.1:18082:8080 \
+            "$runtime_image" -W -db -f /tmp/client.cfg
+
+          tls_ready=0
+          tls_attempt=0
+          tls_http_status="000"
+          while [ "$tls_attempt" -lt 40 ]; do
+            tls_http_status="$(curl --silent --show-error --max-time 1 -o "$tls_test_dir/response.txt" -w '%{http_code}' http://127.0.0.1:18082 2>/dev/null || true)"
+            if [ "$tls_http_status" = "200" ]; then
+              tls_ready=1
+              break
+            fi
+            if [ "$(docker inspect --format='{{.State.Running}}' "$tls_client_container")" != "true" ]; then
+              break
+            fi
+            tls_attempt="$((tls_attempt + 1))"
+            sleep 0.25
+          done
+          if [ "$tls_ready" != "1" ]; then
+            echo "DNS/TLS runtime request did not return HTTP 200; last status=$tls_http_status" >&2
+            echo "Docker network inspection:" >&2
+            docker network inspect "$tls_network" >&2 || true
+            echo "Client container inspection:" >&2
+            docker inspect "$tls_client_container" >&2 || true
+            echo "Upstream container inspection:" >&2
+            docker inspect "$tls_upstream_container" >&2 || true
+            echo "Client HAProxy logs:" >&2
+            docker logs "$tls_client_container" >&2 || true
+            echo "Upstream HAProxy logs:" >&2
+            docker logs "$tls_upstream_container" >&2 || true
+            echo "Last upstream response body:" >&2
+            cat "$tls_test_dir/response.txt" >&2 || true
+            exit 1
+          fi
+          grep -Fx "forge-tls-ok" "$tls_test_dir/response.txt"
+
+          tls_client_user="$(docker inspect --format='{{.Config.User}}' "$tls_client_container")"
+          tls_client_readonly="$(docker inspect --format='{{.HostConfig.ReadonlyRootfs}}' "$tls_client_container")"
+          test "$tls_client_user" = "65532:65532"
+          test "$tls_client_readonly" = "true"
+
+          docker stop --time 15 "$tls_client_container" "$tls_upstream_container" >/dev/null
+          tls_client_exit="$(docker inspect --format='{{.State.ExitCode}}' "$tls_client_container")"
+          tls_upstream_exit="$(docker inspect --format='{{.State.ExitCode}}' "$tls_upstream_container")"
+          test "$tls_client_exit" = "0"
+          test "$tls_upstream_exit" = "0"
+          cleanup_tls
+          trap - EXIT
+          echo "Distroless runtime also passed Docker DNS resolution and verified outbound TLS against a test CA."
+
+          # Verify the Atlas Unix-socket contract without pretending this mock
+          # HTTP responder is the real CrowdSec SPOE protocol.
+          uds_test_dir="$RUNNER_TEMP/forge-haproxy-uds"
+          master_cli_dir="$RUNNER_TEMP/forge-haproxy-master-cli"
+          host_gid="$(id -g)"
+          uds_container="forge-haproxy-uds-client"
+          uds_server_pid=""
+          mkdir -p "$uds_test_dir"
+          chmod 2770 "$uds_test_dir"
+          sudo install -d -o 65532 -g 990 -m 2770 "$master_cli_dir"
+          test "$(stat -c '%g' "$master_cli_dir")" = "990"
+          cleanup_uds() {
+            docker rm -f "$uds_container" >/dev/null 2>&1 || true
+            if [ -n "$uds_server_pid" ]; then
+              kill "$uds_server_pid" >/dev/null 2>&1 || true
+              wait "$uds_server_pid" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup_uds EXIT
+
+          python3 products/haproxy/tests/uds-http-server.py "$uds_test_dir/backend.sock" > "$RUNNER_TEMP/forge-haproxy-uds-server.log" 2>&1 &
+          uds_server_pid=$!
+          uds_socket_ready=0
+          for attempt in $(seq 1 40); do
+            if [ -S "$uds_test_dir/backend.sock" ]; then
+              uds_socket_ready=1
+              break
+            fi
+            if ! kill -0 "$uds_server_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/forge-haproxy-uds-server.log" >&2
+              exit 1
+            fi
+            sleep 0.1
+          done
+          test "$uds_socket_ready" = "1"
+          test "$(stat -c '%g' "$uds_test_dir/backend.sock")" = "$host_gid"
+          test "$(stat -c '%a' "$uds_test_dir/backend.sock")" = "660"
+
+          docker run --rm \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --mount "type=bind,src=$uds_test_dir,dst=/run/atlas/ipc/crowdsec-spoa,readonly" \
+            --mount "type=bind,src=$master_cli_dir,dst=/run/atlas/haproxy" \
+            --group-add "$host_gid" \
+            --group-add 990 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/products/haproxy/tests/uds-client.cfg,dst=/tmp/uds-client.cfg,readonly" \
+            "$runtime_image" -c -f /tmp/uds-client.cfg
+
+          docker run --detach \
+            --name "$uds_container" \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --mount "type=bind,src=$uds_test_dir,dst=/run/atlas/ipc/crowdsec-spoa,readonly" \
+            --mount "type=bind,src=$master_cli_dir,dst=/run/atlas/haproxy" \
+            --group-add "$host_gid" \
+            --group-add 990 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/products/haproxy/tests/uds-client.cfg,dst=/tmp/uds-client.cfg,readonly" \
+            --publish 127.0.0.1:18083:8080 \
+            "$runtime_image" -W -db -S "/run/atlas/haproxy/master.sock,uid,65532,gid,990,mode,660,level,admin" -f /tmp/uds-client.cfg
+
+          uds_ready=0
+          for attempt in $(seq 1 40); do
+            uds_status="$(curl --silent --show-error --max-time 1 -o "$RUNNER_TEMP/forge-haproxy-uds-response.txt" -w '%{http_code}' http://127.0.0.1:18083 2>/dev/null || true)"
+            if [ "$uds_status" = "200" ]; then
+              uds_ready=1
+              break
+            fi
+            if [ "$(docker inspect --format='{{.State.Running}}' "$uds_container")" != "true" ]; then
+              docker logs "$uds_container" >&2 || true
+              break
+            fi
+            sleep 0.25
+          done
+          if [ "$uds_ready" != "1" ]; then
+            echo "HAProxy Unix-socket upstream request failed." >&2
+            docker logs "$uds_container" >&2 || true
+            cat "$RUNNER_TEMP/forge-haproxy-uds-server.log" >&2 || true
+            exit 1
+          fi
+          grep -Fx "forge-uds-ok" "$RUNNER_TEMP/forge-haproxy-uds-response.txt"
+
+          master_socket="$master_cli_dir/master.sock"
+          # The directory is deliberately 2770 and owned by 65532:990.
+          # Probe it as the runner UID with the socket's supplementary group;
+          # the unprivileged runner shell itself cannot traverse this directory.
+          as_socket_group() {
+            sudo setpriv --reuid="$(id -u)" --regid="$host_gid" --groups=990 "$@"
+          }
+          echo "Waiting for HAProxy master CLI socket: $master_socket"
+          for attempt in $(seq 1 20); do
+            as_socket_group test -S "$master_socket" && break
+            sleep 0.1
+          done
+          if ! as_socket_group test -S "$master_socket"; then
+            echo "HAProxy master CLI socket is not accessible to its declared consumer group." >&2
+            echo "Master CLI directory state (root inspection):" >&2
+            sudo ls -ld "$master_cli_dir" >&2 || true
+            sudo ls -la "$master_cli_dir" >&2 || true
+            echo "HAProxy container state:" >&2
+            docker inspect "$uds_container" >&2 || true
+            echo "HAProxy container logs:" >&2
+            docker logs "$uds_container" >&2 || true
+            exit 1
+          fi
+          master_socket_metadata="$(as_socket_group stat -c '%u:%g %a' "$master_socket")"
+          echo "HAProxy master CLI socket metadata: $master_socket_metadata"
+          test "$(as_socket_group stat -c '%g' "$master_socket")" = "990"
+          test "$(as_socket_group stat -c '%a' "$master_socket")" = "660"
+          as_socket_group python3 products/haproxy/tests/master-cli-probe.py "$master_socket"
+
+          uds_user="$(docker inspect --format='{{.Config.User}}' "$uds_container")"
+          uds_readonly="$(docker inspect --format='{{.HostConfig.ReadonlyRootfs}}' "$uds_container")"
+          test "$uds_user" = "65532:65532"
+          test "$uds_readonly" = "true"
+          docker stop --time 15 "$uds_container" >/dev/null
+          uds_exit_code="$(docker inspect --format='{{.State.ExitCode}}' "$uds_container")"
+          test "$uds_exit_code" = "0"
+          cleanup_uds
+          trap - EXIT
+          echo "HAProxy passed the group-restricted UDS upstream test and the Atlas master CLI socket probe."
+
+          echo "Distroless runtime passed non-root, read-only, no-capability HTTP, DNS, TLS, UDS and SIGUSR1 tests."
+
+
+      - name: Exercise real CrowdSec decision enforcement over the SPOA Unix socket
+        shell: bash
+        env:
+          HAPROXY_RUNTIME_IMAGE: localhost/forge/haproxy:3.4.9-generic-runtime
+        run: |
+          set -euo pipefail
+          bash products/crowdsec-spoa-bouncer/tests/integration-test.sh
+      - name: Validate standalone IPv4/IPv6 geographic ACL policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_image="localhost/forge/haproxy:3.4.9-generic-runtime"
+          geo_dir="$RUNNER_TEMP/forge-haproxy-geo-policy"
+          geo_container="forge-haproxy-geo-policy"
+          mkdir -p "$geo_dir"
+          cleanup_geo() {
+            docker rm -f "$geo_container" >/dev/null 2>&1 || true
+            sudo ip address del 127.0.0.2/32 dev lo >/dev/null 2>&1 || true
+            sudo ip -6 address del ::2/128 dev lo >/dev/null 2>&1 || true
+          }
+          trap cleanup_geo EXIT
+
+          # Synthetic CIDRs prove only HAProxy's ACL semantics, not country data.
+          sudo ip address add 127.0.0.2/32 dev lo
+          sudo ip -6 address add ::2/128 dev lo
+          docker run --detach \
+            --name "$geo_container" \
+            --network host \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --tmpfs /run/atlas/haproxy:rw,nosuid,nodev,noexec,size=8m,uid=65532,gid=990,mode=2770 \
+            --group-add 990 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/products/haproxy/tests/geo-ip-access-policy.cfg,dst=/tmp/geo-policy.cfg,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/products/haproxy/tests/geo-deny-v4.lst,dst=/tmp/geo-deny-v4.lst,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/products/haproxy/tests/geo-deny-v6.lst,dst=/tmp/geo-deny-v6.lst,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/products/haproxy/tests/geo-allow-v4.lst,dst=/tmp/geo-allow-v4.lst,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/products/haproxy/tests/geo-allow-v6.lst,dst=/tmp/geo-allow-v6.lst,readonly" \
+            "$runtime_image" -W -db -f /tmp/geo-policy.cfg -S /run/atlas/haproxy/master.sock,uid,65532,gid,990,mode,660,level,admin
+
+          request_code() {
+            local source="$1"
+            local url="$2"
+            curl --noproxy '*' --silent --show-error --max-time 2 \
+              --interface "$source" --output /dev/null --write-out '%{http_code}' "$url"
+          }
+          wait_for_geo() {
+            local attempt=0
+            while [ "$attempt" -lt 30 ]; do
+              if [ "$(request_code 127.0.0.1 http://127.0.0.1:18184 2>/dev/null || true)" = "403" ]; then
+                return 0
+              fi
+              if [ "$(docker inspect --format='{{.State.Running}}' "$geo_container")" != "true" ]; then
+                docker logs "$geo_container" >&2
+                return 1
+              fi
+              attempt="$((attempt + 1))"
+              sleep 0.25
+            done
+            docker logs "$geo_container" >&2
+            return 1
+          }
+          wait_for_geo
+
+          test "$(request_code 127.0.0.1 http://127.0.0.1:18184)" = "403"
+          test "$(request_code 127.0.0.2 http://127.0.0.1:18184)" = "200"
+          test "$(request_code 127.0.0.1 http://127.0.0.1:18186)" = "200"
+          test "$(request_code 127.0.0.2 http://127.0.0.1:18186)" = "403"
+
+          test "$(request_code ::1 'http://[::1]:18185')" = "403"
+          test "$(request_code ::2 'http://[::1]:18185')" = "200"
+          test "$(request_code ::1 'http://[::1]:18187')" = "200"
+          test "$(request_code ::2 'http://[::1]:18187')" = "403"
+
+          geo_user="$(docker inspect --format='{{.Config.User}}' "$geo_container")"
+          geo_readonly="$(docker inspect --format='{{.HostConfig.ReadonlyRootfs}}' "$geo_container")"
+          test "$geo_user" = "65532:65532"
+          test "$geo_readonly" = "true"
+          docker stop --time 15 "$geo_container" >/dev/null
+          geo_exit="$(docker inspect --format='{{.State.ExitCode}}' "$geo_container")"
+          test "$geo_exit" = "0"
+          cleanup_geo
+          trap - EXIT
+          echo "Standalone HAProxy geographic ACL passed IPv4/IPv6 allow/deny match and non-match tests without CrowdSec."
+
+      - name: Inspect provider interfaces and export images
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$OUTPUT_DIR/images" "$OUTPUT_DIR/providers" "$OUTPUT_DIR/products"
+
+          extract_provider() {
+            local product="$1"
+            local image="$2"
+            local category="${3:-providers}"
+            local destination="$OUTPUT_DIR/$category/$product"
+            local container_id
+
+            mkdir -p "$destination/artifacts/development" "$destination/artifacts/runtime" "$destination/licenses"
+            if [ "$product" = "haproxy" ]; then mkdir -p "$destination/artifacts/debug"; fi
+            container_id="$(docker create "$image" /bin/true)"
+            trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' RETURN
+
+            docker cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"
+            docker cp "$container_id:/opt/forge/artifacts/development/." "$destination/artifacts/development/"
+            docker cp "$container_id:/opt/forge/artifacts/runtime/." - | tar --no-same-owner --extract --file=- --directory="$destination/artifacts/runtime"
+            docker cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"
+            if [ "$product" = "haproxy" ]; then
+              mkdir -p "$destination/provider-metadata"
+              docker cp "$container_id:/opt/forge/artifacts/debug/." "$destination/artifacts/debug/"
+              docker cp "$container_id:/opt/forge/provider-metadata/." "$destination/provider-metadata/"
+              docker cp "$container_id:/opt/forge/regression-test-metadata.json" "$destination/regression-test-metadata.json"
+            fi
+
+            jq -e --arg product "$product" '.product == $product' "$destination/metadata.json" >/dev/null
+
+            docker rm "$container_id" >/dev/null
+            trap - RETURN
+
+            docker save "$image" | gzip -1 > "$OUTPUT_DIR/images/$product.docker.tar.gz"
+            printf '%s\n' "$image" >> "$OUTPUT_DIR/images/tags.txt"
+          }
+
+          extract_provider jemalloc localhost/forge/jemalloc:5.4.0-generic
+          extract_provider openssl-4 localhost/forge/openssl-4:4.1.1-generic
+          extract_provider pcre2-static localhost/forge/pcre2-static:10.49-generic-jit
+          extract_provider lua localhost/forge/lua:5.5.1-generic
+          extract_provider haproxy localhost/forge/haproxy:3.4.9-generic products
+          extract_provider crowdsec-spoa-bouncer "$SPOA_ARTIFACT_IMAGE" products
+          docker save "$SPOA_RUNTIME_IMAGE" | gzip -1 > "$OUTPUT_DIR/images/crowdsec-spoa-bouncer-runtime.docker.tar.gz"
+          printf '%s\n' "$SPOA_RUNTIME_IMAGE" >> "$OUTPUT_DIR/images/tags.txt"
+          mkdir -p "$OUTPUT_DIR/products/crowdsec-spoa-bouncer"
+          spoa_runtime_image_id="$(docker image inspect "$SPOA_RUNTIME_IMAGE" --format='{{.Id}}')"
+          printf '{ "runtimeImageId": "%s" }\n' "$spoa_runtime_image_id" > "$OUTPUT_DIR/products/crowdsec-spoa-bouncer/runtime-image-metadata.json"
+          runtime_image="localhost/forge/haproxy:3.4.9-generic-runtime"
+          docker save "$runtime_image" | gzip -1 > "$OUTPUT_DIR/images/haproxy-runtime.docker.tar.gz"
+          printf '%s\n' "$runtime_image" >> "$OUTPUT_DIR/images/tags.txt"
+          mkdir -p "$OUTPUT_DIR/products/haproxy"
+          runtime_image_id="$(docker image inspect "$runtime_image" --format='{{.Id}}')"
+          printf '{ "runtimeBaseImage": "%s", "runtimeImageId": "%s" }\n' "$RUNTIME_BASE_IMAGE" "$runtime_image_id" > "$OUTPUT_DIR/products/haproxy/runtime-image-metadata.json"
+          cp "$RUNNER_TEMP/forge-haproxy-runtime-base-image.txt" "$OUTPUT_DIR/products/haproxy/runtime-base-image.txt"
+          jemalloc_so="$(find "$OUTPUT_DIR/providers/jemalloc/artifacts/runtime" -type f -name 'libjemalloc.so.*' -print -quit)"
+          test -n "$jemalloc_so"
+          readelf -d "$jemalloc_so" | grep -q 'SONAME.*libjemalloc'
+
+          crypto_so="$(find "$OUTPUT_DIR/providers/openssl-4/artifacts/runtime" -type f -name 'libcrypto.so.*' -print -quit)"
+          test -n "$crypto_so"
+          readelf -d "$crypto_so" | grep -q 'NEEDED.*libjemalloc'
+
+          pcre2_archive="$(find "$OUTPUT_DIR/providers/pcre2-static/artifacts/development" -type f -name 'libpcre2-8.a' -print -quit)"
+          test -s "$pcre2_archive"
+          pcre2_posix_archive="$(find "$OUTPUT_DIR/providers/pcre2-static/artifacts/development" -type f -name 'libpcre2-posix.a' -print -quit)"
+          test -s "$pcre2_posix_archive"
+          pcre2_posix_header="$OUTPUT_DIR/providers/pcre2-static/artifacts/development/usr/include/pcre2posix.h"
+          test -s "$pcre2_posix_header"
+          jq -e '.features.static == true and .features.jit == true' "$OUTPUT_DIR/providers/pcre2-static/metadata.json" >/dev/null
+
+          lua_archive="$(find "$OUTPUT_DIR/providers/lua/artifacts/development" -type f -name 'liblua.a' -print -quit)"
+          test -s "$lua_archive"
+
+          haproxy_bin="$OUTPUT_DIR/products/haproxy/artifacts/runtime/usr/sbin/haproxy"
+          test -x "$haproxy_bin"
+          haproxy_debug="$OUTPUT_DIR/products/haproxy/artifacts/debug/usr/sbin/haproxy.debug"
+          test -s "$haproxy_debug"
+          readelf -SW "$haproxy_debug" | grep -q '[.]debug_info'
+          if readelf -SW "$haproxy_bin" | grep -Eq '[[:space:]]\.debug_'; then
+            echo "Production HAProxy executable still contains debug sections." >&2
+            exit 1
+          fi
+          jemalloc_debug="$OUTPUT_DIR/products/haproxy/artifacts/debug/usr/lib/x86_64-linux-gnu/libjemalloc.so.2.debug"
+          test -s "$jemalloc_debug"
+          haproxy_runtime_libdir="$OUTPUT_DIR/products/haproxy/artifacts/runtime/usr/lib/x86_64-linux-gnu"
+          test -s "$haproxy_runtime_libdir/libjemalloc.so.2"
+          test -s "$haproxy_runtime_libdir/libssl.so.4"
+          test -s "$haproxy_runtime_libdir/libcrypto.so.4"
+          while IFS= read -r -d '' runtime_shared_object; do
+            if readelf -SW "$runtime_shared_object" | grep -Eq '[[:space:]]\.debug_'; then
+              echo "Runtime shared object still contains debug sections: $runtime_shared_object" >&2
+              exit 1
+            fi
+          done < <(find "$OUTPUT_DIR/products/haproxy/artifacts/runtime" -type f -name '*.so*' -print0)
+          readelf -d "$haproxy_bin" | grep -q 'NEEDED.*libjemalloc.so.2'
+          readelf -d "$haproxy_bin" | grep -q 'NEEDED.*libssl.so.4'
+          readelf -d "$haproxy_bin" | grep -q 'NEEDED.*libcrypto.so.4'
+          if readelf -d "$haproxy_bin" | grep -Eq 'NEEDED.*lib(pcre2-(8|posix)|lua5[.]5)[.]so'; then
+            echo "PCRE2 and Lua are expected to be statically linked in HAProxy." >&2
+            exit 1
+          fi
+          jq -e '
+            .product == "haproxy" and .version == "3.4.9" and .build.testsRun == 1 and
+            (.dependencies | any(.product == "jemalloc" and .version == "5.4.0")) and
+            (.dependencies | any(.product == "openssl-4" and .version == "4.1.1")) and
+            (.dependencies | any(.product == "pcre2-static" and .version == "10.49" and .linkage == "static" and .jit == true)) and
+            (.dependencies | any(.product == "lua" and .version == "5.5.1" and .linkage == "static"))
+          ' "$OUTPUT_DIR/products/haproxy/metadata.json" >/dev/null
+          jq -e --arg vtest2_commit "$VTEST2_COMMIT" '
+            .harness == "VTest2" and
+            .harnessCommit == $vtest2_commit and
+            .suite == "HAProxy VTC regression tests" and
+            .testTypes == ["default", "bug", "devel", "slow"] and
+            .testsRun == 1 and .result == "passed"
+          ' "$OUTPUT_DIR/products/haproxy/regression-test-metadata.json" >/dev/null
+
+          {
+            echo "## Forge HAProxy reference build"
+            echo
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Runner: ubuntu-24.04"
+            echo "- Platform: $PLATFORM"
+            echo "- CPU target: generic"
+            echo "- Debian package snapshot: $DEBIAN_SNAPSHOT"
+            echo
+            echo "| Artifact | Version | Validation |"
+            echo "|---|---:|---|"
+            echo "| jemalloc | 5.4.0 | upstream tests + shared-library SONAME |"
+            echo "| OpenSSL | 4.1.1 | upstream tests + libcrypto jemalloc DT_NEEDED |"
+            echo "| PCRE2 | 10.49 | upstream tests + static 8-bit archive + JIT metadata |"
+            echo "| Lua | 5.5.1 | upstream tests + static archive |"
+            echo "| HAProxy | 3.4.9 | compile + feature check + ELF closure + HTTP runtime smoke |"
+            echo "| HAProxy runtime | distroless Debian 13 | stripped runtime ELF + detached symbols + non-root + read-only + no capabilities + HTTP + DNS/TLS + master CLI + UDS + SIGUSR1 |"
+            echo "| HAProxy VTC regression | VTest2 pinned | default + bug + devel + slow passed |"
+            echo "| CrowdSec SPOA Bouncer | v0.4.0 | upstream Go unit tests + static ELF + non-root/read-only runtime + real LAPI decision enforcement over UDS |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          (
+            cd "$OUTPUT_DIR"
+            sha256sum images/*.docker.tar.gz > images/SHA256SUMS
+            sha256sum --check --strict images/SHA256SUMS
+          )
+
+      - name: Prepare individual downloadable component images
+        shell: bash
+        run: |
+          set -euo pipefail
+          individual_dir="$RUNNER_TEMP/forge-individual-artifacts"
+          mkdir -p "$individual_dir"
+
+          stage_component() {
+            local component="$1"
+            local version="$2"
+            local kind="$3"
+            local image_ref="$4"
+            local image_file="$5"
+            local source_dir="$6"
+            local destination="$individual_dir/$component"
+
+            mkdir -p "$destination"
+            cp "$OUTPUT_DIR/images/$image_file" "$destination/$image_file"
+
+            if [ -n "$source_dir" ]; then
+              cp "$source_dir/metadata.json" "$destination/metadata.json"
+              if [ -d "$source_dir/licenses" ]; then
+                cp -a "$source_dir/licenses" "$destination/licenses"
+              fi
+              if [ -d "$source_dir/provider-metadata" ]; then
+                cp -a "$source_dir/provider-metadata" "$destination/provider-metadata"
+              fi
+              if [ -f "$source_dir/regression-test-metadata.json" ]; then
+                cp "$source_dir/regression-test-metadata.json" "$destination/regression-test-metadata.json"
+              fi
+              if [ "$component" = "haproxy" ] && [ -d "$source_dir/artifacts/debug" ]; then
+                cp -a "$source_dir/artifacts/debug" "$destination/debug-symbols"
+              fi
+            fi
+
+            jq -n --arg component "$component" --arg version "$version" --arg kind "$kind" --arg image "$image_ref" --arg imageArchive "$image_file" --arg platform "$PLATFORM" --arg cpuTarget "generic" --arg commit "$GITHUB_SHA" --arg runId "$GITHUB_RUN_ID" '{schemaVersion: 1, component: $component, version: $version, kind: $kind, image: $image, imageArchive: $imageArchive, platform: $platform, cpuTarget: $cpuTarget, forgeCommit: $commit, workflowRunId: $runId}' > "$destination/artifact.json"
+
+            cat > "$destination/README.txt" <<EOF
+          System Atlas Factory Forge - individual image artifact
+
+          Component: $component
+          Version: $version
+          Kind: $kind
+          Platform: $PLATFORM
+          CPU target: generic
+          OCI image reference: $image_ref
+          Image archive: $image_file
+
+          Verify the included files:
+            sha256sum --check --strict SHA256SUMS
+
+          Load the image with Podman:
+            podman load --input $image_file
+
+          Verify the loaded image:
+            podman image inspect $image_ref
+
+          The image archive is a Docker-save archive and can also be loaded with Docker:
+            docker load --input $image_file
+          EOF
+
+            (
+              cd "$destination"
+              find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+              sha256sum --check --strict SHA256SUMS
+            )
+          }
+
+          stage_component jemalloc 5.4.0 provider localhost/forge/jemalloc:5.4.0-generic jemalloc.docker.tar.gz "$OUTPUT_DIR/providers/jemalloc"
+          stage_component openssl-4 4.1.1 provider localhost/forge/openssl-4:4.1.1-generic openssl-4.docker.tar.gz "$OUTPUT_DIR/providers/openssl-4"
+          stage_component pcre2-static 10.49 provider localhost/forge/pcre2-static:10.49-generic-jit pcre2-static.docker.tar.gz "$OUTPUT_DIR/providers/pcre2-static"
+          stage_component lua 5.5.1 provider localhost/forge/lua:5.5.1-generic lua.docker.tar.gz "$OUTPUT_DIR/providers/lua"
+          stage_component haproxy 3.4.9 build-artifacts localhost/forge/haproxy:3.4.9-generic haproxy.docker.tar.gz "$OUTPUT_DIR/products/haproxy"
+          stage_component haproxy-runtime 3.4.9 runtime localhost/forge/haproxy:3.4.9-generic-runtime haproxy-runtime.docker.tar.gz ""
+          stage_component crowdsec-spoa-bouncer 0.4.0 build-artifacts "$SPOA_ARTIFACT_IMAGE" crowdsec-spoa-bouncer.docker.tar.gz "$OUTPUT_DIR/products/crowdsec-spoa-bouncer"
+          stage_component crowdsec-spoa-bouncer-runtime 0.4.0 runtime "$SPOA_RUNTIME_IMAGE" crowdsec-spoa-bouncer-runtime.docker.tar.gz ""
+          cp "$OUTPUT_DIR/products/crowdsec-spoa-bouncer/runtime-image-metadata.json" "$individual_dir/crowdsec-spoa-bouncer-runtime/"
+          ( cd "$individual_dir/crowdsec-spoa-bouncer-runtime"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS; sha256sum --check --strict SHA256SUMS )
+
+          cp "$OUTPUT_DIR/products/haproxy/runtime-image-metadata.json" "$individual_dir/haproxy-runtime/"
+          cp "$OUTPUT_DIR/products/haproxy/runtime-base-image.txt" "$individual_dir/haproxy-runtime/"
+          (
+            cd "$individual_dir/haproxy-runtime"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+
+      - name: Publish validated HAProxy and CrowdSec images to private GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          test -n "$REGISTRY_TOKEN"
+          test "$(gh api "user/packages/container/forge" --jq .visibility)" = private
+          registry="ghcr.io/omidnavy/forge"
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          SOURCE_REVISION=06a6d50e72436d299390c69c6358e2c12d642b6a
+          remote_pull_checked=0
+          publish_image() {
+            local source="$1"
+            local tag="$2"
+            local remote="$registry:$tag-${SOURCE_REVISION:0:12}"
+            local source_id remote_id
+            source_id="$(docker image inspect --format '{{.Id}}' "$source")"
+            docker tag "$source" "$remote"
+            docker push "$remote"
+            if [ "$remote_pull_checked" = "0" ]; then
+              docker logout ghcr.io
+              if docker pull "$remote"; then
+                echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+                exit 1
+              fi
+              docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+              remote_pull_checked=1
+            fi
+            docker pull "$remote"
+            remote_id="$(docker image inspect --format '{{.Id}}' "$remote")"
+            test "$source_id" = "$remote_id"
+            echo "Verified registry pull: $remote ($remote_id)"
+          }
+          publish_image localhost/forge/jemalloc:5.4.0-generic jemalloc-5.4.0-linux-amd64-generic
+          publish_image localhost/forge/openssl-4:4.1.1-generic openssl-4-4.1.1-linux-amd64-generic
+          publish_image localhost/forge/pcre2-static:10.49-generic-jit pcre2-static-10.49-linux-amd64-generic
+          publish_image localhost/forge/lua:5.5.1-generic lua-5.5.1-linux-amd64-generic
+          publish_image localhost/forge/haproxy:3.4.9-generic haproxy-3.4.9-linux-amd64-generic
+          publish_image localhost/forge/haproxy:3.4.9-generic-runtime haproxy-runtime-3.4.9-linux-amd64-generic
+          publish_image "$SPOA_ARTIFACT_IMAGE" crowdsec-spoa-bouncer-0.4.0-linux-amd64-generic
+          publish_image "$SPOA_RUNTIME_IMAGE" crowdsec-spoa-bouncer-runtime-0.4.0-linux-amd64-generic
+          visibility="$(gh api "user/packages/container/forge" --jq .visibility)"
+          test "$visibility" = private || { echo "GHCR package visibility is '$visibility', not private; refusing to treat publication as complete." >&2; exit 1; }
+          echo "Verified GHCR package visibility: private"
+          {
+            echo "## Private GHCR delivery"
+            echo
+            echo "Published and pull-verified eight HAProxy/CrowdSec images in $registry."
+            echo "Package visibility: private."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload jemalloc 5.4.0 image
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-jemalloc-5.4.0-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/jemalloc/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload OpenSSL 4.1.1 image
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-openssl-4-4.1.1-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/openssl-4/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload PCRE2 10.49 image
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-pcre2-static-10.49-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/pcre2-static/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload Lua 5.5.1 image
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-lua-5.5.1-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/lua/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload HAProxy 3.4.9 build artifacts
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-haproxy-build-3.4.9-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/haproxy/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload HAProxy 3.4.9 runtime image
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-haproxy-3.4.9-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/haproxy-runtime/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+
+      - name: Upload CrowdSec SPOA Bouncer build artifacts
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-crowdsec-spoa-bouncer-build-v0.4.0-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/crowdsec-spoa-bouncer/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload CrowdSec SPOA Bouncer runtime image
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-individual-artifacts/crowdsec-spoa-bouncer-runtime/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+
+  build-apisix-runtime:
+    needs: build-dependencies
+    name: Build APISIX Runtime 1.4.3 (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PLATFORM: linux/amd64
+      CPU_TARGET: generic
+      BUILD_JOBS: "4"
+      DEBIAN_SNAPSHOT: 20261209T000000Z
+      BUILD_BASE_IMAGE: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      OPENSSL_IMAGE: localhost/forge/openssl-3:3.5.10-generic
+      PCRE2_IMAGE: localhost/forge/pcre2-shared:10.49-generic-jit
+      BROTLI_IMAGE: localhost/forge/brotli-shared:1.2.1-generic
+      ZLIB_IMAGE: localhost/forge/zlib-shared:1.4-generic
+      RUNTIME_IMAGE: localhost/forge/apisix-runtime:1.4.3-generic
+      APISIX_IMAGE: localhost/forge/apisix:3.21.0-generic
+      OPENAPPSEC_IMAGE: localhost/forge/openappsec-nginx-attachment:0.1.0-generic
+
+    steps:
+      - name: Check out Forge
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Verify runner and Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "x86_64"
+          docker version
+          docker info
+          command -v jq
+          command -v readelf
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Expose GitHub Actions cache runtime
+        uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Build APISIX OpenSSL 3.5.10 provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain \
+            --load \
+            --cache-from "type=gha,scope=forge-openssl-3-3.5.10-linux-amd64-generic" \
+            --cache-to "type=gha,scope=forge-openssl-3-3.5.10-linux-amd64-generic,mode=max,ignore-error=true" \
+            --pull --platform "$PLATFORM" \
+            --build-arg "BUILD_BASE_IMAGE=$BUILD_BASE_IMAGE" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg "CPU_TARGET=$CPU_TARGET" \
+            --build-arg RUN_TESTS=1 \
+            --build-arg RUN_FULL_TESTS=0 \
+            --tag "$OPENSSL_IMAGE" \
+            --file products/openssl-3/Containerfile \
+            products/openssl-3/
+
+      - name: Build APISIX PCRE2 10.49 provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain \
+            --load \
+            --cache-from "type=gha,scope=forge-pcre2-shared-10.49-linux-amd64-generic" \
+            --cache-to "type=gha,scope=forge-pcre2-shared-10.49-linux-amd64-generic,mode=max,ignore-error=true" \
+            --pull --platform "$PLATFORM" \
+            --build-arg "BUILD_BASE_IMAGE=$BUILD_BASE_IMAGE" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg "CPU_TARGET=$CPU_TARGET" \
+            --build-arg RUN_TESTS=1 \
+            --tag "$PCRE2_IMAGE" \
+            --file products/pcre2-shared/Containerfile \
+            products/pcre2-shared/
+
+      - name: Build Brotli 1.2.1 shared provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain --load --pull --platform "$PLATFORM" \
+            --build-arg "BUILD_BASE_IMAGE=$BUILD_BASE_IMAGE" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg "CPU_TARGET=$CPU_TARGET" \
+            --tag "$BROTLI_IMAGE" \
+            --file products/brotli-shared/Containerfile \
+            products/brotli-shared/
+
+      - name: Build zlib 1.4 shared provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain --load --pull --platform "$PLATFORM" \
+            --build-arg "BUILD_BASE_IMAGE=$BUILD_BASE_IMAGE" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg "CPU_TARGET=$CPU_TARGET" \
+            --tag "$ZLIB_IMAGE" \
+            --file products/zlib-shared/Containerfile \
+            products/zlib-shared/
+
+      - name: Export dependency provider build contexts
+        shell: bash
+        run: |
+          set -euo pipefail
+          context_root="$RUNNER_TEMP/apisix-provider-contexts"
+          mkdir -p "$context_root/openssl/artifacts" "$context_root/openssl/licenses"
+          mkdir -p "$context_root/pcre2/artifacts" "$context_root/pcre2/licenses"
+          mkdir -p "$context_root/brotli/artifacts" "$context_root/brotli/licenses"
+          mkdir -p "$context_root/zlib/artifacts" "$context_root/zlib/licenses"
+
+          export_context() {
+            local image="$1" destination="$2" container_id
+            container_id="$(docker create "$image" /bin/true)"
+            cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+            trap cleanup RETURN
+            docker cp "$container_id:/opt/forge/artifacts/." "$destination/artifacts/"
+            docker cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"
+            docker cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"
+            cleanup
+            trap - RETURN
+          }
+
+          export_context "$OPENSSL_IMAGE" "$context_root/openssl"
+          export_context "$PCRE2_IMAGE" "$context_root/pcre2"
+          export_context "$BROTLI_IMAGE" "$context_root/brotli"
+          export_context "$ZLIB_IMAGE" "$context_root/zlib"
+
+          test -s "$context_root/openssl/artifacts/runtime/usr/local/openresty/openssl3/lib/libssl.so.3"
+          test -s "$context_root/pcre2/artifacts/runtime/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"
+          test -s "$context_root/brotli/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlienc.so.1"
+          test -s "$context_root/brotli/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlidec.so.1"
+          test -s "$context_root/zlib/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1"
+          jq -e '.product == "openssl-3" and .version == "3.5.10"' "$context_root/openssl/metadata.json" >/dev/null
+          jq -e '.product == "pcre2-shared" and .version == "10.49"' "$context_root/pcre2/metadata.json" >/dev/null
+          jq -e '.product == "brotli-shared" and .version == "1.2.1"' "$context_root/brotli/metadata.json" >/dev/null
+          jq -e '.product == "zlib-shared" and .version == "1.4"' "$context_root/zlib/metadata.json" >/dev/null
+
+          echo "APISIX_PROVIDER_CONTEXT_ROOT=$context_root" >> "$GITHUB_ENV"
+          echo "APISIX_BROTLI_CONTEXT=$context_root/brotli" >> "$GITHUB_ENV"
+          echo "APISIX_ZLIB_CONTEXT=$context_root/zlib" >> "$GITHUB_ENV"
+
+      - name: Build source-pinned APISIX Runtime 1.4.3 with provider contexts
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain \
+            --load \
+            --cache-from "type=gha,scope=forge-apisix-runtime-1.4.3-linux-amd64-generic" \
+            --cache-to "type=gha,scope=forge-apisix-runtime-1.4.3-linux-amd64-generic,mode=max,ignore-error=true" \
+            --pull --platform "$PLATFORM" \
+            --build-context "openssl=$APISIX_PROVIDER_CONTEXT_ROOT/openssl" \
+            --build-context "pcre2=$APISIX_PROVIDER_CONTEXT_ROOT/pcre2" \
+            --build-arg "BUILD_BASE_IMAGE=$BUILD_BASE_IMAGE" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg "CPU_TARGET=$CPU_TARGET" \
+            --tag "$RUNTIME_IMAGE" \
+            --file products/apisix-runtime/Containerfile \
+            products/apisix-runtime/
+
+      - name: Export and verify individual provider and runtime artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="$RUNNER_TEMP/forge-apisix-output"
+          mkdir -p "$OUTPUT_DIR/providers/openssl-3" "$OUTPUT_DIR/providers/pcre2-shared" "$OUTPUT_DIR/providers/brotli-shared" "$OUTPUT_DIR/providers/zlib-shared"
+          mkdir -p "$OUTPUT_DIR/products/apisix-runtime" "$OUTPUT_DIR/images"
+
+          export_artifact_image() {
+            local image="$1" destination="$2" container_id
+            mkdir -p "$destination/artifacts" "$destination/licenses" "$destination/provider-metadata"
+            container_id="$(docker create "$image" /bin/true)"
+            cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+            trap cleanup RETURN
+            docker cp "$container_id:/opt/forge/artifacts/." "$destination/artifacts/"
+            docker cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"
+            if docker cp "$container_id:/opt/forge/source.lock" "$destination/source.lock" 2>/dev/null; then :; fi
+            if docker cp "$container_id:/opt/forge/provider-metadata/." "$destination/provider-metadata/" 2>/dev/null; then :; fi
+            docker cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"
+            cleanup
+            trap - RETURN
+          }
+
+          export_artifact_image "$OPENSSL_IMAGE" "$OUTPUT_DIR/providers/openssl-3"
+          export_artifact_image "$PCRE2_IMAGE" "$OUTPUT_DIR/providers/pcre2-shared"
+          export_artifact_image "$BROTLI_IMAGE" "$OUTPUT_DIR/providers/brotli-shared"
+          export_artifact_image "$ZLIB_IMAGE" "$OUTPUT_DIR/providers/zlib-shared"
+          export_artifact_image "$RUNTIME_IMAGE" "$OUTPUT_DIR/products/apisix-runtime"
+
+          openssl_runtime="$OUTPUT_DIR/providers/openssl-3/artifacts/runtime/usr/local/openresty/openssl3"
+          pcre_runtime="$OUTPUT_DIR/providers/pcre2-shared/artifacts/runtime/usr/local/openresty/pcre2"
+          brotli_runtime="$OUTPUT_DIR/providers/brotli-shared/artifacts/runtime/usr/local/openresty/brotli"
+          zlib_runtime="$OUTPUT_DIR/providers/zlib-shared/artifacts/runtime/usr/local/openresty/zlib"
+          runtime_root="$OUTPUT_DIR/products/apisix-runtime/artifacts/runtime"
+          development_root="$OUTPUT_DIR/products/apisix-runtime/artifacts/development"
+
+          test -s "$openssl_runtime/lib/libssl.so.3"
+          test -s "$openssl_runtime/lib/libcrypto.so.3"
+          test -s "$pcre_runtime/lib/libpcre2-8.so.0"
+          test -s "$brotli_runtime/lib/libbrotlienc.so.1"
+          test -s "$brotli_runtime/lib/libbrotlidec.so.1"
+          test -s "$zlib_runtime/lib/libz.so.1"
+          test -x "$runtime_root/usr/local/openresty/nginx/sbin/nginx"
+          test -x "$runtime_root/usr/local/openresty/luajit/bin/luajit"
+          test -s "$development_root/usr/share/forge/apisix-runtime/nginx-v.txt"
+          grep -F 'openresty/1.31.9.1' "$development_root/usr/share/forge/apisix-runtime/nginx-v.txt"
+          jq -e '.product == "apisix-runtime" and .version == "1.4.3" and .build.testsRun == true' "$OUTPUT_DIR/products/apisix-runtime/metadata.json" >/dev/null
+          jq -e '.product == "openssl-3" and .version == "3.5.10" and .build.testsRun == true and .build.testsMode == "focused"' "$OUTPUT_DIR/providers/openssl-3/metadata.json" >/dev/null
+          jq -e '.product == "pcre2-shared" and .version == "10.49"' "$OUTPUT_DIR/providers/pcre2-shared/metadata.json" >/dev/null
+          jq -e '.product == "brotli-shared" and .version == "1.2.1" and .build.testsRun == true' "$OUTPUT_DIR/providers/brotli-shared/metadata.json" >/dev/null
+          jq -e '.product == "zlib-shared" and .version == "1.4" and .build.testsRun == true' "$OUTPUT_DIR/providers/zlib-shared/metadata.json" >/dev/null
+
+          docker save "$OPENSSL_IMAGE" | gzip -n > "$OUTPUT_DIR/images/openssl-3-3.5.10-linux-amd64-generic.docker.tar.gz"
+          docker save "$PCRE2_IMAGE" | gzip -n > "$OUTPUT_DIR/images/pcre2-shared-10.49-linux-amd64-generic.docker.tar.gz"
+          docker save "$BROTLI_IMAGE" | gzip -n > "$OUTPUT_DIR/images/brotli-shared-1.2.1-linux-amd64-generic.docker.tar.gz"
+          docker save "$ZLIB_IMAGE" | gzip -n > "$OUTPUT_DIR/images/zlib-shared-1.4-linux-amd64-generic.docker.tar.gz"
+          docker save "$RUNTIME_IMAGE" | gzip -n > "$OUTPUT_DIR/images/apisix-runtime-1.4.3-linux-amd64-generic.docker.tar.gz"
+
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -czf "$OUTPUT_DIR/images/apisix-runtime-rootfs-1.4.3-linux-amd64-generic.tar.gz" -C "$runtime_root" .
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -czf "$OUTPUT_DIR/images/apisix-runtime-development-1.4.3-linux-amd64-generic.tar.gz" -C "$development_root" .
+
+          (
+            cd "$OUTPUT_DIR"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+          # Persist the runner-local artifact directory for later context export
+          # and APISIX application steps in this same job.
+          echo "OUTPUT_DIR=$OUTPUT_DIR" >> "$GITHUB_ENV"
+
+          {
+            echo "## APISIX Runtime reference build"
+            echo
+            echo "- Platform: $PLATFORM"
+            echo "- CPU target: $CPU_TARGET"
+            echo "- APISIX: 3.21.0"
+            echo "- APISIX Runtime: 1.4.3"
+            echo "- OpenResty source: 1.31.8.1"
+            echo "- NGINX core after APISIX patch: 1.31.9"
+            echo "- OpenSSL provider: 3.5.10 (shared, OpenResty session-yield patch)"
+            echo "- PCRE2 provider: 10.49 (shared, JIT, 8-bit)"
+            echo "- LuaJIT: 2.1-20261023 (OpenResty bundle)"
+            echo "- zlib: 1.4 (pinned source, static into NGINX; shared provider also built)"
+            echo "- Wasmtime C API: 0.38.1 (source-built)"
+            echo
+            echo "All upstream provider/runtime build and smoke tests passed. The artifact includes separate runtime and development interfaces, provider metadata, source lock, and license notices."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Export matching APISIX Runtime build contexts
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_context="$RUNNER_TEMP/apisix-runtime-context"
+          runtime_dev_context="$RUNNER_TEMP/apisix-runtime-development-context"
+          mkdir -p "$runtime_context" "$runtime_dev_context/usr/share/forge/licenses"
+          container_id="$(docker create "$RUNTIME_IMAGE" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/artifacts/runtime/." "$runtime_context/"
+          docker cp "$container_id:/opt/forge/artifacts/development/." "$runtime_dev_context/"
+          docker cp "$container_id:/opt/forge/licenses/." "$runtime_dev_context/usr/share/forge/licenses/"
+          test -x "$runtime_context/usr/local/openresty/luajit/bin/luajit"
+          test -s "$runtime_dev_context/usr/local/openresty/openssl3/include/openssl/ssl.h"
+          test -s "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/include_paths.mk"
+          test -s "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/cc_flags.mk"
+          test -s "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/objs/ngx_auto_config.h"
+          test -s "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/objs/ngx_auto_headers.h"
+          jq -e '.nginxCoreVersion == "1.31.9" and .openrestySourceCommit == "265baf62de60397452f306d61b168ab2c1809d41" and .runtimeReleaseCommit == "a582dc4dd467732119f35a05a5ee40b406897b98" and .includePathCount > 0' "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/build-interface.json" >/dev/null
+          grep -F -- '-DAPISIX_RUNTIME_VER=1.4.3' "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/cc_flags.mk"
+          grep -F -- '-I/usr/local/openresty/openssl3/include' "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/cc_flags.mk"
+          grep -F -- '-I/usr/local/openresty/pcre2/include' "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/cc_flags.mk"
+          grep -Fx 'src/core' "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/include_paths.mk"
+          grep -Fx 'objs' "$runtime_dev_context/usr/share/forge/apisix-runtime/nginx-src/include_paths.mk"
+          jq -e '.developmentInterfaces.nginxDynamicModule.path == "/usr/local/openresty/nginx-src" and .developmentInterfaces.nginxDynamicModule.includePathCount > 0' "$OUTPUT_DIR/products/apisix-runtime/metadata.json" >/dev/null
+          echo "APISIX_RUNTIME_CONTEXT=$runtime_context" >> "$GITHUB_ENV"
+          echo "APISIX_RUNTIME_DEV_CONTEXT=$runtime_dev_context" >> "$GITHUB_ENV"
+
+      - name: Generate and build APISIX through Forge
+        shell: bash
+        run: |
+          set -euo pipefail
+          generated_context="$RUNNER_TEMP/forge-generated-apisix"
+          build_contexts="$RUNNER_TEMP/forge-apisix-build-contexts.json"
+          export generated_context build_contexts
+
+          node forge-app/src/cli.js generate \
+            --product apisix \
+            --cpu-profile "$CPU_TARGET" \
+            --output "$generated_context"
+
+          node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+
+          const contexts = {
+            runtime: process.env.APISIX_RUNTIME_CONTEXT,
+            'runtime-dev': process.env.APISIX_RUNTIME_DEV_CONTEXT,
+            brotli: process.env.APISIX_BROTLI_CONTEXT,
+            zlib: process.env.APISIX_ZLIB_CONTEXT,
+          };
+
+          for (const [name, directory] of Object.entries(contexts)) {
+            if (!directory) throw new Error('Missing APISIX build context: ' + name);
+          }
+
+          await writeFile(
+            process.env.build_contexts,
+            JSON.stringify(contexts, null, 2) + '\n',
+            { flag: 'wx' },
+          );
+          NODE
+
+          node forge-app/src/cli.js image \
+
+            --engine buildx \
+            --context "$generated_context" \
+            --tag "$APISIX_IMAGE" \
+            --platform "$PLATFORM" \
+            --build-contexts "$build_contexts"
+
+      - name: Export and verify APISIX 3.21.0 application artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="$RUNNER_TEMP/forge-apisix-output"
+          destination="$OUTPUT_DIR/products/apisix"
+          mkdir -p "$destination/artifacts" "$destination/licenses"
+          container_id="$(docker create "$APISIX_IMAGE" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/artifacts/." "$destination/artifacts/"
+          docker cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"
+          docker cp "$container_id:/opt/forge/source.lock" "$destination/source.lock"
+          docker cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"
+          runtime_root="$destination/artifacts/runtime"
+          test -x "$runtime_root/usr/local/bin/apisix"
+          test -x "$runtime_root/usr/local/openresty/nginx/sbin/nginx"
+          test -x "$runtime_root/usr/local/openresty/luajit/bin/luajit"
+          test -d "$runtime_root/usr/local/apisix/deps/share/lua/5.1"
+          test -s "$destination/artifacts/development/usr/share/forge/apisix/resolved-rocks.lock"
+          test -s "$destination/artifacts/development/usr/share/forge/apisix/resolved-rocks.graph.json"
+          test -s "$destination/artifacts/development/usr/share/forge/apisix/source-fetches.tsv"
+          test -s "$destination/artifacts/development/usr/share/forge/apisix/replay-report.json"
+          jq -e '.schemaVersion == 5 and .kind == "resolved-dependency-graph" and (.rocks|length) > 0 and (.sourceFetches|length) > 0 and .replay.sourceCount == (.replay.rocks|length) and .replay.finalInventoryCount == (.rocks|length)' "$destination/artifacts/development/usr/share/forge/apisix/resolved-rocks.graph.json" >/dev/null
+          jq -e '.passed == true and .networkDisabled == true and .sourceCount > 0 and .finalInventoryCount > 0' "$destination/artifacts/development/usr/share/forge/apisix/replay-report.json" >/dev/null
+          jq -e '.product == "apisix" and .version == "3.21.0" and .build.testsRun == true and .build.cleanReplayPassed == true and .build.cleanReplayNetworkDisabled == true and (.resolvedRocks|length)>0' "$destination/metadata.json" >/dev/null
+          docker save "$APISIX_IMAGE" | gzip -n > "$OUTPUT_DIR/images/apisix-3.21.0-linux-amd64-generic.docker.tar.gz"
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -czf "$OUTPUT_DIR/images/apisix-rootfs-3.21.0-linux-amd64-generic.tar.gz" -C "$runtime_root" .
+          (
+            cd "$OUTPUT_DIR"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+          {
+            echo "## Apache APISIX application reference build"
+            echo
+            echo "- APISIX: 3.21.0 (pinned source commit)"
+            echo "- APISIX Runtime: 1.4.3 (source-built OpenResty runtime)"
+            echo "- LuaRocks: 3.13.0 (built against the runtime's LuaJIT 5.1 ABI)"
+            echo "- OpenSSL: 3.5.10 shared provider"
+            echo "- PCRE2: 10.49 shared provider with JIT"
+            echo "- Native Lua rock inventory and version-aware dependency graph: captured in the development artifact"
+            echo "- Clean replay: all pinned LuaRocks source inputs rebuilt with network disabled; exact final inventory and rockspec hashes verified"
+            echo
+            echo "APISIX CLI, dependency loading, initialization and generated NGINX configuration tests passed."
+            echo "Network-disabled clean LuaRocks replay passed."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build source-pinned open-appsec NGINX attachment 0.1.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain \
+            --load \
+            --cache-from "type=gha,scope=forge-openappsec-nginx-attachment-0.1.0-linux-amd64-generic" \
+            --cache-to "type=gha,scope=forge-openappsec-nginx-attachment-0.1.0-linux-amd64-generic,mode=max,ignore-error=true" \
+            --pull --platform "$PLATFORM" \
+            --build-context "runtime=$APISIX_RUNTIME_CONTEXT" \
+            --build-context "runtime-dev=$APISIX_RUNTIME_DEV_CONTEXT" \
+            --build-context "brotli=$APISIX_BROTLI_CONTEXT" \
+            --build-context "zlib=$APISIX_ZLIB_CONTEXT" \
+            --build-arg "BUILD_BASE_IMAGE=$BUILD_BASE_IMAGE" \
+            --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
+            --build-arg "BUILD_JOBS=$BUILD_JOBS" \
+            --build-arg "CPU_TARGET=$CPU_TARGET" \
+            --tag "$OPENAPPSEC_IMAGE" \
+            --file products/openappsec-nginx-attachment/Containerfile \
+            products/openappsec-nginx-attachment/
+
+      - name: Export and verify open-appsec NGINX attachment artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="${OUTPUT_DIR:-$RUNNER_TEMP/forge-apisix-output}"
+          destination="$OUTPUT_DIR/products/openappsec-nginx-attachment"
+          mkdir -p "$destination/artifacts/runtime" "$destination/artifacts/development" "$destination/licenses" "$OUTPUT_DIR/images"
+          container_id="$(docker create "$OPENAPPSEC_IMAGE" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/artifacts/runtime/." "$destination/artifacts/runtime/"
+          docker cp "$container_id:/opt/forge/artifacts/development/." "$destination/artifacts/development/"
+          docker cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"
+          docker cp "$container_id:/opt/forge/source.lock" "$destination/source.lock"
+          docker cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"
+          test -s "$destination/artifacts/runtime/usr/lib/nginx/modules/ngx_cp_attachment_module.so"
+          test -s "$destination/artifacts/runtime/usr/lib/libosrc_nginx_attachment_util.so"
+          test -s "$destination/artifacts/runtime/usr/lib/libosrc_compression_utils.so"
+          test -s "$destination/artifacts/runtime/usr/lib/libbrotlidec.so.1"
+          test -s "$destination/artifacts/runtime/usr/lib/libz.so.1"
+          test -s "$destination/artifacts/runtime/usr/lib/libstdc++.so.6"
+          test -s "$destination/artifacts/runtime/usr/lib/libgcc_s.so.1"
+          test -s "$destination/artifacts/development/usr/share/forge/openappsec-nginx-attachment/nginx-build-interface.json"
+          test -s "$destination/artifacts/development/usr/share/forge/openappsec-nginx-attachment/brotli-provider-metadata.json"
+          test -s "$destination/artifacts/development/usr/share/forge/openappsec-nginx-attachment/zlib-provider-metadata.json"
+          test -s "$destination/licenses/openappsec-nginx-attachment/libstdc++6-copyright"
+          test -s "$destination/licenses/openappsec-nginx-attachment/libgcc-s1-copyright"
+          jq -e '.product == "openappsec-nginx-attachment" and .version == "0.1.0" and .build.testsRun == true and .build.nginxDynamicModuleLoadTest == true and .integration.agentIncluded == false and .build.testedNginxCoreVersion == "1.31.9"' "$destination/metadata.json" >/dev/null
+          jq -e '.runtime.nginxCoreVersion == "1.31.9" and .dependencies.brotli.sourceCommit == "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d" and .dependencies.zlib.sourceCommit == "99623ef7097352da7993ba614161fd6a311e046e"' "$destination/source.lock" >/dev/null
+          docker save "$OPENAPPSEC_IMAGE" | gzip -n > "$OUTPUT_DIR/images/openappsec-nginx-attachment-0.1.0-linux-amd64-generic.docker.tar.gz"
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -czf "$OUTPUT_DIR/images/openappsec-nginx-attachment-rootfs-0.1.0-linux-amd64-generic.tar.gz" -C "$destination/artifacts/runtime" .
+          (
+            cd "$OUTPUT_DIR"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+          {
+            echo "## open-appsec NGINX attachment reference artifact"
+            echo
+            echo "- Attachment source: 4c88f6389e301fd1958b0448f0e0ce01888a20c5"
+            echo "- Runtime ABI: APISIX Runtime 1.4.3 / NGINX 1.31.9"
+            echo "- Brotli: 1.2.1; zlib: 1.4"
+            echo "- Validation: exact-runtime NGINX dynamic-module load and configuration test passed"
+            echo "- Agent: not included; Agent/attachment runtime integration remains a separate milestone"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cleanup
+          trap - EXIT
+
+      - name: Emit resolved APISIX dependency graph for lock review
+        shell: bash
+        run: |
+          set -euo pipefail
+          graph="$RUNNER_TEMP/forge-apisix-output/products/apisix/artifacts/development/usr/share/forge/apisix/resolved-rocks.graph.json"
+          test -s "$graph"
+          echo "FORGE_APISIX_ROCK_GRAPH_BEGIN"
+          cat "$graph"
+          echo "FORGE_APISIX_ROCK_GRAPH_END"
+
+      - name: Publish validated APISIX images to private GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          test -n "$REGISTRY_TOKEN"
+          test "$(gh api "user/packages/container/forge" --jq .visibility)" = private
+          registry="ghcr.io/omidnavy/forge"
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          SOURCE_REVISION=06a6d50e72436d299390c69c6358e2c12d642b6a
+          remote_pull_checked=0
+          publish_image() {
+            local source="$1"
+            local tag="$2"
+            local remote="$registry:$tag-${SOURCE_REVISION:0:12}"
+            local source_id remote_id
+            source_id="$(docker image inspect --format '{{.Id}}' "$source")"
+            docker tag "$source" "$remote"
+            docker push "$remote"
+            if [ "$remote_pull_checked" = "0" ]; then
+              docker logout ghcr.io
+              if docker pull "$remote"; then
+                echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+                exit 1
+              fi
+              docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+              remote_pull_checked=1
+            fi
+            docker pull "$remote"
+            remote_id="$(docker image inspect --format '{{.Id}}' "$remote")"
+            test "$source_id" = "$remote_id"
+            echo "Verified registry pull: $remote ($remote_id)"
+          }
+          publish_image "$OPENSSL_IMAGE" openssl-3-3.5.10-linux-amd64-generic
+          publish_image "$PCRE2_IMAGE" pcre2-shared-10.49-linux-amd64-generic
+          publish_image "$BROTLI_IMAGE" brotli-shared-1.2.1-linux-amd64-generic
+          publish_image "$ZLIB_IMAGE" zlib-shared-1.4-linux-amd64-generic
+          publish_image "$RUNTIME_IMAGE" apisix-runtime-1.4.3-linux-amd64-generic
+          publish_image "$APISIX_IMAGE" apisix-3.21.0-linux-amd64-generic
+          publish_image "$OPENAPPSEC_IMAGE" openappsec-nginx-attachment-0.1.0-linux-amd64-generic
+          visibility="$(gh api "user/packages/container/forge" --jq .visibility)"
+          test "$visibility" = private || { echo "GHCR package visibility is '$visibility', not private; refusing to treat publication as complete." >&2; exit 1; }
+          echo "Verified GHCR package visibility: private"
+          {
+            echo "## Private GHCR delivery"
+            echo
+            echo "Published and pull-verified six APISIX images plus the open-appsec NGINX attachment in $registry."
+            echo "Package visibility: private."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Apache APISIX 3.21.0 application
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-apisix-3.21.0-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-apisix-output/products/apisix/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload APISIX OpenSSL provider
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-openssl-3-3.5.10-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-apisix-output/providers/openssl-3/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload APISIX PCRE2 provider
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-pcre2-shared-10.49-linux-amd64-generic-jit
+          path: ${{ runner.temp }}/forge-apisix-output/providers/pcre2-shared/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload Brotli shared provider 1.2.1
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-brotli-shared-1.2.1-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-apisix-output/providers/brotli-shared/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload zlib shared provider 1.4
+        if: ${{ false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-zlib-shared-1.4-linux-amd64-generic
+          path: ${{ runner.temp }}/forge-apisix-output/providers/zlib-shared/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+

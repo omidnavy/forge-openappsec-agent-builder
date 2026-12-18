@@ -330,6 +330,85 @@ jobs:
             echo "- Brotli CTest and PCRE2 upstream make check ran inside their builds; OCI artifact interfaces, runtime SONAMEs and generic CPU metadata were verified."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Generate and build the OpenSSL 3 provider through Forge
+        shell: bash
+        env:
+          FORGE_OPENSSL3_OUTPUT: ${{ runner.temp }}/forge-openssl-3-generic
+          FORGE_OPENSSL3_ARCHIVE: ${{ runner.temp }}/forge-openssl-3-generic.oci.tar
+          FORGE_OPENSSL3_RESULT: ${{ runner.temp }}/forge-openssl-3-build.json
+        run: |
+          set -euo pipefail
+
+          node forge-app/src/cli.js generate \
+            --product openssl-3 \
+            --cpu-profile generic \
+            --output "$FORGE_OPENSSL3_OUTPUT"
+
+          node forge-app/src/cli.js image \
+            --context "$FORGE_OPENSSL3_OUTPUT" \
+            --tag localhost/forge/openssl-3:3.5.10-generic \
+            --platform linux/amd64 \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --build-arg RUN_TESTS=1 \
+            --build-arg RUN_FULL_TESTS=0 \
+            --oci-archive "$FORGE_OPENSSL3_ARCHIVE" \
+            | tee "$FORGE_OPENSSL3_RESULT"
+
+          jq -e '
+            .status == "built" and
+            .engine == "podman" and
+            .output_mode == "oci-archive" and
+            .archive.image_count == 1 and
+            .archive.verified_layer_count >= 1
+          ' "$FORGE_OPENSSL3_RESULT"
+
+          FORGE_OPENSSL3_ARCHIVE="$FORGE_OPENSSL3_ARCHIVE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.FORGE_OPENSSL3_ARCHIVE, {
+            requiredPaths: [
+              'opt/forge/metadata.json',
+              'opt/forge/artifacts/development/usr/local/openresty/openssl3/include/openssl/ssl.h',
+              'opt/forge/artifacts/development/usr/local/openresty/openssl3/bin/openssl',
+              'opt/forge/artifacts/runtime/usr/local/openresty/openssl3/lib/libcrypto.so.3',
+              'opt/forge/artifacts/runtime/usr/local/openresty/openssl3/lib/libssl.so.3',
+            ],
+            requiredSonames: ['libcrypto.so.3', 'libssl.so.3'],
+          }, {
+            captureFiles: { 'opt/forge/metadata.json': 32768 },
+          });
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          const metadata = JSON.parse(result.images[0].captured_files['opt/forge/metadata.json']);
+          assert.equal(metadata.product, 'openssl-3');
+          assert.equal(metadata.version, '3.5.10');
+          assert.equal(metadata.build.testsRun, true);
+          assert.equal(metadata.build.testsMode, 'focused');
+          assert.equal(metadata.target.cpuTarget, 'generic');
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            cpu_profile: metadata.target.cpuTarget,
+            upstream_tests: metadata.build.testsRun,
+            test_mode: metadata.build.testsMode,
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+            sonames: result.images[0].requirements.sonames,
+          }, null, 2));
+          NODE
+
+          {
+            echo "- Forge generated and built the pinned OpenSSL 3.5.10 OpenResty-compatible reference using rootless Podman."
+            echo "- The focused upstream OpenSSL test suite passed; Forge verified headers, shared runtime libraries, SONAMEs and generic CPU metadata in the OCI archive."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Generate and build the zlib-shared reference through Forge
         shell: bash
         env:

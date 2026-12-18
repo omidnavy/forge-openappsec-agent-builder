@@ -78,6 +78,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           DOCKER_BUILDKIT=1 docker build --platform linux/amd64 \
+            --build-arg CPU_TARGET=generic \
+            --build-arg 'CPU_CFLAGS=-march=x86-64 -mtune=generic' \
             --tag localhost/forge/zlib-shared:1.4-generic \
             --file products/zlib-shared/Containerfile products/zlib-shared
           docker image inspect localhost/forge/zlib-shared:1.4-generic >/dev/null

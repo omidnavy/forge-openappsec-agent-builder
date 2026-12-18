@@ -1,6 +1,11 @@
 name: Build and publish CrowdSec OpenResty Bouncer generic OCI image
 
 on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - ".github/workflows/crowdsec-openresty-bouncer-oci.yml"
   workflow_dispatch:
 
 permissions:
@@ -13,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

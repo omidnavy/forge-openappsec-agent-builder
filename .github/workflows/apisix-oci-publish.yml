@@ -1,6 +1,18 @@
 name: Forge APISIX generic OCI publication
 
 on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/openssl-3/**"
+      - "products/pcre2-shared/**"
+      - "products/brotli-shared/**"
+      - "products/zlib-shared/**"
+      - "products/apisix-runtime/**"
+      - "products/apisix/**"
+      - "products/openappsec-nginx-attachment/**"
+      - ".github/workflows/apisix-oci-publish.yml"
   workflow_dispatch:
 
 permissions:

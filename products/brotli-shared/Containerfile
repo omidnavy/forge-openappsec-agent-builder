@@ -3,7 +3,6 @@ FROM ${BUILD_BASE_IMAGE} AS builder
 ARG BUILD_BASE_IMAGE
 ARG DEBIAN_SNAPSHOT=20261209T000000Z
 ARG CPU_TARGET=generic
-ARG CPU_CFLAGS=
 ARG BUILD_JOBS=4
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
@@ -15,9 +14,7 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 COPY source.lock /usr/share/forge/source.lock
 RUN set -eux; \
-    case "${CPU_TARGET}" in generic) : ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
-    test -n "${CPU_CFLAGS}" || { echo "CPU_CFLAGS must be supplied by Forge" >&2; exit 64; }; \
-    cpu_flags="${CPU_CFLAGS}"; \
+    case "${CPU_TARGET}" in generic) cpu_flags="-march=x86-64 -mtune=generic" ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
     case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
     test "${BUILD_JOBS}" -gt 0; \
     source_commit="$(jq -er '.source.commit' /usr/share/forge/source.lock)"; \
@@ -57,11 +54,8 @@ RUN set -eux; \
     cmp /tmp/brotli-input.txt /tmp/brotli-output.txt; \
     install -m 0644 /usr/src/brotli/LICENSE /opt/forge/licenses/brotli/LICENSE; \
     compiler="$(cc --version | sed -n '1p')"; \
-    compiler_version="$(cc -dumpfullversion -dumpversion)"; \
-    target_triple="$(cc -dumpmachine)"; \
     jq --arg compiler "$compiler" --arg cpu "$CPU_TARGET" --arg flags "$cflags" \
-       --arg compiler_version "$compiler_version" --arg target_triple "$target_triple" \
-      '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"ctest"}, forgeBuild: {schemaVersion:1,toolchain:"gcc",compilerVersion:$compiler_version,targetTriple:$target_triple,cpuProfile:$cpu,cpuCompilerArgs:($flags|split(" ")|map(select(startswith("-march=") or startswith("-mtune="))))}}' \
+      '. + {build: {compiler:$compiler,cpuTarget:$cpu,cflags:$flags,testsRun:true,testsMode:"ctest"}}' \
       /usr/share/forge/source.lock > /opt/forge/metadata.json; \
     cp /usr/share/forge/source.lock /opt/forge/source.lock
 FROM scratch AS artifact

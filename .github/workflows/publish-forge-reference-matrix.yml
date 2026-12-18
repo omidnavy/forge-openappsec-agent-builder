@@ -50,6 +50,7 @@ jobs:
           expected="$(awk '{print $1}' "$checksum")"
           actual="$(sha256sum "$archive" | awk '{print $1}')"
           test "$expected" = "$actual"
+          test "$actual" = "$EXPECTED_ARCHIVE_SHA"
 
           extracted="$RUNNER_TEMP/forge-reference-matrix-extracted"
           mkdir -p "$extracted"
@@ -166,7 +167,8 @@ jobs:
         run: |
           set -euo pipefail
           source_commit="$(jq -er '.source_commit' "$RUNNER_TEMP/forge-reference-matrix-extracted/manifest.json")"
-          image="ghcr.io/omidnavy/forge:reference-contexts-23x34-${source_commit:0:12}"
+          archive_sha="$(sha256sum "$RUNNER_TEMP/forge-reference-matrix/forge-reference-contexts-23x34.tar.gz" | awk '{print $1}')"
+          image="ghcr.io/omidnavy/forge:reference-contexts-23x34-${source_commit:0:12}-${archive_sha:0:12}"
           docker buildx build \
             --progress=plain \
             --platform linux/amd64 \
@@ -177,6 +179,7 @@ jobs:
             "$RUNNER_TEMP/forge-reference-package"
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "source_commit=$source_commit" >> "$GITHUB_OUTPUT"
+          echo "archive_sha=$archive_sha" >> "$GITHUB_OUTPUT"
 
       - name: Confirm the matrix package is private and not anonymously readable
         shell: bash
@@ -211,6 +214,7 @@ jobs:
         env:
           IMAGE: ${{ steps.push.outputs.image }}
           EXPECTED_SOURCE_COMMIT: ${{ steps.push.outputs.source_commit }}
+          EXPECTED_ARCHIVE_SHA: ${{ steps.push.outputs.archive_sha }}
         run: |
           set -euo pipefail
           docker pull "$IMAGE"
@@ -242,6 +246,7 @@ jobs:
             echo
             printf -- '- Package: `%s`\n' "$IMAGE"
             printf -- '- Private source commit: `%s`\n' "$EXPECTED_SOURCE_COMMIT"
+            printf -- '- Archive SHA-256: `%s`\n' "$EXPECTED_ARCHIVE_SHA"
             echo "- Matrix: 23 product references x 34 CPU profiles = 782 generated contexts."
             echo "- GHCR visibility: private."
             echo "- Anonymous pull: denied."

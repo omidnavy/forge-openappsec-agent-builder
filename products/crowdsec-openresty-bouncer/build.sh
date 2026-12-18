@@ -59,7 +59,8 @@ clone_exact() {
 }
 
 log "Fetching the exact CrowdSec OpenResty Bouncer source commit"
-clone_exact "$BOUNCER_REPO" "refs/heads/main" "$BOUNCER_COMMIT" "$WORK/bouncer"
+# Fetch the immutable commit recorded in source.lock, not the moving main branch.
+clone_exact "$BOUNCER_REPO" "$BOUNCER_COMMIT" "$BOUNCER_COMMIT" "$WORK/bouncer"
 
 log "Fetching lua-cs-bouncer $LUA_TAG and verifying its immutable commit"
 clone_exact "$LUA_REPO" "refs/tags/$LUA_TAG" "$LUA_COMMIT" "$WORK/lua-bouncer"

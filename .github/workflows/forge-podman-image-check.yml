@@ -665,6 +665,199 @@ jobs:
             echo "- The runtime build's NGINX configuration, LuaJIT, HTTPS and HTTP smoke tests passed; the exported OCI archive verified the runtime/development interfaces and provider SONAMEs."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Generate and build the open-appsec NGINX attachment against APISIX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          context_root="$RUNNER_TEMP/openappsec-attachment-contexts"
+          mkdir -p "$context_root/runtime" "$context_root/runtime-dev"
+          mkdir -p "$context_root/brotli/artifacts" "$context_root/brotli/licenses"
+          mkdir -p "$context_root/zlib/artifacts" "$context_root/zlib/licenses"
+
+          export_runtime_contexts() {
+            local image="$1"
+            local archive="$2"
+            local runtime_context="$3"
+            local runtime_dev_context="$4"
+            local container_id
+
+            podman load --input "$archive"
+            podman image exists "$image"
+            container_id="$(podman create "$image" /bin/true)"
+            if ! podman cp "$container_id:/opt/forge/artifacts/runtime/." "$runtime_context/"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            if ! podman cp "$container_id:/opt/forge/artifacts/development/." "$runtime_dev_context/"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            mkdir -p "$runtime_dev_context/usr/share/forge/licenses"
+            if ! podman cp "$container_id:/opt/forge/licenses/." "$runtime_dev_context/usr/share/forge/licenses/"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            podman rm "$container_id" >/dev/null
+          }
+
+          export_provider_context() {
+            local image="$1"
+            local archive="$2"
+            local destination="$3"
+            local container_id
+
+            podman load --input "$archive"
+            podman image exists "$image"
+            container_id="$(podman create "$image" /bin/true)"
+            if ! podman cp "$container_id:/opt/forge/artifacts/." "$destination/artifacts/"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            if ! podman cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            if ! podman cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            podman rm "$container_id" >/dev/null
+          }
+
+          export_runtime_contexts \
+            localhost/forge/apisix-runtime:1.4.3-generic \
+            "$RUNNER_TEMP/forge-apisix-runtime-generic.oci.tar" \
+            "$context_root/runtime" \
+            "$context_root/runtime-dev"
+          export_provider_context \
+            localhost/forge/brotli-shared:1.2.1-generic \
+            "$RUNNER_TEMP/forge-brotli-shared-generic.oci.tar" \
+            "$context_root/brotli"
+          export_provider_context \
+            localhost/forge/zlib-shared:generic \
+            "$RUNNER_TEMP/forge-zlib-shared-generic.oci.tar" \
+            "$context_root/zlib"
+
+          test -x "$context_root/runtime/usr/local/openresty/nginx/sbin/nginx"
+          test -s "$context_root/runtime-dev/usr/share/forge/apisix-runtime/nginx-src/include_paths.mk"
+          test -s "$context_root/runtime-dev/usr/share/forge/apisix-runtime/nginx-src/cc_flags.mk"
+          test -s "$context_root/brotli/artifacts/runtime/usr/local/openresty/brotli/lib/libbrotlidec.so.1"
+          test -s "$context_root/zlib/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1"
+
+          contexts_file="$RUNNER_TEMP/forge-openappsec-attachment-build-contexts.json"
+          jq -n \
+            --arg runtime "$context_root/runtime" \
+            --arg runtime_dev "$context_root/runtime-dev" \
+            --arg brotli "$context_root/brotli" \
+            --arg zlib "$context_root/zlib" \
+            '{runtime:$runtime,"runtime-dev":$runtime_dev,brotli:$brotli,zlib:$zlib}' > "$contexts_file"
+
+          output="$RUNNER_TEMP/forge-openappsec-nginx-attachment-generic"
+          archive="$RUNNER_TEMP/forge-openappsec-nginx-attachment-generic.oci.tar"
+          result_file="$RUNNER_TEMP/forge-openappsec-nginx-attachment-build.json"
+
+          node forge-app/src/cli.js generate \
+            --product openappsec-nginx-attachment \
+            --cpu-profile generic \
+            --output "$output"
+
+          node forge-app/src/cli.js image \
+            --context "$output" \
+            --tag localhost/forge/openappsec-nginx-attachment:0.1.0-generic \
+            --platform linux/amd64 \
+            --build-contexts "$contexts_file" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$archive" \
+            > "$result_file"
+
+          jq -e '
+            .status == "built" and
+            .engine == "podman" and
+            .output_mode == "oci-archive" and
+            .archive.image_count == 1 and
+            .archive.verified_layer_count >= 1 and
+            (.required_build_contexts | sort) == ["brotli", "runtime", "runtime-dev", "zlib"]
+          ' "$result_file"
+
+          FORGE_OPENAPPSEC_ATTACHMENT_ARCHIVE="$archive" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.FORGE_OPENAPPSEC_ATTACHMENT_ARCHIVE, {
+            requiredPaths: [
+              'opt/forge/metadata.json',
+              'opt/forge/source.lock',
+              'opt/forge/artifacts/runtime/usr/lib/nginx/modules/ngx_cp_attachment_module.so',
+              'opt/forge/artifacts/runtime/usr/lib/libshmem_ipc_2.so',
+              'opt/forge/artifacts/runtime/usr/lib/libosrc_nginx_attachment_util.so',
+              'opt/forge/artifacts/runtime/usr/lib/libosrc_compression_utils.so',
+              'opt/forge/artifacts/runtime/usr/lib/libosrc_shmem_ipc.so',
+              'opt/forge/artifacts/runtime/usr/lib/libbrotlicommon.so.1',
+              'opt/forge/artifacts/runtime/usr/lib/libbrotlienc.so.1',
+              'opt/forge/artifacts/runtime/usr/lib/libbrotlidec.so.1',
+              'opt/forge/artifacts/runtime/usr/lib/libz.so.1',
+              'opt/forge/artifacts/runtime/usr/lib/libstdc++.so.6',
+              'opt/forge/artifacts/runtime/usr/lib/libgcc_s.so.1',
+              'opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/load-module.conf',
+              'opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/nginx-build-interface.json',
+              'opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/include_paths.mk',
+              'opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/cc_flags.mk',
+            ],
+            requiredSonames: ['libz.so.1', 'libbrotlicommon.so.1', 'libbrotlienc.so.1', 'libbrotlidec.so.1'],
+          }, {
+            captureFiles: {
+              'opt/forge/metadata.json': 65536,
+              'opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/load-module.conf': 4096,
+              'opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/nginx-build-interface.json': 16384,
+            },
+          });
+
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          const rootfs = result.images[0].captured_files;
+          const metadata = JSON.parse(rootfs['opt/forge/metadata.json']);
+          const loadModule = rootfs['opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/load-module.conf'];
+          const runtimeInterface = JSON.parse(rootfs['opt/forge/artifacts/development/usr/share/forge/openappsec-nginx-attachment/nginx-build-interface.json']);
+
+          assert.equal(metadata.product, 'openappsec-nginx-attachment');
+          assert.equal(metadata.version, '0.1.0');
+          assert.equal(metadata.build.testsRun, true);
+          assert.equal(metadata.build.nginxDynamicModuleLoadTest, true);
+          assert.equal(metadata.build.testedNginxCoreVersion, '1.31.9');
+          assert.equal(metadata.build.cpuTarget, 'generic');
+          assert.equal(metadata.integration.runtimeProduct, 'apisix-runtime');
+          assert.equal(metadata.integration.runtimeVersion, '1.4.3');
+          assert.equal(metadata.integration.modulePath, '/usr/lib/nginx/modules/ngx_cp_attachment_module.so');
+          assert.match(loadModule, /load_module \/usr\/lib\/nginx\/modules\/ngx_cp_attachment_module\.so;/);
+          assert.equal(runtimeInterface.nginxCoreVersion, '1.31.9');
+
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            engine: 'podman',
+            cpu_profile: metadata.build.cpuTarget,
+            nginx_module_load_test: metadata.build.nginxDynamicModuleLoadTest,
+            runtime_product: metadata.integration.runtimeProduct,
+            runtime_version: metadata.integration.runtimeVersion,
+            nginx_core_version: metadata.build.testedNginxCoreVersion,
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+            sonames: result.images[0].requirements.sonames,
+          }, null, 2));
+          NODE
+
+          {
+            echo "- Forge generated and built the open-appsec NGINX attachment against the exact APISIX Runtime 1.4.3 interface."
+            echo "- The build validated the pinned NGINX module ABI, Brotli/zlib shared-library closure and exact-runtime nginx -t module-load test; the OCI artifact's module, private libraries and load-module.conf were verified."
+          } >> "$GITHUB_STEP_SUMMARY"
+
           {
             echo "## Forge Podman image acceptance"
             echo

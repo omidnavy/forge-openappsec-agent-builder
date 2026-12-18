@@ -1,6 +1,10 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { lstat, readFile, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { createGzip } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
 import { inspectOciArchiveFile } from './oci-archive.js';
 import { inspectOciLayerDiffIdsFile } from './oci-layer-verifier.js';
 
@@ -110,6 +114,24 @@ async function normalizeOciArchivePath(value, cwd) {
   return output;
 }
 
+/** Gzip an OCI layout TAR without buffering the archive in memory. */
+export async function compressOciArchiveFile(sourcePath, targetPath) {
+  const output = createWriteStream(targetPath, { flags: 'wx', mode: 0o600 });
+  let created = false;
+  output.once('open', () => { created = true; });
+  try {
+    await pipeline(createReadStream(sourcePath), createGzip(), output);
+    const info = await lstat(targetPath);
+    if (!info.isFile() || info.isSymbolicLink()) throw new Error('Compressed OCI archive output is not a regular file');
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(targetPath)) hash.update(chunk);
+    return { archive_size: info.size, archive_sha256: hash.digest('hex') };
+  } catch (error) {
+    if (created) await rm(targetPath, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
 /** Prepare a shell-free Podman or Docker Buildx invocation from a generated reference context. */
 export async function prepareReferenceImageBuild({
   contextDirectory,
@@ -167,6 +189,10 @@ export async function prepareReferenceImageBuild({
   const containerfileText = await readFile(containerfilePath, 'utf8');
   const requiredContexts = findRequiredNamedBuildContexts(containerfileText);
   const archivePath = ociArchive === undefined ? null : await normalizeOciArchivePath(ociArchive, cwd);
+  const compressArchive = Boolean(archivePath && archivePath.endsWith('.tar.gz'));
+  const archiveBuildPath = compressArchive
+    ? join(dirname(archivePath), '.' + basename(archivePath) + '.' + randomUUID() + '.tar')
+    : archivePath;
 
   const supplied = assertPlainObject(buildContexts, 'Named build contexts');
   const normalizedContexts = {};
@@ -204,7 +230,7 @@ export async function prepareReferenceImageBuild({
     if (target) args.push('--target', target);
     for (const name of requiredContexts) args.push('--build-context', name + '=' + normalizedContexts[name]);
     if (archivePath) {
-      args.push('--output', 'type=oci,dest=' + archivePath + ',name=' + tag + ',compression=gzip');
+      args.push('--output', 'type=oci,dest=' + archiveBuildPath + ',name=' + tag + ',compression=gzip');
     } else {
       args.push(push ? '--push' : '--load');
     }
@@ -228,7 +254,7 @@ export async function prepareReferenceImageBuild({
     if (archivePath) {
       followUp.push({
         command: 'podman',
-        args: ['save', '--format', 'oci-archive', '--output', archivePath, tag],
+        args: ['save', '--format', 'oci-archive', '--output', archiveBuildPath, tag],
         failure_label: 'Podman OCI archive export',
         start_label: 'Podman',
       });
@@ -257,14 +283,20 @@ export async function prepareReferenceImageBuild({
     target: target || null,
     output_mode: archivePath ? 'oci-archive' : push ? 'push' : 'load',
     oci_archive: archivePath,
+    oci_archive_source: archiveBuildPath,
+    oci_archive_compression: compressArchive ? 'gzip' : 'none',
     required_build_contexts: requiredContexts,
     build_contexts: normalizedContexts,
   };
 }
 
 async function removeIncompleteOciArchive(invocation) {
-  if (invocation.output_mode !== 'oci-archive' || typeof invocation.oci_archive !== 'string') return;
-  await rm(invocation.oci_archive, { force: true }).catch(() => {});
+  if (invocation.output_mode !== 'oci-archive') return;
+  const paths = new Set([
+    invocation.oci_archive_source,
+    invocation.oci_archive_compression === 'gzip' ? null : invocation.oci_archive,
+  ]);
+  await Promise.all([...paths].filter((path) => typeof path === 'string').map((path) => rm(path, { force: true }).catch(() => {})));
 }
 
 /** Run Podman or Docker Buildx without a shell; outputs are verified before success. */
@@ -353,18 +385,32 @@ export async function executeReferenceImageBuild(invocation, {
   if (invocation.output_mode === 'oci-archive') {
     if (typeof invocation.oci_archive !== 'string') throw new Error('OCI archive output path is missing from the build invocation');
     try {
-      const file = await lstat(invocation.oci_archive);
-      if (!file.isFile() || file.isSymbolicLink()) throw new Error('OCI archive output is not a regular file');
-      const archive = await inspectOciArchiveFile(invocation.oci_archive);
-      const layers = await inspectOciLayerDiffIdsFile(invocation.oci_archive);
+      const sourcePath = invocation.oci_archive_source || invocation.oci_archive;
+      const file = await lstat(sourcePath);
+      if (!file.isFile() || file.isSymbolicLink()) throw new Error('OCI archive build output is not a regular file');
+      const archive = await inspectOciArchiveFile(sourcePath);
+      const layers = await inspectOciLayerDiffIdsFile(sourcePath);
       if (!layers.images.length || layers.images.some((image) => image.os !== 'linux' || image.architecture !== 'amd64')) {
         throw new Error('OCI archive image platform does not match linux/amd64');
+      }
+      let exportedSize = archive.archive_size;
+      let exportedSha256 = archive.archive_sha256;
+      if (invocation.oci_archive_compression === 'gzip') {
+        const compressed = await compressOciArchiveFile(sourcePath, invocation.oci_archive);
+        exportedSize = compressed.archive_size;
+        exportedSha256 = compressed.archive_sha256;
+        await rm(sourcePath, { force: true }).catch(() => {});
       }
       result.oci_archive = invocation.oci_archive;
       result.archive = {
         format: archive.format,
-        archive_size: archive.archive_size,
-        archive_sha256: archive.archive_sha256,
+        compression: invocation.oci_archive_compression || 'none',
+        archive_size: exportedSize,
+        archive_sha256: exportedSha256,
+        ...(invocation.oci_archive_compression === 'gzip' ? {
+          uncompressed_archive_size: archive.archive_size,
+          uncompressed_archive_sha256: archive.archive_sha256,
+        } : {}),
         manifest_count: archive.manifest_count,
         file_count: archive.file_count,
         image_count: layers.image_count,

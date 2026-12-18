@@ -1,0 +1,163 @@
+# syntax=docker/dockerfile:1.7
+ARG GO_BUILDER_IMAGE=golang:1.27.5-alpine3.25@sha256:8880bf9b77fb0f31eaf36b526f5a11eeaa808318e3d54468af6ec8771f2229fb
+FROM ${GO_BUILDER_IMAGE} AS builder
+
+ARG GO_BUILDER_IMAGE
+ARG SPOA_VERSION=v0.4.0
+ARG SPOA_COMMIT=60de9e913d65816d24e37bf6f8d33435a2aeae6c
+ARG SPOA_BUILD_TIMESTAMP=2026-09-24_12:39:09
+ARG GO_VERSION=1.27.5
+ARG CPU_TARGET=generic
+
+ENV CGO_ENABLED=0
+ENV GOOS=linux
+ENV GOARCH=amd64
+ENV GOTOOLCHAIN=local
+
+RUN apk add --no-cache binutils ca-certificates git make
+
+WORKDIR /src
+
+# The named "spoa" BuildKit context is an exact, detached upstream tag checkout.
+COPY --from=spoa / /src/
+COPY runtime/crowdsec-spoa-bouncer.yaml /tmp/crowdsec-spoa-bouncer.yaml
+COPY runtime/haproxy/crowdsec.cfg /tmp/forge-crowdsec.cfg
+
+RUN <<'EOF'
+set -eux
+
+test -s go.mod
+test -s go.sum
+test -s Makefile
+test -s LICENSE
+test "$(go env GOVERSION)" = "go${GO_VERSION}"
+test "$(go env CGO_ENABLED)" = "0"
+test "${SPOA_COMMIT}" = "60de9e913d65816d24e37bf6f8d33435a2aeae6c"
+test "${SPOA_VERSION}" = "v0.4.0"
+
+go mod download
+go mod verify
+
+make test DOCKER_BUILD=1 BUILD_VERSION="${SPOA_VERSION}" BUILD_TIMESTAMP="${SPOA_BUILD_TIMESTAMP}" BUILD_TAG="${SPOA_COMMIT}"
+make build DOCKER_BUILD=1 BUILD_VERSION="${SPOA_VERSION}" BUILD_TIMESTAMP="${SPOA_BUILD_TIMESTAMP}" BUILD_TAG="${SPOA_COMMIT}"
+
+test -x crowdsec-spoa-bouncer
+readelf -h crowdsec-spoa-bouncer >/dev/null
+if readelf -l crowdsec-spoa-bouncer | grep -q INTERP; then
+    echo "CrowdSec SPOA Bouncer unexpectedly requires a dynamic ELF interpreter." >&2
+    exit 1
+fi
+
+go version -m crowdsec-spoa-bouncer > /tmp/crowdsec-spoa-build-info.txt
+grep -Eq 'build[[:space:]]+GOOS=linux' /tmp/crowdsec-spoa-build-info.txt
+grep -Eq 'build[[:space:]]+GOARCH=amd64' /tmp/crowdsec-spoa-build-info.txt
+grep -Eq 'build[[:space:]]+CGO_ENABLED=0' /tmp/crowdsec-spoa-build-info.txt
+
+runtime=/opt/forge/artifacts/runtime
+development=/opt/forge/artifacts/development
+
+install -D -m 0755 crowdsec-spoa-bouncer "${runtime}/usr/local/bin/crowdsec-spoa-bouncer"
+install -D -m 0644 /etc/ssl/certs/ca-certificates.crt "${runtime}/etc/ssl/certs/ca-certificates.crt"
+install -D -m 0644 /tmp/forge-crowdsec.cfg "${runtime}/usr/share/forge/examples/haproxy/crowdsec.cfg"
+
+mkdir -p "${runtime}/usr/lib/crowdsec-haproxy-spoa-bouncer/lua"
+mkdir -p "${runtime}/var/lib/crowdsec-haproxy-spoa-bouncer/html"
+mkdir -p "${runtime}/etc/crowdsec/bouncers"
+mkdir -p "${runtime}/run/atlas/ipc/crowdsec-spoa"
+mkdir -p "${development}"
+mkdir -p /opt/forge/licenses/crowdsec-spoa-bouncer/third-party
+
+cp -a lua/. "${runtime}/usr/lib/crowdsec-haproxy-spoa-bouncer/lua/"
+cp -a templates/. "${runtime}/var/lib/crowdsec-haproxy-spoa-bouncer/html/"
+install -D -m 0644 /tmp/crowdsec-spoa-bouncer.yaml "${runtime}/etc/crowdsec/bouncers/crowdsec-spoa-bouncer.yaml"
+
+install -D -m 0644 go.mod "${development}/go.mod"
+install -D -m 0644 go.sum "${development}/go.sum"
+go list -m all > "${development}/go-modules.txt"
+cp /tmp/crowdsec-spoa-build-info.txt "${development}/build-info.txt"
+printf 'Pinned source checkout: %s\nGo toolchain: %s\nCGO_ENABLED: 0\nTarget: linux/amd64 (generic)\n' "${SPOA_COMMIT}" "${GO_VERSION}" > "${development}/README.txt"
+
+cp LICENSE /opt/forge/licenses/crowdsec-spoa-bouncer/LICENSE
+go list -m -f '{{.Path}}@{{.Version}}|{{.Dir}}' all | while IFS='|' read -r module_id module_dir; do
+    [ -d "${module_dir}" ] || continue
+    module_file="$(printf '%s' "${module_id}" | tr '/@' '__')"
+    for pattern in LICENSE LICENSE.* COPYING COPYING.* NOTICE NOTICE.*; do
+        for license_file in "${module_dir}/"${pattern}; do
+            if [ -f "${license_file}" ]; then
+                cp "${license_file}" "/opt/forge/licenses/crowdsec-spoa-bouncer/third-party/${module_file}-$(basename "${license_file}")"
+            fi
+        done
+    done
+done
+
+# The socket directory is intentionally group-shared with HAProxy (GID 997).
+# The runtime container mounts this path as a writable tmpfs or shared volume.
+chown -R 0:0 "${runtime}/usr/share/forge" "${runtime}/etc/crowdsec" "${runtime}/usr/lib/crowdsec-haproxy-spoa-bouncer" "${runtime}/var/lib/crowdsec-haproxy-spoa-bouncer"
+# Root ownership keeps static product files non-writable by UID 65532 while
+# retaining ordinary directory modes so the Forge artifact exporter can copy
+# the staged tree before it is embedded in the final runtime image.
+chmod -R u=rwX,go=rX "${runtime}/usr/share/forge" "${runtime}/etc/crowdsec" "${runtime}/usr/lib/crowdsec-haproxy-spoa-bouncer" "${runtime}/var/lib/crowdsec-haproxy-spoa-bouncer"
+# The image carries only a mountpoint. The runtime mount supplies GID 997/mode 2770.
+chown 0:0 "${runtime}/run/atlas/ipc/crowdsec-spoa"
+chmod 0755 "${runtime}/run/atlas/ipc/crowdsec-spoa"
+
+go_sum_sha256="$(sha256sum go.sum | cut -d ' ' -f1)"
+printf '{
+  "schemaVersion": 1,
+  "product": "crowdsec-spoa-bouncer",
+  "version": "%s",
+  "source": {"repository": "https://github.com/crowdsecurity/cs-haproxy-spoa-bouncer", "tag": "%s", "commit": "%s", "license": "MIT"},
+  "target": {"platform": "linux/amd64", "cpuTarget": "%s", "architecture": "amd64"},
+  "build": {"goVersion": "%s", "goBuilderImage": "%s", "cgoEnabled": false, "buildTimestamp": "%s", "goSumSha256": "%s", "unitTests": {"command": "make test", "result": "passed"}},
+  "artifactInterfaces": {"runtime": "/opt/forge/artifacts/runtime", "development": "/opt/forge/artifacts/development"},
+  "runtime": {"user": "65532:65532", "defaultListener": "unix:///run/atlas/ipc/crowdsec-spoa/spoa.sock", "tcpListenerEnabledByDefault": false, "prometheusEnabledByDefault": false, "writablePaths": ["/run/atlas/ipc/crowdsec-spoa"]}
+}
+' "${SPOA_VERSION}" "${SPOA_VERSION}" "${SPOA_COMMIT}" "${CPU_TARGET}" "${GO_VERSION}" "${GO_BUILDER_IMAGE}" "${SPOA_BUILD_TIMESTAMP}" "${go_sum_sha256}" > /opt/forge/metadata.json
+EOF
+
+FROM scratch AS artifact
+ARG SPOA_VERSION=v0.4.0
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - CrowdSec HAProxy SPOA Bouncer artifact"
+LABEL org.opencontainers.image.description="Static CrowdSec HAProxy SPOA bouncer and its runtime interface assets"
+LABEL org.opencontainers.image.version="${SPOA_VERSION}"
+LABEL org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="crowdsec-spoa-bouncer"
+LABEL io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/
+
+FROM scratch AS runtime
+ARG SPOA_VERSION=v0.4.0
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory - CrowdSec HAProxy SPOA Bouncer runtime"
+LABEL org.opencontainers.image.description="Non-root static CrowdSec SPOA bouncer using a group-restricted Unix socket by default"
+LABEL org.opencontainers.image.version="${SPOA_VERSION}"
+LABEL org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="crowdsec-spoa-bouncer"
+LABEL io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+
+COPY --from=builder /opt/forge/artifacts/runtime/ /
+COPY --from=builder /opt/forge/metadata.json /usr/share/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /usr/share/licenses/forge/
+
+ENV LOG_LEVEL=info
+ENV CROWDSEC_URL=http://crowdsec:8080/
+ENV CROWDSEC_KEY=
+ENV UPDATE_FREQUENCY=10s
+ENV INSECURE_SKIP_VERIFY=false
+ENV LISTEN_TCP=
+ENV LISTEN_UNIX=/run/atlas/ipc/crowdsec-spoa/spoa.sock
+ENV CHALLENGE_HTTP_LISTEN=
+ENV APPSEC_URL=
+ENV PROMETHEUS_ENABLED=false
+ENV PROMETHEUS_ADDR=127.0.0.1
+ENV PROMETHEUS_PORT=6060
+ENV TMPDIR=/tmp
+
+USER 65532:65532
+WORKDIR /
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/crowdsec-spoa-bouncer"]
+CMD ["-c", "/etc/crowdsec/bouncers/crowdsec-spoa-bouncer.yaml"]

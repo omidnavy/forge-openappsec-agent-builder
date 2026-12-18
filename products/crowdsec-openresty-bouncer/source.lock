@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "product": "crowdsec-openresty-bouncer",
+  "version": "1.2.5",
+  "source": {
+    "repository": "https://github.com/crowdsecurity/cs-openresty-bouncer",
+    "branch": "main",
+    "commit": "8a35c8d95f146db0b0abcd71aeeaf87d69503ef2",
+    "license": "MIT"
+  },
+  "luaBouncer": {
+    "repository": "https://github.com/crowdsecurity/lua-cs-bouncer",
+    "tag": "v1.0.19",
+    "commit": "ec94d512927cf70be865686e4eb928d128189633",
+    "license": "MIT"
+  },
+  "luaRestyHttp": {
+    "repository": "https://github.com/ledgetech/lua-resty-http",
+    "tag": "v0.18.0",
+    "commit": "03995ff9a08194d48d446ed2fa099cd6de38fbef",
+    "license": "BSD-2-Clause",
+    "vendoredInBouncerSource": true
+  },
+  "runtime": {
+    "product": "apisix-runtime",
+    "version": "1.4.3",
+    "openrestyRepository": "https://github.com/openresty/openresty",
+    "openrestyVersion": "1.31.8.1",
+    "openrestyCommit": "265baf62de60397452f306d61b168ab2c1809d41",
+    "runtimeReleaseRepository": "https://github.com/api7/apisix-build-tools",
+    "runtimeReleaseTag": "apisix-runtime/1.4.3",
+    "runtimeReleaseCommit": "a582dc4dd467732119f35a05a5ee40b406897b98",
+    "nginxCoreVersion": "1.31.9"
+  },
+  "build": {
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "debianSnapshot": "20261209T000000Z",
+    "nativeCompilation": false,
+    "testMode": "live LAPI mock over OpenResty cosockets"
+  },
+  "configuration": {
+    "defaultEnabled": false,
+    "apiUrl": "",
+    "apiKey": "",
+    "generatedCredentials": false,
+    "appsecIntegrationEnabled": false
+  }
+}

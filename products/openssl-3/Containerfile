@@ -1,0 +1,93 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG OPENSSL_VERSION=3.5.10
+ARG OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+ARG OPENSSL_SOURCE_URL=https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz
+ARG CPU_TARGET=generic
+ARG BUILD_JOBS=4
+ARG RUN_TESTS=1
+ARG RUN_FULL_TESTS=0
+ARG BASE_CFLAGS="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/openssl=."
+ARG BASE_LDFLAGS="-Wl,-z,relro -Wl,-z,now -Wl,-O1 -Wl,--as-needed"
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -euxo pipefail; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends build-essential ca-certificates curl patch passwd perl util-linux; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /usr/src
+COPY patches/openssl-3.5.5-sess_set_get_cb_yield.patch /patches/openssl-3.5.5-sess_set_get_cb_yield.patch
+
+RUN set -eux; \
+    case "${CPU_TARGET}" in generic) cpu_flags="-march=x86-64 -mtune=generic" ;; *) echo "Unsupported CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; esac; \
+    case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
+    curl --fail --location --retry 3 --output "openssl-${OPENSSL_VERSION}.tar.gz" "${OPENSSL_SOURCE_URL}"; \
+    printf '%s  %s\n' "${OPENSSL_SHA256}" "openssl-${OPENSSL_VERSION}.tar.gz" | sha256sum --check --status; \
+    mkdir -p /usr/src/openssl; \
+    tar --extract --gzip --file "openssl-${OPENSSL_VERSION}.tar.gz" --directory /usr/src/openssl --strip-components=1; \
+    cd /usr/src/openssl; \
+    patch --forward --batch -p1 < /patches/openssl-3.5.5-sess_set_get_cb_yield.patch; \
+    export CFLAGS="${BASE_CFLAGS} ${cpu_flags}"; \
+    export LDFLAGS="${BASE_LDFLAGS} -Wl,-rpath,/usr/local/openresty/openssl3/lib"; \
+    ./config shared no-comp enable-ktls --prefix=/usr/local/openresty/openssl3 --openssldir=/usr/local/openresty/openssl3/ssl --libdir=lib --with-rand-seed=os; \
+    if ! make -j"${BUILD_JOBS}" > /tmp/openssl-build.log 2>&1; then tail -n 160 /tmp/openssl-build.log >&2; exit 1; fi; \
+    if [ "${RUN_TESTS}" = "1" ]; then \
+      mkdir -p /home/forge-test; \
+      useradd --uid 10001 --no-create-home --home-dir /home/forge-test --shell /usr/sbin/nologin forge-test; \
+      chown -R forge-test:forge-test /usr/src/openssl /home/forge-test; \
+      if [ "${RUN_FULL_TESTS}" = "1" ]; then \
+        if ! runuser -u forge-test -- env HOME=/home/forge-test make -C /usr/src/openssl HARNESS_JOBS="${BUILD_JOBS}" VFP=1 test 2>&1 | tee /tmp/openssl-test.log; then tail -n 240 /tmp/openssl-test.log >&2; exit 1; fi; \
+      else \
+        if ! runuser -u forge-test -- env HOME=/home/forge-test make -C /usr/src/openssl HARNESS_JOBS="${BUILD_JOBS}" VFP=1 TESTS='test_evp test_genpkey test_pkey test_x509 test_sslapi test_membio' test 2>&1 | tee /tmp/openssl-test.log; then tail -n 240 /tmp/openssl-test.log >&2; exit 1; fi; \
+      fi; \
+    fi; \
+    stage=/opt/forge/stage; development=/opt/forge/artifacts/development; runtime=/opt/forge/artifacts/runtime; \
+    make install_sw install_ssldirs DESTDIR="${stage}"; \
+    mkdir -p "${development}/usr/local/openresty/openssl3/lib" "${runtime}/usr/local/openresty/openssl3/lib" "${runtime}/usr/local/openresty/openssl3/ssl" "${development}/usr/local/openresty/openssl3/bin" /opt/forge/licenses/openssl; \
+    cp -a "${stage}/usr/local/openresty/openssl3/include" "${development}/usr/local/openresty/openssl3/"; \
+    cp -a "${stage}/usr/local/openresty/openssl3/lib" "${development}/usr/local/openresty/openssl3/"; \
+    rm -f "${development}/usr/local/openresty/openssl3/lib"/libcrypto.a "${development}/usr/local/openresty/openssl3/lib"/libssl.a; \
+    cp -a "${stage}/usr/local/openresty/openssl3/lib"/libcrypto.so* "${runtime}/usr/local/openresty/openssl3/lib/"; \
+    cp -a "${stage}/usr/local/openresty/openssl3/lib"/libssl.so* "${runtime}/usr/local/openresty/openssl3/lib/"; \
+    if [ -d "${stage}/usr/local/openresty/openssl3/lib/ossl-modules" ]; then cp -a "${stage}/usr/local/openresty/openssl3/lib/ossl-modules" "${runtime}/usr/local/openresty/openssl3/lib/"; fi; \
+    mkdir -p "${runtime}/usr/local/openresty/openssl3/ssl" "${development}/usr/local/openresty/openssl3/bin"; \
+    cp -a "${stage}/usr/local/openresty/openssl3/ssl/." "${runtime}/usr/local/openresty/openssl3/ssl/"; \
+    cp -a "${stage}/usr/local/openresty/openssl3/bin/openssl" "${development}/usr/local/openresty/openssl3/bin/openssl"; \
+    crypto_so="${runtime}/usr/local/openresty/openssl3/lib/libcrypto.so.3"; \
+    ssl_so="${runtime}/usr/local/openresty/openssl3/lib/libssl.so.3"; \
+    test -s "${crypto_so}" && test -s "${ssl_so}"; \
+    readelf -d "${crypto_so}" | grep -q 'SONAME.*libcrypto.so.3'; \
+    readelf -d "${ssl_so}" | grep -q 'SONAME.*libssl.so.3'; \
+    if readelf -d "${crypto_so}" "${ssl_so}" | grep -q 'NEEDED.*libz'; then echo "OpenSSL must not inherit a system zlib dependency." >&2; exit 1; fi; \
+    LD_LIBRARY_PATH="${runtime}/usr/local/openresty/openssl3/lib" ldd -r "${ssl_so}"; \
+    install -m 0644 /usr/src/openssl/LICENSE.txt /opt/forge/licenses/openssl/LICENSE.txt; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    if [ "${RUN_TESTS}" = "1" ]; then tests_run=true; if [ "${RUN_FULL_TESTS}" = "1" ]; then tests_mode=full; else tests_mode=focused; fi; else tests_run=false; tests_mode=disabled; fi; \
+    printf '{\n  "schemaVersion": 1,\n  "product": "openssl-3",\n  "version": "%s",\n  "source": {"url": "%s", "sha256": "%s", "commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca"},\n  "target": {"architecture": "%s", "cpuTarget": "%s"},\n  "compatibility": {"openresty": "1.31.8.1", "patch": "openssl-3.5.5-sess_set_get_cb_yield.patch"},\n  "features": {"shared": true, "static": false, "compression": false, "ktls": true},\n  "artifactInterfaces": {"development": "/opt/forge/artifacts/development", "runtime": "/opt/forge/artifacts/runtime"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "cflags": "%s", "ldflags": "%s", "testsRun": %s, "testsMode": "%s", "testUser": "uid:10001", "testJobs": %s}\n}\n' \
+      "${OPENSSL_VERSION}" "${OPENSSL_SOURCE_URL}" "${OPENSSL_SHA256}" "$(dpkg --print-architecture)" "${CPU_TARGET}" \
+      "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler}" "${BASE_CFLAGS} ${cpu_flags}" "${BASE_LDFLAGS}" "${tests_run}" "${tests_mode}" "${BUILD_JOBS}" \
+      > /opt/forge/metadata.json
+
+FROM scratch AS artifact
+ARG OPENSSL_VERSION=3.5.10
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - OpenSSL 3 provider" \
+      org.opencontainers.image.description="OpenResty-compatible OpenSSL 3.5.10 shared-library artifact" \
+      org.opencontainers.image.version="${OPENSSL_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="openssl-3" io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

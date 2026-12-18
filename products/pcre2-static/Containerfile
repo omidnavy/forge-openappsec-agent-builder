@@ -1,0 +1,123 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG PCRE2_VERSION=10.49
+ARG PCRE2_SHA256=53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384
+ARG PCRE2_SOURCE_URL=
+ARG CPU_TARGET=generic
+ARG CPU_CFLAGS=
+ARG BASE_CFLAGS="-O3 -pipe -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/pcre2=."
+ARG CFLAGS_EXTRA=
+ARG BASE_LDFLAGS=
+ARG LDFLAGS_EXTRA=
+ARG PCRE2_ENABLE_JIT=yes
+ARG BUILD_JOBS=1
+ARG RUN_TESTS=1
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        bzip2 \
+        ca-certificates \
+        curl; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /usr/src
+COPY sources/ /sources/
+
+RUN set -eux; \
+    case "${PCRE2_VERSION}" in \
+        ''|*[!0-9.]*) echo "Invalid PCRE2_VERSION: ${PCRE2_VERSION}" >&2; exit 64 ;; \
+    esac; \
+    case "${CPU_TARGET}" in \
+        ''|*[!A-Za-z0-9._+-]*) echo "Invalid CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; \
+    esac; \
+    case "${BUILD_JOBS}" in \
+        ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; \
+    esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
+    case "${PCRE2_ENABLE_JIT}" in yes|no|auto) ;; *) echo "PCRE2_ENABLE_JIT must be yes, no, or auto" >&2; exit 64 ;; esac; \
+    archive="/sources/pcre2-${PCRE2_VERSION}.tar.bz2"; \
+    source_url="${PCRE2_SOURCE_URL}"; \
+    if [ -z "${source_url}" ]; then \
+        source_url="https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${PCRE2_VERSION}/pcre2-${PCRE2_VERSION}.tar.bz2"; \
+    fi; \
+    if [ ! -f "${archive}" ]; then \
+        curl --fail --location --retry 3 --output "${archive}.download" "${source_url}"; \
+        mv "${archive}.download" "${archive}"; \
+    fi; \
+    printf '%s  %s\n' "${PCRE2_SHA256}" "${archive}" | sha256sum --check --status; \
+    mkdir -p /usr/src/pcre2; \
+    tar --extract --bzip2 --file "${archive}" --directory /usr/src/pcre2 --strip-components=1; \
+    multiarch="$(gcc -print-multiarch)"; \
+    host_triple="$(gcc -dumpmachine)"; \
+    test -n "${multiarch}"; \
+    export CFLAGS="${BASE_CFLAGS} ${CPU_CFLAGS} ${CFLAGS_EXTRA}"; \
+    export LDFLAGS="${BASE_LDFLAGS} ${LDFLAGS_EXTRA}"; \
+    cd /usr/src/pcre2; \
+    jit_option="--enable-jit"; \
+    if [ "${PCRE2_ENABLE_JIT}" = "no" ]; then jit_option="--disable-jit"; fi; \
+    if [ "${PCRE2_ENABLE_JIT}" = "auto" ]; then jit_option="--enable-jit=auto"; fi; \
+    ./configure \
+        --prefix=/usr \
+        --libdir="/usr/lib/${multiarch}" \
+        --disable-shared \
+        --enable-static \
+        "${jit_option}"; \
+    make -j"${BUILD_JOBS}"; \
+    if [ "${RUN_TESTS}" = "1" ]; then make check; fi; \
+    stage=/opt/forge/stage; \
+    development=/opt/forge/artifacts/development; \
+    runtime=/opt/forge/artifacts/runtime; \
+    libdir="/usr/lib/${multiarch}"; \
+    make install DESTDIR="${stage}"; \
+    mkdir -p "${development}/usr/include" "${development}${libdir}/pkgconfig" \
+             "${development}/usr/bin" "${runtime}" /opt/forge/licenses/pcre2; \
+    install -m 0644 "${stage}/usr/include/pcre2.h" "${development}/usr/include/pcre2.h"; \
+    install -m 0644 "${stage}/usr/include/pcre2posix.h" "${development}/usr/include/pcre2posix.h"; \
+    install -m 0644 "${stage}${libdir}/libpcre2-8.a" "${development}${libdir}/libpcre2-8.a"; \
+    install -m 0644 "${stage}${libdir}/libpcre2-posix.a" "${development}${libdir}/libpcre2-posix.a"; \
+    install -m 0644 "${stage}${libdir}/pkgconfig/libpcre2-8.pc" "${development}${libdir}/pkgconfig/libpcre2-8.pc"; \
+    install -m 0755 "${stage}/usr/bin/pcre2-config" "${development}/usr/bin/pcre2-config"; \
+    install -m 0644 /usr/src/pcre2/LICENCE.md /opt/forge/licenses/pcre2/LICENCE.md; \
+    install -m 0644 /usr/src/pcre2/COPYING /opt/forge/licenses/pcre2/COPYING; \
+    jit_enabled=false; \
+    if grep -q '^#define SUPPORT_JIT' /usr/src/pcre2/src/config.h; then jit_enabled=true; fi; \
+    if [ "${PCRE2_ENABLE_JIT}" = "yes" ] && [ "${jit_enabled}" != "true" ]; then \
+        echo "PCRE2 JIT was requested but the configured build does not define SUPPORT_JIT" >&2; exit 1; \
+    fi; \
+    json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\\"/g'; }; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    cflags_json="$(json_escape "${CFLAGS}")"; \
+    ldflags_json="$(json_escape "${LDFLAGS}")"; \
+    compiler_json="$(json_escape "${compiler}")"; \
+    source_url_json="$(json_escape "${source_url}")"; \
+    printf '{\n  "schemaVersion": 1,\n  "product": "pcre2-static",\n  "version": "%s",\n  "source": {"url": "%s", "sha256": "%s"},\n  "target": {"architecture": "%s", "gnuTriplet": "%s", "cpuTarget": "%s"},\n  "features": {"8bit": true, "16bit": false, "32bit": false, "static": true, "shared": false, "jit": %s},\n  "artifactInterfaces": {"development": "/opt/forge/artifacts/development", "runtime": "/opt/forge/artifacts/runtime"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "cflags": "%s", "ldflags": "%s", "testsRun": %s}\n}\n' \
+        "${PCRE2_VERSION}" "${source_url_json}" "${PCRE2_SHA256}" \
+        "$(dpkg --print-architecture)" "${host_triple}" "${CPU_TARGET}" "${jit_enabled}" \
+        "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler_json}" "${cflags_json}" "${ldflags_json}" "${RUN_TESTS}" \
+        > /opt/forge/metadata.json
+
+FROM scratch AS artifact
+ARG PCRE2_VERSION=10.49
+ARG CPU_TARGET=generic
+ARG PCRE2_ENABLE_JIT=yes
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - PCRE2 artifact" \
+      org.opencontainers.image.description="Reusable static PCRE2 development artifact provider" \
+      org.opencontainers.image.version="${PCRE2_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="pcre2-static" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}" \
+      io.system-atlas-factory.pcre2-jit="${PCRE2_ENABLE_JIT}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

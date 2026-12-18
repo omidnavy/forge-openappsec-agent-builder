@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCpuProfile, getGoTargetEnvironment, listCpuProfiles, probeCompilerTarget, resolveCpuProfile, resolveToolchainTarget } from '../src/cpu-profiles.js';
+import { getCpuProfile, getGoTargetEnvironment, listCpuProfiles, resolveToolchainTarget } from '../src/cpu-profiles.js';
 
 test('catalogue exposes a single x86-64 baseline and ordered ISA-level profiles', () => {
   const profiles = listCpuProfiles();
@@ -20,15 +20,10 @@ test('catalogue exposes a single x86-64 baseline and ordered ISA-level profiles'
   assert.deepEqual(profiles[0].minimum_features, ['cmov', 'cx8', 'fpu', 'fxsr', 'mmx', 'sse', 'sse2']);
 });
 
-test('generic aliases and unknown hardware resolve conservatively to the baseline', () => {
+test('generic aliases resolve explicitly to the portable baseline', () => {
   assert.equal(getCpuProfile('baseline').id, 'generic');
   assert.equal(getCpuProfile('x86-64-v1').id, 'generic');
-  assert.equal(resolveCpuProfile('unlisted-cpu').id, 'generic');
-  assert.equal(resolveCpuProfile('unknown').id, 'generic');
-  assert.equal(resolveCpuProfile(null).id, 'generic');
-  assert.equal(resolveCpuProfile('znver6').id, 'znver6');
-  assert.equal(resolveCpuProfile('raptorlake').id, 'alderlake');
-  assert.equal(resolveCpuProfile('wildcatlake').id, 'pantherlake');
+  assert.throws(() => getCpuProfile('unlisted-cpu'), /Unknown CPU profile/);
 });
 
 test('every profile declares GCC, Clang, Rust and Go mappings', () => {
@@ -49,10 +44,6 @@ test('Go mappings use GOAMD64 levels and document the lack of microarchitecture 
 test('unknown profiles and unsupported toolchain mappings fail explicitly', () => {
   assert.throws(() => getCpuProfile('native'), /Unknown CPU profile/);
   assert.throws(() => resolveToolchainTarget('generic', 'msvc'), /no declared msvc mapping/);
-});
-
-test('compiler probe rejects toolchains without an executable probe adapter', () => {
-  assert.throws(() => probeCompilerTarget('generic', 'go'), /not implemented for go/);
 });
 
 test('higher x86-64 ISA levels retain every lower-level runtime requirement', () => {

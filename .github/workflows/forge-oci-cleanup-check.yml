@@ -82,14 +82,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --input-type=module <<'NODE'
+          matrix_root="$RUNNER_TEMP/forge-reference-contexts"
+          FORGE_MATRIX_ROOT="$matrix_root" node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
           import { execFileSync } from 'node:child_process';
-          import { access, readFile, readdir, rm } from 'node:fs/promises';
+          import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
           import { join } from 'node:path';
-          import { tmpdir } from 'node:os';
-          import { mkdtemp } from 'node:fs/promises';
+
+          const matrixRoot = process.env.FORGE_MATRIX_ROOT;
+          assert.ok(matrixRoot, 'FORGE_MATRIX_ROOT is required');
+          await rm(matrixRoot, { recursive: true, force: true });
+          await mkdir(matrixRoot, { recursive: true });
 
           const catalogue = JSON.parse(await readFile('forge-app/data/cpu-profiles.json', 'utf8'));
           const profiles = catalogue.profiles.map((profile) => profile.id);
@@ -118,54 +122,60 @@ jobs:
           const acceptedProfiles = [];
 
           for (const profile of profiles) {
-            const temporaryRoot = await mkdtemp(join(tmpdir(), 'forge-profile-matrix-'));
-            try {
-              const output = join(temporaryRoot, 'generated');
-              const stdout = execFileSync(process.execPath, [
-                'forge-app/src/cli.js',
-                'generate',
-                '--cpu-profile',
-                profile,
-                '--output',
-                output,
-              ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-              const summary = JSON.parse(stdout);
-              assert.equal(summary.cpu_profile, profile);
-              assert.deepEqual(summary.skipped_invalid, [], profile + ': invalid references');
-              assert.deepEqual(summary.skipped_without_containerfile, skippedWithoutContainerfile);
-              assert.deepEqual(summary.generated.map((item) => item.product), expected, profile);
-              assert.equal(summary.total, expected.length, profile);
+            const output = join(matrixRoot, profile);
+            const stdout = execFileSync(process.execPath, [
+              'forge-app/src/cli.js',
+              'generate',
+              '--cpu-profile',
+              profile,
+              '--output',
+              output,
+            ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+            const summary = JSON.parse(stdout);
+            assert.equal(summary.cpu_profile, profile);
+            assert.deepEqual(summary.skipped_invalid, [], profile + ': invalid references');
+            assert.deepEqual(summary.skipped_without_containerfile, skippedWithoutContainerfile);
+            assert.deepEqual(summary.generated.map((item) => item.product), expected, profile);
+            assert.equal(summary.total, expected.length, profile);
 
-              for (const item of summary.generated) {
-                const containerfile = await readFile(item.containerfile);
-                const metadata = JSON.parse(await readFile(item.metadata_file, 'utf8'));
-                assert.equal(metadata.product, item.product, profile + '/' + item.product);
-                assert.equal(metadata.cpu_profile, profile, profile + '/' + item.product);
-                assert.equal(
-                  metadata.generated_containerfile_sha256,
-                  createHash('sha256').update(containerfile).digest('hex'),
-                  profile + '/' + item.product + ': generated Containerfile hash',
-                );
-              }
-
-              generatedContexts += summary.total;
-              acceptedProfiles.push(profile);
-              process.stdout.write(profile + ': verified ' + summary.total + ' references\\n');
-            } finally {
-              await rm(temporaryRoot, { recursive: true, force: true });
+            for (const item of summary.generated) {
+              const containerfile = await readFile(item.containerfile);
+              const metadata = JSON.parse(await readFile(item.metadata_file, 'utf8'));
+              assert.equal(metadata.product, item.product, profile + '/' + item.product);
+              assert.equal(metadata.cpu_profile, profile, profile + '/' + item.product);
+              assert.equal(
+                metadata.generated_containerfile_sha256,
+                createHash('sha256').update(containerfile).digest('hex'),
+                profile + '/' + item.product + ': generated Containerfile hash',
+              );
             }
+
+            generatedContexts += summary.total;
+            acceptedProfiles.push(profile);
+            process.stdout.write(profile + ': verified ' + summary.total + ' references\\n');
           }
 
           assert.equal(generatedContexts, profiles.length * expected.length);
-          console.log(JSON.stringify({
-            status: 'verified',
-            cpu_profiles: acceptedProfiles.length,
-            products: expected.length,
+          const manifest = {
+            schema_version: 1,
+            source_repository: process.env.GITHUB_REPOSITORY,
+            source_commit: process.env.GITHUB_SHA,
+            cpu_profiles: acceptedProfiles,
+            products: expected,
+            cpu_profile_count: acceptedProfiles.length,
+            product_count: expected.length,
             generated_contexts: generatedContexts,
             skipped_invalid: 0,
             skipped_without_containerfile: skippedWithoutContainerfile,
-          }, null, 2));
+          };
+          await writeFile(join(matrixRoot, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\\n');
+          console.log(JSON.stringify({ status: 'verified', ...manifest }, null, 2));
           NODE
+
+          archive="$RUNNER_TEMP/forge-reference-contexts-23x34.tar.gz"
+          tar --create --gzip --file "$archive" --directory "$matrix_root" .
+          sha256sum "$archive" > "$archive.sha256"
+          du -h "$archive"
 
       - name: Install Podman
         run: |
@@ -350,4 +360,12 @@ jobs:
           assert.equal(rootfs.images[0].captured_files['/supplement.txt'], 'podman-local-context-ok\n');
           process.stdout.write('Podman named image/local contexts and verified OCI archive passed.\n');
           NODE
-
+      - name: Upload complete 23-product by 34-profile generated context bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-reference-contexts-23x34
+          path: |
+            ${{ runner.temp }}/forge-reference-contexts-23x34.tar.gz
+            ${{ runner.temp }}/forge-reference-contexts-23x34.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14

@@ -504,7 +504,19 @@ jobs:
             local source_id remote_id
             source_id="$(docker image inspect --format '{{.Id}}' "$source")"
             docker tag "$source" "$remote"
-            docker push "$remote"
+            pushed=0
+            for attempt in $(seq 1 5); do
+              if docker push "$remote"; then
+                pushed=1
+                break
+              fi
+              echo "GHCR push failed for $remote (attempt $attempt/5); retrying in 5 seconds." >&2
+              sleep 5
+            done
+            test "$pushed" = 1 || {
+              echo "GHCR push failed after five attempts: $remote" >&2
+              return 1
+            }
             if [ "$remote_pull_checked" = "0" ]; then
               docker logout ghcr.io
               if docker pull "$remote"; then

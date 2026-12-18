@@ -78,12 +78,166 @@ jobs:
           }, null, 2));
           NODE
 
+      - name: Generate every current reference with the Haswell profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/forge-all-reference-contexts-haswell"
+          result="$RUNNER_TEMP/forge-all-reference-generation-haswell.json"
+          node forge-app/src/cli.js generate --cpu-profile haswell --output "$output" > "$result"
+          RESULT="$result" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { access, readFile, readdir } from 'node:fs/promises';
+          import { join } from 'node:path';
+
+          const summary = JSON.parse(await readFile(process.env.RESULT, 'utf8'));
+          assert.equal(summary.cpu_profile, 'haswell');
+          assert.deepEqual(summary.skipped_invalid, []);
+          const expected = [];
+          const productDirectories = [];
+          for (const entry of await readdir('products', { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            productDirectories.push(entry.name);
+            try {
+              await access(join('products', entry.name, 'Containerfile'));
+              expected.push(entry.name);
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+          }
+          expected.sort((a, b) => a.localeCompare(b));
+          const skippedWithoutContainerfile = productDirectories
+            .filter((name) => !expected.includes(name))
+            .sort((a, b) => a.localeCompare(b));
+          assert.deepEqual(summary.generated.map((item) => item.product), expected);
+          assert.deepEqual(summary.skipped_without_containerfile, skippedWithoutContainerfile);
+          assert.equal(summary.total, expected.length);
+          for (const item of summary.generated) {
+            const containerfile = await readFile(item.containerfile);
+            const metadata = JSON.parse(await readFile(item.metadata_file, 'utf8'));
+            assert.equal(metadata.product, item.product);
+            assert.equal(metadata.cpu_profile, 'haswell');
+            assert.equal(metadata.generated_containerfile_sha256,
+              createHash('sha256').update(containerfile).digest('hex'));
+          }
+          console.log(JSON.stringify({
+            status: 'verified',
+            cpu_profile: summary.cpu_profile,
+            generated_products: summary.total,
+            skipped_invalid: summary.skipped_invalid,
+          }, null, 2));
+          NODE
+
       - name: Install Podman
         run: |
           sudo apt-get update
           sudo apt-get install -y podman
           podman --version
           podman info --format '{{.Host.Security.Rootless}}'
+
+      - name: Build a real Haswell-profile zlib image through Forge
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/forge-zlib-haswell"
+          archive="$RUNNER_TEMP/forge-zlib-haswell.oci.tar.gz"
+          raw_archive="$RUNNER_TEMP/forge-zlib-haswell.oci.tar"
+          result="$RUNNER_TEMP/forge-zlib-haswell-build.json"
+
+          grep -qw avx2 /proc/cpuinfo
+
+          node forge-app/src/cli.js generate \
+            --product zlib-shared \
+            --cpu-profile haswell \
+            --output "$output"
+
+          OUTPUT="$output" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+
+          const root = process.env.OUTPUT;
+          const containerfile = await readFile(root + '/Containerfile', 'utf8');
+          const metadata = JSON.parse(await readFile(root + '.forge-generation.json', 'utf8'));
+          assert.match(containerfile, /^ARG CPU_TARGET=haswell$/m);
+          assert.match(containerfile, /^ARG CPU_CFLAGS="-march=haswell -mtune=haswell"$/m);
+          assert.equal(metadata.product, 'zlib-shared');
+          assert.equal(metadata.cpu_profile, 'haswell');
+          assert.ok(metadata.changed_files.some((file) => file.path === 'Containerfile'));
+          NODE
+
+          node forge-app/src/cli.js image \
+            --engine podman \
+            --context "$output" \
+            --tag localhost/forge/zlib-shared:1.4-haswell \
+            --platform linux/amd64 \
+            --build-arg BUILD_JOBS=2 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$archive" \
+            > "$result"
+
+          ARCHIVE="$archive" RAW_ARCHIVE="$raw_archive" RESULT="$result" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createReadStream, createWriteStream } from 'node:fs';
+          import { readFile } from 'node:fs/promises';
+          import { createGunzip } from 'node:zlib';
+          import { pipeline } from 'node:stream/promises';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = JSON.parse(await readFile(process.env.RESULT, 'utf8'));
+          assert.equal(result.status, 'built');
+          assert.equal(result.engine, 'podman');
+          assert.equal(result.output_mode, 'oci-archive');
+          assert.equal(result.archive.compression, 'gzip');
+          assert.equal(result.archive.image_count, 1);
+          assert.ok(result.archive.verified_layer_count >= 1);
+
+          await pipeline(
+            createReadStream(process.env.ARCHIVE),
+            createGunzip(),
+            createWriteStream(process.env.RAW_ARCHIVE, { flags: 'wx', mode: 0o600 }),
+          );
+
+          const rootfs = await inspectOciRootfsFile(process.env.RAW_ARCHIVE, {
+            requiredPaths: [
+              'opt/forge/metadata.json',
+              'opt/forge/source.lock',
+              'opt/forge/artifacts/development/usr/local/openresty/zlib/include/zlib.h',
+              'opt/forge/artifacts/runtime/usr/local/openresty/zlib/lib/libz.so.1',
+            ],
+            requiredSonames: ['libz.so.1'],
+          }, {
+            captureFiles: {
+              'opt/forge/metadata.json': 32768,
+            },
+          });
+          assert.equal(rootfs.image_count, 1);
+          assert.equal(rootfs.images[0].os, 'linux');
+          assert.equal(rootfs.images[0].architecture, 'amd64');
+          assert.equal(rootfs.images[0].requirements.valid, true);
+          const metadata = JSON.parse(rootfs.images[0].captured_files['opt/forge/metadata.json']);
+          assert.equal(metadata.product, 'zlib-shared');
+          assert.equal(metadata.version, '1.4');
+          assert.equal(metadata.build.testsRun, true);
+          assert.equal(metadata.build.cpuTarget, 'haswell');
+          assert.equal(metadata.forgeBuild.cpuProfile, 'haswell');
+          assert.ok(metadata.forgeBuild.cpuCompilerArgs.includes('-march=haswell'));
+          assert.ok(metadata.forgeBuild.cpuCompilerArgs.includes('-mtune=haswell'));
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            cpu_profile: metadata.forgeBuild.cpuProfile,
+            compiler_args: metadata.forgeBuild.cpuCompilerArgs,
+            tests_run: metadata.build.testsRun,
+            archive_compression: result.archive.compression,
+            verified_layers: rootfs.verified_layer_count,
+            rootfs_entries: rootfs.images[0].rootfs_entry_count,
+            sonames: rootfs.images[0].requirements.sonames,
+          }, null, 2));
+          NODE
+
+          echo "- Forge built zlib-shared 1.4 with the real Haswell profile; upstream tests passed and the gzip OCI metadata confirms -march=haswell and -mtune=haswell." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Exercise Forge Podman build contexts and verified OCI archive
         shell: bash

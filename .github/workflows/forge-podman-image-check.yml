@@ -51,8 +51,11 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { randomBytes } from 'node:crypto';
+          import { createReadStream, createWriteStream } from 'node:fs';
           import { mkdtemp, rm } from 'node:fs/promises';
           import { join } from 'node:path';
+          import { createGunzip } from 'node:zlib';
+          import { pipeline } from 'node:stream/promises';
           import { tmpdir } from 'node:os';
           import { startForgeApiServer } from './forge-app/src/api-server.js';
           import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
@@ -96,8 +99,19 @@ jobs:
             const archive = payload.image.oci_archive;
             assert.equal(typeof archive, 'string');
             assert.ok(archive.startsWith(workspace));
+            assert.ok(archive.endsWith('.oci.tar.gz'));
+            assert.equal(payload.image.archive.compression, 'gzip');
 
-            const result = await inspectOciRootfsFile(archive, {
+            // Forge verifies the raw OCI layout before gzip; decompress only for
+            // this independent merged-rootfs inspection.
+            const rawArchive = join(root, 'zlib-shared.oci.tar');
+            await pipeline(
+              createReadStream(archive),
+              createGunzip(),
+              createWriteStream(rawArchive, { flags: 'wx', mode: 0o600 }),
+            );
+
+            const result = await inspectOciRootfsFile(rawArchive, {
               requiredPaths: [
                 'opt/forge/metadata.json',
                 'opt/forge/artifacts/development/usr/local/openresty/zlib/include/zlib.h',
@@ -146,7 +160,7 @@ jobs:
             await rm(root, { recursive: true, force: true });
           }
           NODE
-          echo "- The authenticated loopback API built the pinned zlib-shared 1.4 reference with its default Podman engine and exported a verified OCI archive." >> "$GITHUB_STEP_SUMMARY"
+          echo "- The authenticated loopback API built the pinned zlib-shared 1.4 reference with default Podman and exported a verified gzip-compressed OCI .tar.gz; the workflow decompressed it for independent rootfs inspection." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and verify a Forge OCI image with the default engine
         shell: bash

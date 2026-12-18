@@ -201,7 +201,7 @@ jobs:
         run: |
           set -euo pipefail
           docker pull "$IMAGE"
-          container_id="$(docker create "$IMAGE")"
+          container_id="$(docker create "$IMAGE" /bin/true)"
           verify="$RUNNER_TEMP/forge-private-package-verify"
           mkdir -p "$verify"
           cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }

@@ -117,7 +117,7 @@ jobs:
               *) echo "Unexpected installer launcher for $package" >&2; exit 1 ;;
             esac
           done
-          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6bdf51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "APISIX"' "$out/metadata.json" >/dev/null
+          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6b6df51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "APISIX"' "$out/metadata.json" >/dev/null
           jq -e '.runtime.containerUser == "0:0" and .runtime.entrypoint == "/cp-nano-agent" and .runtime.defaultArguments == ["--standalone"] and (.runtime.packages | index("liblzf1") != null)' "$out/metadata.json" >/dev/null
           jq -e '.runtime.ipc.hostIpcRequiredByUpstream == true and .runtime.ipc.hostIpcRequiredForForgeCandidate == null and (.runtime.ipc.validation | contains("host-IPC baseline passed"))' "$out/metadata.json" >/dev/null
           patch_sha="$(jq -er '.build.sourcePatches[0].sha256' "$out/metadata.json")"

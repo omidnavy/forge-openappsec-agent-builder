@@ -18,7 +18,7 @@ jobs:
   podman-default-image:
     name: Build and verify an OCI image with rootless Podman
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -499,6 +499,170 @@ jobs:
           {
             echo "- Forge generated and built the pinned zlib-shared 1.4 product with the generic CPU profile using the default Podman engine."
             echo "- The zlib upstream test suite completed inside the build; Forge verified product metadata, headers, pkg-config interface, and OCI layers."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate and build APISIX Runtime with Forge provider contexts
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          provider_root="$RUNNER_TEMP/apisix-runtime-provider-contexts"
+          mkdir -p "$provider_root/openssl/artifacts" "$provider_root/openssl/licenses"
+          mkdir -p "$provider_root/pcre2/artifacts" "$provider_root/pcre2/licenses"
+
+          export_provider() {
+            local image="$1"
+            local archive="$2"
+            local destination="$3"
+            local container_id
+
+            podman load --input "$archive"
+            podman image exists "$image"
+            container_id="$(podman create "$image" /bin/true)"
+            if ! podman cp "$container_id:/opt/forge/artifacts/." "$destination/artifacts/"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            if ! podman cp "$container_id:/opt/forge/metadata.json" "$destination/metadata.json"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            if ! podman cp "$container_id:/opt/forge/licenses/." "$destination/licenses/"; then
+              podman rm -f "$container_id" >/dev/null
+              return 1
+            fi
+            podman rm "$container_id" >/dev/null
+          }
+
+          export_provider \
+            localhost/forge/openssl-3:3.5.10-generic \
+            "$RUNNER_TEMP/forge-openssl-3-generic.oci.tar" \
+            "$provider_root/openssl"
+          export_provider \
+            localhost/forge/pcre2-shared:10.49-generic \
+            "$RUNNER_TEMP/forge-pcre2-shared-generic.oci.tar" \
+            "$provider_root/pcre2"
+
+          test -s "$provider_root/openssl/artifacts/runtime/usr/local/openresty/openssl3/lib/libssl.so.3"
+          test -s "$provider_root/openssl/artifacts/development/usr/local/openresty/openssl3/include/openssl/ssl.h"
+          test -s "$provider_root/pcre2/artifacts/runtime/usr/local/openresty/pcre2/lib/libpcre2-8.so.0"
+          test -s "$provider_root/pcre2/artifacts/development/usr/local/openresty/pcre2/include/pcre2.h"
+          jq -e '.product == "openssl-3" and .version == "3.5.10" and .build.testsRun == true' "$provider_root/openssl/metadata.json" >/dev/null
+          jq -e '.product == "pcre2-shared" and .version == "10.49" and .build.testsRun == 1' "$provider_root/pcre2/metadata.json" >/dev/null
+
+          contexts_file="$RUNNER_TEMP/forge-apisix-runtime-build-contexts.json"
+          jq -n \
+            --arg openssl "$provider_root/openssl" \
+            --arg pcre2 "$provider_root/pcre2" \
+            '{openssl:$openssl,pcre2:$pcre2}' > "$contexts_file"
+
+          output="$RUNNER_TEMP/forge-apisix-runtime-generic"
+          archive="$RUNNER_TEMP/forge-apisix-runtime-generic.oci.tar"
+          result_file="$RUNNER_TEMP/forge-apisix-runtime-build.json"
+
+          node forge-app/src/cli.js generate \
+            --product apisix-runtime \
+            --cpu-profile generic \
+            --output "$output"
+
+          node forge-app/src/cli.js image \
+            --context "$output" \
+            --tag localhost/forge/apisix-runtime:1.4.3-generic \
+            --platform linux/amd64 \
+            --build-contexts "$contexts_file" \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$archive" \
+            > "$result_file"
+
+          jq -e '
+            .status == "built" and
+            .engine == "podman" and
+            .output_mode == "oci-archive" and
+            .archive.image_count == 1 and
+            .archive.verified_layer_count >= 1 and
+            (.required_build_contexts | sort) == ["openssl", "pcre2"]
+          ' "$result_file"
+
+          FORGE_APISIX_RUNTIME_ARCHIVE="$archive" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.FORGE_APISIX_RUNTIME_ARCHIVE, {
+            requiredPaths: [
+              'opt/forge/metadata.json',
+              'opt/forge/source.lock',
+              'opt/forge/provider-metadata/openssl-3.json',
+              'opt/forge/provider-metadata/pcre2-shared.json',
+              'opt/forge/artifacts/runtime/usr/local/openresty/nginx/sbin/nginx',
+              'opt/forge/artifacts/runtime/usr/local/openresty/luajit/bin/luajit',
+              'opt/forge/artifacts/development/usr/share/forge/apisix-runtime/nginx-v.txt',
+              'opt/forge/artifacts/development/usr/share/forge/apisix-runtime/nginx-src/include_paths.mk',
+              'opt/forge/artifacts/development/usr/share/forge/apisix-runtime/nginx-src/cc_flags.mk',
+            ],
+            requiredSonames: ['libssl.so.3', 'libcrypto.so.3', 'libpcre2-8.so.0'],
+          }, {
+            captureFiles: {
+              'opt/forge/metadata.json': 65536,
+              'opt/forge/provider-metadata/openssl-3.json': 32768,
+              'opt/forge/provider-metadata/pcre2-shared.json': 32768,
+              'opt/forge/artifacts/development/usr/share/forge/apisix-runtime/nginx-v.txt': 65536,
+            },
+          });
+
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+
+          const rootfs = result.images[0].captured_files;
+          const metadata = JSON.parse(rootfs['opt/forge/metadata.json']);
+          const openssl = JSON.parse(rootfs['opt/forge/provider-metadata/openssl-3.json']);
+          const pcre2 = JSON.parse(rootfs['opt/forge/provider-metadata/pcre2-shared.json']);
+          const nginxVersion = rootfs['opt/forge/artifacts/development/usr/share/forge/apisix-runtime/nginx-v.txt'];
+
+          assert.equal(metadata.product, 'apisix-runtime');
+          assert.equal(metadata.version, '1.4.3');
+          assert.equal(metadata.build.testsRun, true);
+          assert.equal(metadata.build.cpuTarget, 'generic');
+          assert.equal(metadata.developmentInterfaces.nginxDynamicModule.nginxCoreVersion, '1.31.9');
+          assert.deepEqual(
+            metadata.developmentInterfaces.nginxDynamicModule.providers,
+            ['openssl-3', 'pcre2-shared', 'zlib-shared']
+          );
+          assert.equal(openssl.product, 'openssl-3');
+          assert.equal(openssl.version, '3.5.10');
+          assert.equal(openssl.build.testsRun, true);
+          assert.equal(pcre2.product, 'pcre2-shared');
+          assert.equal(pcre2.version, '10.49');
+          assert.equal(pcre2.build.testsRun, 1);
+          assert.match(nginxVersion, /openresty\/1\.31\.9\.1/);
+          assert.match(nginxVersion, /APISIX_RUNTIME_VER=1\.4\.3/);
+
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            engine: 'podman',
+            cpu_profile: metadata.build.cpuTarget,
+            runtime_tests: metadata.build.testsRun,
+            nginx_core_version: metadata.developmentInterfaces.nginxDynamicModule.nginxCoreVersion,
+            provider_versions: {
+              openssl: openssl.version,
+              pcre2: pcre2.version,
+            },
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+            sonames: result.images[0].requirements.sonames,
+          }, null, 2));
+          NODE
+
+          {
+            echo "- Forge generated and built APISIX Runtime 1.4.3 using the OpenSSL 3.5.10 and PCRE2 10.49 artifacts as local named contexts."
+            echo "- The runtime build's NGINX configuration, LuaJIT, HTTPS and HTTP smoke tests passed; the exported OCI archive verified the runtime/development interfaces and provider SONAMEs."
           } >> "$GITHUB_STEP_SUMMARY"
 
           {

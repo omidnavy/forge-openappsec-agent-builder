@@ -1,19 +1,18 @@
-name: Forge generic HAProxy and CrowdSec SPOA image publication
+name: Forge CPU-profiled HAProxy and CrowdSec SPOA image publication
 
 on:
   push:
     branches:
       - forge-oci-cleanup-check-20261218
     paths:
-      - "products/jemalloc/**"
-      - "products/openssl-4/**"
-      - "products/pcre2-static/**"
-      - "products/lua/**"
-      - "products/haproxy/**"
-      - "products/crowdsec-spoa-bouncer/**"
-      - "forge-app/**"
       - ".github/workflows/forge-reference-dependency-publish.yml"
   workflow_dispatch:
+    inputs:
+      cpu_profile:
+        description: "Forge x86-64 CPU profile to build"
+        required: true
+        default: broadwell
+        type: string
 
 permissions:
   contents: read
@@ -25,7 +24,7 @@ concurrency:
 
 jobs:
   build-dependencies:
-    name: Build HAProxy, CrowdSec SPOA and generic linux/amd64 providers
+    name: Build HAProxy, CrowdSec SPOA and selected CPU-profile linux/amd64 providers
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -33,6 +32,7 @@ jobs:
       BUILD_JOBS: "4"
       DEBIAN_SNAPSHOT: "20261209T000000Z"
       OUTPUT_DIR: build-output
+      CPU_PROFILE: ${{ inputs.cpu_profile || 'broadwell' }}
 
     steps:
       - name: Check out Forge
@@ -56,6 +56,50 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+
+      - name: Validate CPU profile and runner ISA support
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e --arg profile "$CPU_PROFILE" '.profiles | any(.id == $profile)' forge-app/data/cpu-profiles.json >/dev/null
+          case "$CPU_PROFILE" in
+            novalake|znver6)
+              echo "The pinned GCC/Clang toolchains do not recognize $CPU_PROFILE." >&2
+              exit 64
+              ;;
+          esac
+          required_features="$(jq -r --arg profile "$CPU_PROFILE" '.profiles[] | select(.id == $profile) | .minimum_features[]' forge-app/data/cpu-profiles.json)"
+          available_flags="$(awk -F: '/^flags/ { sub(/^[[:space:]]+/, "", $2); print $2; exit }' /proc/cpuinfo)"
+          for feature in $required_features; do
+            case " $available_flags " in
+              *" $feature "*) ;;
+              *)
+                echo "Runner CPU does not support required $CPU_PROFILE feature: $feature" >&2
+                exit 65
+                ;;
+            esac
+          done
+          echo "Validated CPU profile $CPU_PROFILE against runner ISA flags."
+
+      - name: Generate optimized product contexts with Forge
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/forge-generated-$CPU_PROFILE"
+          mkdir -p "$root"
+          for product in jemalloc openssl-4 pcre2-static lua crowdsec-spoa-bouncer; do
+            output="$root/$product"
+            node forge-app/src/cli.js generate \
+              --product "$product" \
+              --cpu-profile "$CPU_PROFILE" \
+              --output "$output" > "$root/$product-generation.json"
+            jq -e --arg product "$product" --arg profile "$CPU_PROFILE" '
+              .product == $product
+              and .cpu_profile == $profile
+              and (.changed_files | any(.path == "Containerfile"))
+            ' "$output.forge-generation.json" >/dev/null
+          done
+          echo "Generated five reference contexts with Forge profile $CPU_PROFILE."
 
       - name: Expose GitHub Actions cache runtime
         uses: crazy-max/ghaction-github-runtime@v4
@@ -100,17 +144,17 @@ jobs:
           set -euo pipefail
           docker buildx build \
             --load \
-            --cache-from type=gha,scope=forge-haproxy-jemalloc-5.4.0-linux-amd64-generic \
-            --cache-to type=gha,scope=forge-haproxy-jemalloc-5.4.0-linux-amd64-generic,mode=max,ignore-error=true \
+            --cache-from type=gha,scope=forge-haproxy-jemalloc-5.4.0-linux-amd64-$CPU_PROFILE \
+            --cache-to type=gha,scope=forge-haproxy-jemalloc-5.4.0-linux-amd64-$CPU_PROFILE,mode=max,ignore-error=true \
             --pull \
             --platform "$PLATFORM" \
             --build-arg BUILD_JOBS="$BUILD_JOBS" \
             --build-arg RUN_TESTS=1 \
             --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
-            --build-arg CPU_TARGET=generic \
-            --tag localhost/forge/jemalloc:5.4.0-generic \
-            --file products/jemalloc/Containerfile \
-            products/jemalloc/
+            --build-arg CPU_TARGET="$CPU_PROFILE" \
+            --tag localhost/forge/jemalloc:5.4.0-$CPU_PROFILE \
+            --file "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/jemalloc/Containerfile" \
+            "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/jemalloc"
 
       - name: Export jemalloc development interface for the OpenSSL build context
         shell: bash
@@ -118,7 +162,7 @@ jobs:
           set -euo pipefail
           JEMALLOC_BUILD_CONTEXT="$RUNNER_TEMP/forge-jemalloc-development"
           mkdir -p "$JEMALLOC_BUILD_CONTEXT"
-          container_id="$(docker create localhost/forge/jemalloc:5.4.0-generic /bin/true)"
+          container_id="$(docker create localhost/forge/jemalloc:5.4.0-$CPU_PROFILE /bin/true)"
           cleanup() {
             docker rm -f "$container_id" >/dev/null 2>&1 || true
           }
@@ -139,18 +183,18 @@ jobs:
           test -d "$JEMALLOC_BUILD_CONTEXT"
           docker buildx build \
             --load \
-            --cache-from type=gha,scope=forge-openssl-4-4.1.1-linux-amd64-generic \
-            --cache-to type=gha,scope=forge-openssl-4-4.1.1-linux-amd64-generic,mode=max,ignore-error=true \
+            --cache-from type=gha,scope=forge-openssl-4-4.1.1-linux-amd64-$CPU_PROFILE \
+            --cache-to type=gha,scope=forge-openssl-4-4.1.1-linux-amd64-$CPU_PROFILE,mode=max,ignore-error=true \
             --platform "$PLATFORM" \
             --build-context jemalloc="$JEMALLOC_BUILD_CONTEXT" \
-            --build-arg JEMALLOC_PROVIDER_REF=localhost/forge/jemalloc:5.4.0-generic \
+            --build-arg JEMALLOC_PROVIDER_REF=localhost/forge/jemalloc:5.4.0-$CPU_PROFILE \
             --build-arg BUILD_JOBS="$BUILD_JOBS" \
             --build-arg RUN_TESTS=1 \
             --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
-            --build-arg CPU_TARGET=generic \
-            --tag localhost/forge/openssl-4:4.1.1-generic \
-            --file products/openssl-4/Containerfile \
-            products/openssl-4/
+            --build-arg CPU_TARGET="$CPU_PROFILE" \
+            --tag localhost/forge/openssl-4:4.1.1-$CPU_PROFILE \
+            --file "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/openssl-4/Containerfile" \
+            "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/openssl-4"
 
       - name: Build static PCRE2 10.49 with JIT
         shell: bash
@@ -158,18 +202,18 @@ jobs:
           set -euo pipefail
           docker buildx build \
             --load \
-            --cache-from type=gha,scope=forge-pcre2-static-10.49-linux-amd64-generic \
-            --cache-to type=gha,scope=forge-pcre2-static-10.49-linux-amd64-generic,mode=max,ignore-error=true \
+            --cache-from type=gha,scope=forge-pcre2-static-10.49-linux-amd64-$CPU_PROFILE \
+            --cache-to type=gha,scope=forge-pcre2-static-10.49-linux-amd64-$CPU_PROFILE,mode=max,ignore-error=true \
             --pull \
             --platform "$PLATFORM" \
             --build-arg BUILD_JOBS="$BUILD_JOBS" \
             --build-arg RUN_TESTS=1 \
             --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
-            --build-arg CPU_TARGET=generic \
+            --build-arg CPU_TARGET="$CPU_PROFILE" \
             --build-arg PCRE2_ENABLE_JIT=yes \
-            --tag localhost/forge/pcre2-static:10.49-generic-jit \
-            --file products/pcre2-static/Containerfile \
-            products/pcre2-static/
+            --tag localhost/forge/pcre2-static:10.49-$CPU_PROFILE-jit \
+            --file "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/pcre2-static/Containerfile" \
+            "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/pcre2-static"
 
       - name: Build static Lua 5.5.1
         shell: bash
@@ -177,17 +221,17 @@ jobs:
           set -euo pipefail
           docker buildx build \
             --load \
-            --cache-from type=gha,scope=forge-haproxy-lua-5.5.1-linux-amd64-generic \
-            --cache-to type=gha,scope=forge-haproxy-lua-5.5.1-linux-amd64-generic,mode=max,ignore-error=true \
+            --cache-from type=gha,scope=forge-haproxy-lua-5.5.1-linux-amd64-$CPU_PROFILE \
+            --cache-to type=gha,scope=forge-haproxy-lua-5.5.1-linux-amd64-$CPU_PROFILE,mode=max,ignore-error=true \
             --pull \
             --platform "$PLATFORM" \
             --build-arg BUILD_JOBS="$BUILD_JOBS" \
             --build-arg RUN_TESTS=1 \
             --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
-            --build-arg CPU_TARGET=generic \
-            --tag localhost/forge/lua:5.5.1-generic \
-            --file products/lua/Containerfile \
-            products/lua/
+            --build-arg CPU_TARGET="$CPU_PROFILE" \
+            --tag localhost/forge/lua:5.5.1-$CPU_PROFILE \
+            --file "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/lua/Containerfile" \
+            "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/lua"
 
       - name: Export dependency interfaces for the HAProxy build
         shell: bash
@@ -211,10 +255,10 @@ jobs:
             test -s "$context/metadata.json"
           }
 
-          export_provider_context jemalloc localhost/forge/jemalloc:5.4.0-generic
-          export_provider_context openssl localhost/forge/openssl-4:4.1.1-generic
-          export_provider_context pcre2 localhost/forge/pcre2-static:10.49-generic-jit
-          export_provider_context lua localhost/forge/lua:5.5.1-generic
+          export_provider_context jemalloc localhost/forge/jemalloc:5.4.0-$CPU_PROFILE
+          export_provider_context openssl localhost/forge/openssl-4:4.1.1-$CPU_PROFILE
+          export_provider_context pcre2 localhost/forge/pcre2-static:10.49-$CPU_PROFILE-jit
+          export_provider_context lua localhost/forge/lua:5.5.1-$CPU_PROFILE
 
           echo "HAPROXY_PROVIDER_CONTEXT_ROOT=$CONTEXT_ROOT" >> "$GITHUB_ENV"
 
@@ -247,14 +291,14 @@ jobs:
           printf '%s\n' "$runtime_base_image" > "$RUNNER_TEMP/forge-haproxy-runtime-base-image.txt"
           echo "Using pinned runtime base: $runtime_base_image"
 
-      - name: Generate the generic HAProxy reference with Forge
+      - name: Generate the selected HAProxy CPU profile with Forge
         shell: bash
         run: |
           set -euo pipefail
-          generated_context="$RUNNER_TEMP/forge-reference-haproxy"
+          generated_context="$RUNNER_TEMP/forge-reference-haproxy-$CPU_PROFILE"
           node forge-app/src/cli.js generate \
             --product haproxy \
-            --cpu-profile generic \
+            --cpu-profile "$CPU_PROFILE" \
             --output "$generated_context"
           test -s "$generated_context/Containerfile"
           echo "HAPROXY_GENERATED_CONTEXT=$generated_context" >> "$GITHUB_ENV"
@@ -270,13 +314,13 @@ jobs:
           node forge-app/src/cli.js image \
             --engine buildx \
             --context "$HAPROXY_GENERATED_CONTEXT" \
-            --tag localhost/forge/haproxy:3.4.9-generic \
+            --tag localhost/forge/haproxy:3.4.9-$CPU_PROFILE \
             --platform "$PLATFORM" \
             --build-contexts "$HAPROXY_BUILD_CONTEXTS_FILE" \
             --build-arg "BUILD_JOBS=$BUILD_JOBS" \
             --build-arg RUN_TESTS=1 \
             --build-arg RUN_REGTESTS=1 \
-            --build-arg CPU_TARGET=generic \
+            --build-arg CPU_TARGET="$CPU_PROFILE" \
             --build-arg "VTEST2_COMMIT=$VTEST2_COMMIT" \
             --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
             --build-arg "RUNTIME_BASE_IMAGE=$RUNTIME_BASE_IMAGE" \
@@ -286,16 +330,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          artifact_image="localhost/forge/crowdsec-spoa-bouncer:${SPOA_VERSION}-generic"
-          docker buildx build --load --cache-from type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic --cache-to type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic,mode=max,ignore-error=true --pull --platform "$PLATFORM" --build-context spoa="$SPOA_SOURCE_CONTEXT" --build-arg SPOA_VERSION="$SPOA_VERSION" --build-arg SPOA_COMMIT="$SPOA_COMMIT" --build-arg SPOA_BUILD_TIMESTAMP="$SPOA_BUILD_TIMESTAMP" --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" --target artifact --tag "$artifact_image" --file products/crowdsec-spoa-bouncer/Containerfile products/crowdsec-spoa-bouncer/
+          artifact_image="localhost/forge/crowdsec-spoa-bouncer:${SPOA_VERSION}-$CPU_PROFILE"
+          docker buildx build --load --cache-from type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-$CPU_PROFILE --cache-to type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-$CPU_PROFILE,mode=max,ignore-error=true --pull --platform "$PLATFORM" --build-context spoa="$SPOA_SOURCE_CONTEXT" --build-arg SPOA_VERSION="$SPOA_VERSION" --build-arg SPOA_COMMIT="$SPOA_COMMIT" --build-arg SPOA_BUILD_TIMESTAMP="$SPOA_BUILD_TIMESTAMP" --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" --build-arg CPU_TARGET="$CPU_PROFILE" --target artifact --tag "$artifact_image" --file "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/crowdsec-spoa-bouncer/Containerfile" "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/crowdsec-spoa-bouncer"
           echo "SPOA_ARTIFACT_IMAGE=$artifact_image" >> "$GITHUB_ENV"
 
       - name: Build and validate the non-root CrowdSec SPOA runtime image
         shell: bash
         run: |
           set -euo pipefail
-          runtime_image="localhost/forge/crowdsec-spoa-bouncer:${SPOA_VERSION}-generic-runtime"
-          docker buildx build --load --cache-from type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic --cache-to type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic,mode=max,ignore-error=true --platform "$PLATFORM" --build-context spoa="$SPOA_SOURCE_CONTEXT" --build-arg SPOA_VERSION="$SPOA_VERSION" --build-arg SPOA_COMMIT="$SPOA_COMMIT" --build-arg SPOA_BUILD_TIMESTAMP="$SPOA_BUILD_TIMESTAMP" --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" --target runtime --tag "$runtime_image" --file products/crowdsec-spoa-bouncer/Containerfile products/crowdsec-spoa-bouncer/
+          runtime_image="localhost/forge/crowdsec-spoa-bouncer:${SPOA_VERSION}-$CPU_PROFILE-runtime"
+          docker buildx build --load --cache-from type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-$CPU_PROFILE --cache-to type=gha,scope=forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-$CPU_PROFILE,mode=max,ignore-error=true --platform "$PLATFORM" --build-context spoa="$SPOA_SOURCE_CONTEXT" --build-arg SPOA_VERSION="$SPOA_VERSION" --build-arg SPOA_COMMIT="$SPOA_COMMIT" --build-arg SPOA_BUILD_TIMESTAMP="$SPOA_BUILD_TIMESTAMP" --build-arg GO_BUILDER_IMAGE="$GO_BUILDER_IMAGE" --build-arg CPU_TARGET="$CPU_PROFILE" --target runtime --tag "$runtime_image" --file "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/crowdsec-spoa-bouncer/Containerfile" "$RUNNER_TEMP/forge-generated-$CPU_PROFILE/crowdsec-spoa-bouncer"
           test "$(docker image inspect "$runtime_image" --format='{{.Config.User}}')" = "65532:65532"
           test "$(docker image inspect "$runtime_image" --format='{{json .Config.ExposedPorts}}')" = "null"
           test "$(docker image inspect "$runtime_image" --format='{{.Config.StopSignal}}')" = "SIGTERM"
@@ -305,7 +349,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          runtime_image="localhost/forge/haproxy:3.4.9-generic-runtime"
+          runtime_image="localhost/forge/haproxy:3.4.9-$CPU_PROFILE-runtime"
           node forge-app/src/cli.js image \
             --engine buildx \
             --context "$HAPROXY_GENERATED_CONTEXT" \
@@ -315,7 +359,7 @@ jobs:
             --build-arg "BUILD_JOBS=$BUILD_JOBS" \
             --build-arg RUN_TESTS=1 \
             --build-arg RUN_REGTESTS=1 \
-            --build-arg CPU_TARGET=generic \
+            --build-arg CPU_TARGET="$CPU_PROFILE" \
             --build-arg "VTEST2_COMMIT=$VTEST2_COMMIT" \
             --build-arg "DEBIAN_SNAPSHOT=$DEBIAN_SNAPSHOT" \
             --build-arg "RUNTIME_BASE_IMAGE=$RUNTIME_BASE_IMAGE" \
@@ -670,7 +714,7 @@ jobs:
       - name: Exercise real CrowdSec decision enforcement over the SPOA Unix socket
         shell: bash
         env:
-          HAPROXY_RUNTIME_IMAGE: localhost/forge/haproxy:3.4.9-generic-runtime
+          HAPROXY_RUNTIME_IMAGE: localhost/forge/haproxy:3.4.9-${{ inputs.cpu_profile || 'broadwell' }}-runtime
         run: |
           set -euo pipefail
           bash products/crowdsec-spoa-bouncer/tests/integration-test.sh
@@ -678,7 +722,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          runtime_image="localhost/forge/haproxy:3.4.9-generic-runtime"
+          runtime_image="localhost/forge/haproxy:3.4.9-$CPU_PROFILE-runtime"
           geo_dir="$RUNNER_TEMP/forge-haproxy-geo-policy"
           geo_container="forge-haproxy-geo-policy"
           mkdir -p "$geo_dir"
@@ -792,18 +836,18 @@ jobs:
             printf '%s\n' "$image" >> "$OUTPUT_DIR/images/tags.txt"
           }
 
-          extract_provider jemalloc localhost/forge/jemalloc:5.4.0-generic
-          extract_provider openssl-4 localhost/forge/openssl-4:4.1.1-generic
-          extract_provider pcre2-static localhost/forge/pcre2-static:10.49-generic-jit
-          extract_provider lua localhost/forge/lua:5.5.1-generic
-          extract_provider haproxy localhost/forge/haproxy:3.4.9-generic products
+          extract_provider jemalloc localhost/forge/jemalloc:5.4.0-$CPU_PROFILE
+          extract_provider openssl-4 localhost/forge/openssl-4:4.1.1-$CPU_PROFILE
+          extract_provider pcre2-static localhost/forge/pcre2-static:10.49-$CPU_PROFILE-jit
+          extract_provider lua localhost/forge/lua:5.5.1-$CPU_PROFILE
+          extract_provider haproxy localhost/forge/haproxy:3.4.9-$CPU_PROFILE products
           extract_provider crowdsec-spoa-bouncer "$SPOA_ARTIFACT_IMAGE" products
           docker save "$SPOA_RUNTIME_IMAGE" | gzip -1 > "$OUTPUT_DIR/images/crowdsec-spoa-bouncer-runtime.docker.tar.gz"
           printf '%s\n' "$SPOA_RUNTIME_IMAGE" >> "$OUTPUT_DIR/images/tags.txt"
           mkdir -p "$OUTPUT_DIR/products/crowdsec-spoa-bouncer"
           spoa_runtime_image_id="$(docker image inspect "$SPOA_RUNTIME_IMAGE" --format='{{.Id}}')"
           printf '{ "runtimeImageId": "%s" }\n' "$spoa_runtime_image_id" > "$OUTPUT_DIR/products/crowdsec-spoa-bouncer/runtime-image-metadata.json"
-          runtime_image="localhost/forge/haproxy:3.4.9-generic-runtime"
+          runtime_image="localhost/forge/haproxy:3.4.9-$CPU_PROFILE-runtime"
           docker save "$runtime_image" | gzip -1 > "$OUTPUT_DIR/images/haproxy-runtime.docker.tar.gz"
           printf '%s\n' "$runtime_image" >> "$OUTPUT_DIR/images/tags.txt"
           mkdir -p "$OUTPUT_DIR/products/haproxy"
@@ -878,7 +922,7 @@ jobs:
             echo "- Commit: $GITHUB_SHA"
             echo "- Runner: ubuntu-24.04"
             echo "- Platform: $PLATFORM"
-            echo "- CPU target: generic"
+            echo "- CPU target: $CPU_PROFILE"
             echo "- Debian package snapshot: $DEBIAN_SNAPSHOT"
             echo
             echo "| Artifact | Version | Validation |"
@@ -934,7 +978,7 @@ jobs:
               fi
             fi
 
-            jq -n --arg component "$component" --arg version "$version" --arg kind "$kind" --arg image "$image_ref" --arg imageArchive "$image_file" --arg platform "$PLATFORM" --arg cpuTarget "generic" --arg commit "$GITHUB_SHA" --arg runId "$GITHUB_RUN_ID" '{schemaVersion: 1, component: $component, version: $version, kind: $kind, image: $image, imageArchive: $imageArchive, platform: $platform, cpuTarget: $cpuTarget, forgeCommit: $commit, workflowRunId: $runId}' > "$destination/artifact.json"
+            jq -n --arg component "$component" --arg version "$version" --arg kind "$kind" --arg image "$image_ref" --arg imageArchive "$image_file" --arg platform "$PLATFORM" --arg cpuTarget "$CPU_PROFILE" --arg commit "$GITHUB_SHA" --arg runId "$GITHUB_RUN_ID" '{schemaVersion: 1, component: $component, version: $version, kind: $kind, image: $image, imageArchive: $imageArchive, platform: $platform, cpuTarget: $cpuTarget, forgeCommit: $commit, workflowRunId: $runId}' > "$destination/artifact.json"
 
             cat > "$destination/README.txt" <<EOF
           System Atlas Factory Forge - individual image artifact
@@ -943,7 +987,7 @@ jobs:
           Version: $version
           Kind: $kind
           Platform: $PLATFORM
-          CPU target: generic
+          CPU target: $CPU_PROFILE
           OCI image reference: $image_ref
           Image archive: $image_file
 
@@ -967,12 +1011,12 @@ jobs:
             )
           }
 
-          stage_component jemalloc 5.4.0 provider localhost/forge/jemalloc:5.4.0-generic jemalloc.docker.tar.gz "$OUTPUT_DIR/providers/jemalloc"
-          stage_component openssl-4 4.1.1 provider localhost/forge/openssl-4:4.1.1-generic openssl-4.docker.tar.gz "$OUTPUT_DIR/providers/openssl-4"
-          stage_component pcre2-static 10.49 provider localhost/forge/pcre2-static:10.49-generic-jit pcre2-static.docker.tar.gz "$OUTPUT_DIR/providers/pcre2-static"
-          stage_component lua 5.5.1 provider localhost/forge/lua:5.5.1-generic lua.docker.tar.gz "$OUTPUT_DIR/providers/lua"
-          stage_component haproxy 3.4.9 build-artifacts localhost/forge/haproxy:3.4.9-generic haproxy.docker.tar.gz "$OUTPUT_DIR/products/haproxy"
-          stage_component haproxy-runtime 3.4.9 runtime localhost/forge/haproxy:3.4.9-generic-runtime haproxy-runtime.docker.tar.gz ""
+          stage_component jemalloc 5.4.0 provider localhost/forge/jemalloc:5.4.0-$CPU_PROFILE jemalloc.docker.tar.gz "$OUTPUT_DIR/providers/jemalloc"
+          stage_component openssl-4 4.1.1 provider localhost/forge/openssl-4:4.1.1-$CPU_PROFILE openssl-4.docker.tar.gz "$OUTPUT_DIR/providers/openssl-4"
+          stage_component pcre2-static 10.49 provider localhost/forge/pcre2-static:10.49-$CPU_PROFILE-jit pcre2-static.docker.tar.gz "$OUTPUT_DIR/providers/pcre2-static"
+          stage_component lua 5.5.1 provider localhost/forge/lua:5.5.1-$CPU_PROFILE lua.docker.tar.gz "$OUTPUT_DIR/providers/lua"
+          stage_component haproxy 3.4.9 build-artifacts localhost/forge/haproxy:3.4.9-$CPU_PROFILE haproxy.docker.tar.gz "$OUTPUT_DIR/products/haproxy"
+          stage_component haproxy-runtime 3.4.9 runtime localhost/forge/haproxy:3.4.9-$CPU_PROFILE-runtime haproxy-runtime.docker.tar.gz ""
           stage_component crowdsec-spoa-bouncer 0.4.0 build-artifacts "$SPOA_ARTIFACT_IMAGE" crowdsec-spoa-bouncer.docker.tar.gz "$OUTPUT_DIR/products/crowdsec-spoa-bouncer"
           stage_component crowdsec-spoa-bouncer-runtime 0.4.0 runtime "$SPOA_RUNTIME_IMAGE" crowdsec-spoa-bouncer-runtime.docker.tar.gz ""
           cp "$OUTPUT_DIR/products/crowdsec-spoa-bouncer/runtime-image-metadata.json" "$individual_dir/crowdsec-spoa-bouncer-runtime/"
@@ -1022,21 +1066,21 @@ jobs:
             test "$source_id" = "$remote_id"
             echo "Verified registry pull: $remote ($remote_id)"
           }
-          publish_image localhost/forge/jemalloc:5.4.0-generic jemalloc-5.4.0-linux-amd64-generic
-          publish_image localhost/forge/openssl-4:4.1.1-generic openssl-4-4.1.1-linux-amd64-generic
-          publish_image localhost/forge/pcre2-static:10.49-generic-jit pcre2-static-10.49-linux-amd64-generic
-          publish_image localhost/forge/lua:5.5.1-generic lua-5.5.1-linux-amd64-generic
-          publish_image localhost/forge/haproxy:3.4.9-generic haproxy-3.4.9-linux-amd64-generic
-          publish_image localhost/forge/haproxy:3.4.9-generic-runtime haproxy-runtime-3.4.9-linux-amd64-generic
-          publish_image "$SPOA_ARTIFACT_IMAGE" crowdsec-spoa-bouncer-0.4.0-linux-amd64-generic
-          publish_image "$SPOA_RUNTIME_IMAGE" crowdsec-spoa-bouncer-runtime-0.4.0-linux-amd64-generic
+          publish_image localhost/forge/jemalloc:5.4.0-$CPU_PROFILE jemalloc-5.4.0-linux-amd64-$CPU_PROFILE
+          publish_image localhost/forge/openssl-4:4.1.1-$CPU_PROFILE openssl-4-4.1.1-linux-amd64-$CPU_PROFILE
+          publish_image localhost/forge/pcre2-static:10.49-$CPU_PROFILE-jit pcre2-static-10.49-linux-amd64-$CPU_PROFILE
+          publish_image localhost/forge/lua:5.5.1-$CPU_PROFILE lua-5.5.1-linux-amd64-$CPU_PROFILE
+          publish_image localhost/forge/haproxy:3.4.9-$CPU_PROFILE haproxy-3.4.9-linux-amd64-$CPU_PROFILE
+          publish_image localhost/forge/haproxy:3.4.9-$CPU_PROFILE-runtime haproxy-runtime-3.4.9-linux-amd64-$CPU_PROFILE
+          publish_image "$SPOA_ARTIFACT_IMAGE" crowdsec-spoa-bouncer-0.4.0-linux-amd64-$CPU_PROFILE
+          publish_image "$SPOA_RUNTIME_IMAGE" crowdsec-spoa-bouncer-runtime-0.4.0-linux-amd64-$CPU_PROFILE
           visibility="$(gh api "user/packages/container/forge" --jq .visibility)"
           test "$visibility" = private || { echo "GHCR package visibility is '$visibility', not private; refusing to treat publication as complete." >&2; exit 1; }
           echo "Verified GHCR package visibility: private"
           {
             echo "## Private GHCR delivery"
             echo
-            echo "Published and pull-verified eight HAProxy/CrowdSec images in $registry."
+            echo "Published and pull-verified eight HAProxy/CrowdSec $CPU_PROFILE images in $registry."
             echo "Package visibility: private."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -1044,7 +1088,7 @@ jobs:
         if: ${{ false }}
         uses: actions/upload-artifact@v7
         with:
-          name: forge-jemalloc-5.4.0-linux-amd64-generic
+          name: forge-jemalloc-5.4.0-linux-amd64-$CPU_PROFILE
           path: ${{ runner.temp }}/forge-individual-artifacts/jemalloc/
           if-no-files-found: error
           retention-days: 5
@@ -1054,7 +1098,7 @@ jobs:
         if: ${{ false }}
         uses: actions/upload-artifact@v7
         with:
-          name: forge-openssl-4-4.1.1-linux-amd64-generic
+          name: forge-openssl-4-4.1.1-linux-amd64-$CPU_PROFILE
           path: ${{ runner.temp }}/forge-individual-artifacts/openssl-4/
           if-no-files-found: error
           retention-days: 5
@@ -1064,7 +1108,7 @@ jobs:
         if: ${{ false }}
         uses: actions/upload-artifact@v7
         with:
-          name: forge-pcre2-static-10.49-linux-amd64-generic
+          name: forge-pcre2-static-10.49-linux-amd64-$CPU_PROFILE
           path: ${{ runner.temp }}/forge-individual-artifacts/pcre2-static/
           if-no-files-found: error
           retention-days: 5
@@ -1074,7 +1118,7 @@ jobs:
         if: ${{ false }}
         uses: actions/upload-artifact@v7
         with:
-          name: forge-lua-5.5.1-linux-amd64-generic
+          name: forge-lua-5.5.1-linux-amd64-$CPU_PROFILE
           path: ${{ runner.temp }}/forge-individual-artifacts/lua/
           if-no-files-found: error
           retention-days: 5
@@ -1094,7 +1138,7 @@ jobs:
         if: ${{ false }}
         uses: actions/upload-artifact@v7
         with:
-          name: forge-haproxy-3.4.9-linux-amd64-generic
+          name: forge-haproxy-3.4.9-linux-amd64-$CPU_PROFILE
           path: ${{ runner.temp }}/forge-individual-artifacts/haproxy-runtime/
           if-no-files-found: error
           retention-days: 5
@@ -1115,7 +1159,7 @@ jobs:
         if: ${{ false }}
         uses: actions/upload-artifact@v7
         with:
-          name: forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-generic
+          name: forge-crowdsec-spoa-bouncer-v0.4.0-linux-amd64-$CPU_PROFILE
           path: ${{ runner.temp }}/forge-individual-artifacts/crowdsec-spoa-bouncer-runtime/
           if-no-files-found: error
           retention-days: 5

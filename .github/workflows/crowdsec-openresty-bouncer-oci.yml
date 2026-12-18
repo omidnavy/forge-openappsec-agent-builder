@@ -1,0 +1,171 @@
+name: Build and publish CrowdSec OpenResty Bouncer generic OCI image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: crowdsec-openresty-bouncer-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Forge
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Authenticate to private GHCR package
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Retrieve the exact APISIX Runtime artifact from private GHCR
+        id: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/omidnavy/forge:apisix-runtime-1.4.3-linux-amd64-generic-06a6d50e7243"
+          docker pull "$image"
+          container="$(docker create "$image" /bin/true)"
+          context="$RUNNER_TEMP/apisix-runtime-context"
+          mkdir -p "$context"
+          docker cp "$container:/opt/forge/artifacts/runtime/." "$context/"
+          test -x "$context/usr/local/openresty/nginx/sbin/nginx"
+          test -x "$context/usr/local/openresty/luajit/bin/luajit"
+          metadata="$RUNNER_TEMP/apisix-runtime-metadata"
+          mkdir -p "$metadata"
+          docker cp "$container:/opt/forge/source.lock" "$metadata/source.lock"
+          docker cp "$container:/opt/forge/metadata.json" "$metadata/metadata.json"
+          docker rm "$container"
+          jq -e '
+            .product == "apisix-runtime"
+            and .version == "1.4.3"
+            and .source.commit == "265baf62de60397452f306d61b168ab2c1809d41"
+            and .runtimeRelease.commit == "a582dc4dd467732119f35a05a5ee40b406897b98"
+          ' "$metadata/source.lock" >/dev/null
+          echo "context=$context" >> "$GITHUB_OUTPUT"
+          echo "metadata=$metadata" >> "$GITHUB_OUTPUT"
+
+      - name: Build CrowdSec OpenResty Bouncer 1.2.5 against APISIX Runtime 1.4.3
+        id: build
+        shell: bash
+        env:
+          RUNTIME_CONTEXT: ${{ steps.runtime.outputs.context }}
+          RUNTIME_METADATA_CONTEXT: ${{ steps.runtime.outputs.metadata }}
+        run: |
+          set -euo pipefail
+          image="localhost/forge/crowdsec-openresty-bouncer:1.2.5-generic"
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            --build-context "runtime=$RUNTIME_CONTEXT" \
+            --build-context "runtime-meta=$RUNTIME_METADATA_CONTEXT" \
+            --build-arg CPU_TARGET=generic \
+            --file products/crowdsec-openresty-bouncer/Containerfile \
+            --tag "$image" \
+            products/crowdsec-openresty-bouncer
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Export and verify overlay, source lock, licenses and metadata
+        id: verify
+        shell: bash
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/crowdsec-openresty-bouncer-output"
+          mkdir -p "$output/artifacts" "$output/licenses"
+          container="$(docker create "$IMAGE" /bin/true)"
+          docker cp "$container:/opt/forge/artifacts/." "$output/artifacts/"
+          docker cp "$container:/opt/forge/metadata.json" "$output/metadata.json"
+          docker cp "$container:/opt/forge/source.lock" "$output/source.lock"
+          docker cp "$container:/opt/forge/licenses/." "$output/licenses/"
+          docker rm "$container"
+
+          jq -e '
+            .product == "crowdsec-openresty-bouncer"
+            and .version == "1.2.5"
+            and .build.testsRun == true
+            and .build.nativeCompilation == false
+            and .runtime.enabledByDefault == false
+            and .runtime.appsecEnabledByDefault == false
+            and .runtime.openrestySourceCommit == "265baf62de60397452f306d61b168ab2c1809d41"
+            and .runtime.runtimeReleaseCommit == "a582dc4dd467732119f35a05a5ee40b406897b98"
+          ' "$output/metadata.json" >/dev/null
+          jq -e '
+            .source.commit == "8a35c8d95f146db0b0abcd71aeeaf87d69503ef2"
+            and .luaBouncer.commit == "ec94d512927cf70be865686e4eb928d128189633"
+            and .luaRestyHttp.commit == "03995ff9a08194d48d446ed2fa099cd6de38fbef"
+          ' "$output/source.lock" >/dev/null
+
+          test -s "$output/artifacts/runtime/usr/local/openresty/lualib/crowdsec.lua"
+          test -s "$output/artifacts/runtime/usr/local/openresty/lualib/plugins/crowdsec/resty/http.lua"
+          test -s "$output/artifacts/runtime/usr/local/openresty/nginx/conf/conf.d/crowdsec_openresty.conf"
+          test -s "$output/artifacts/runtime/etc/crowdsec/bouncers/crowdsec-openresty-bouncer.conf"
+          test -s "$output/artifacts/runtime/var/lib/crowdsec/lua/templates/ban.html"
+          test -s "$output/artifacts/runtime/etc/ssl/certs/ca-certificates.crt"
+          test -s "$output/artifacts/development/usr/share/forge/crowdsec-openresty-bouncer/source.lock"
+          grep -Fx 'ENABLED=false' "$output/artifacts/runtime/etc/crowdsec/bouncers/crowdsec-openresty-bouncer.conf"
+          grep -Fx 'API_URL=' "$output/artifacts/runtime/etc/crowdsec/bouncers/crowdsec-openresty-bouncer.conf"
+          grep -Fx 'API_KEY=' "$output/artifacts/runtime/etc/crowdsec/bouncers/crowdsec-openresty-bouncer.conf"
+          ! grep -R -E 'forge-test-key|API_KEY=.+|SECRET_KEY=.+|TLS_CLIENT_KEY=.+ ' "$output/artifacts/runtime"
+
+          find "$output" -type f -print0 | sort -z | xargs -0 sha256sum > "$output/SHA256SUMS"
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+            --pax-option=delete=atime,delete=ctime -czf "$output/crowdsec-openresty-bouncer-1.2.5-linux-amd64-generic.tar.gz" \
+            -C "$output" artifacts metadata.json source.lock licenses SHA256SUMS
+          echo "output=$output" >> "$GITHUB_OUTPUT"
+
+      - name: Publish and pull-verify the private GHCR artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          IMAGE: ${{ steps.build.outputs.image }}
+          SOURCE_REVISION: 06a6d50e72436d299390c69c6358e2c12d642b6a
+        run: |
+          set -euo pipefail
+          test -n "$REGISTRY_TOKEN"
+          registry="ghcr.io/omidnavy/forge"
+          test "$(gh api user/packages/container/forge --jq .visibility)" = private
+          tag="crowdsec-openresty-bouncer-1.2.5-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          remote="$registry:$tag"
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          source_id="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+          docker tag "$IMAGE" "$remote"
+          docker push "$remote"
+          docker logout ghcr.io
+          if docker pull "$remote"; then
+            echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+            exit 1
+          fi
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker pull "$remote"
+          remote_id="$(docker image inspect --format '{{.Id}}' "$remote")"
+          test "$source_id" = "$remote_id"
+
+          visibility="$(gh api "user/packages/container/forge" --jq .visibility)"
+          test "$visibility" = private || {
+            echo "GHCR package visibility is '$visibility', not private." >&2
+            exit 1
+          }
+          {
+            echo "## CrowdSec OpenResty Bouncer"
+            echo
+            echo "Built and tested against the exact APISIX Runtime 1.4.3 artifact."
+            printf 'Published and pull-verified: %s\n' "$remote"
+            printf 'Image ID: %s\n' "$remote_id"
+            echo "Package visibility: private."
+            echo "Anonymous pull denied; authenticated pull-back matched the local image ID."
+          } >> "$GITHUB_STEP_SUMMARY"

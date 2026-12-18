@@ -1,0 +1,124 @@
+name: Build and publish Rathole generic OCI image
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - ".github/workflows/rathole.yml"
+      - "products/rathole/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-rathole-generic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-test-publish:
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
+    name: Build, test and publish Rathole 0.5.0 generic OCI image
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out mirrored Forge product
+        uses: actions/checkout@v4
+
+      - name: Validate source lock, TOML examples, and Python test harness
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jq -e '.product == "rathole" and .source.revision == "a292f7ed5402f840415fc6a53827da2f34337856"' products/rathole/source.lock >/dev/null
+          python3 -m py_compile products/rathole/tests/tunnel_smoke.py
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import tomllib
+          lock = json.loads(pathlib.Path("products/rathole/source.lock").read_text())
+          assert lock["toolchain"]["rustcPackage"] == lock["toolchain"]["cargoPackage"]
+          for name in ("server.example.toml", "client.example.toml"):
+              tomllib.loads((pathlib.Path("products/rathole/runtime") / name).read_text())
+          print("Rathole source lock, examples and test harness are valid.")
+          PY
+
+      - name: Set up BuildKit
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build pinned generic x86-64 runtime image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            --tag localhost/forge/rathole:0.5.0-git-a292f7e \
+            --file products/rathole/Containerfile \
+            products/rathole
+          docker image inspect localhost/forge/rathole:0.5.0-git-a292f7e \
+            --format '{{ index .Config.Labels "io.system-atlas-factory.product" }}' | grep -Fx rathole
+          docker image inspect localhost/forge/rathole:0.5.0-git-a292f7e \
+            --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' | grep -Fx 0.5.0
+
+      - name: Test actual container as non-root with no capabilities
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 products/rathole/tests/tunnel_smoke.py \
+            --docker-image localhost/forge/rathole:0.5.0-git-a292f7e
+
+      - name: Publish to private Forge GHCR and verify pull-back
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          SOURCE_REVISION: 06a6d50e72436d299390c69c6358e2c12d642b6a
+        run: |
+          set -Eeuo pipefail
+          test -n "$REGISTRY_TOKEN"
+          registry="ghcr.io/omidnavy/forge"
+          tag="rathole-0.5.0-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          remote="$registry:$tag"
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker tag localhost/forge/rathole:0.5.0-git-a292f7e "$remote"
+          docker push "$remote"
+
+          visibility="$(gh api user/packages/container/forge --jq .visibility)"
+          test "$visibility" = private
+
+          local_id="$(docker image inspect localhost/forge/rathole:0.5.0-git-a292f7e --format '{{.Id}}')"
+          docker logout ghcr.io
+          if docker pull "$remote"; then
+            echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+            exit 1
+          fi
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker pull "$remote"
+          remote_id="$(docker image inspect "$remote" --format '{{.Id}}')"
+          test "$local_id" = "$remote_id"
+
+          digest="$(docker buildx imagetools inspect "$remote" | awk '/^Digest:/ { print $2; exit }')"
+          printf '%s\\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          {
+            echo "## Rathole generic OCI publication passed"
+            echo "- Image: $remote"
+            echo "- Manifest digest: $digest"
+            echo "- Source Forge commit: $SOURCE_REVISION"
+            echo "- Platform: linux/amd64; CPU profile: generic."
+            echo "- Package verified private; anonymous pull denied."
+            echo "- Authenticated pull-back matched the local image ID."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record proof boundary
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "## Rathole generic x86-64 reference passed"
+            echo "- Pinned upstream commit and Cargo.lock blob verified."
+            echo "- Upstream Cargo tests and TCP/UDP forwarding tests passed."
+            echo "- Actual container test passed as UID/GID 65532 with read-only root, all capabilities dropped, and no-new-privileges."
+            echo "- Published and pull-verified in private Forge GHCR."
+            echo "- Generic linux/amd64 only."
+          } >> "$GITHUB_STEP_SUMMARY"

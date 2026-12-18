@@ -1,0 +1,61 @@
+# syntax=docker/dockerfile:1.7
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG BUILD_JOBS=4
+ARG CPU_TARGET=generic
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Import the exact shipped OpenResty binary and its matching NGINX build interface.
+COPY --from=runtime /usr/local/openresty/ /usr/local/openresty/
+COPY --from=runtime-dev /usr/share/forge/apisix-runtime/nginx-src/ /opt/forge/runtime-dev/nginx-src/
+COPY --from=runtime-dev /usr/share/forge/apisix-runtime/source.lock /opt/forge/runtime-dev/apisix-runtime-source.lock
+COPY --from=runtime-dev /usr/share/forge/licenses/ /opt/forge/licenses/apisix-runtime/
+COPY --from=runtime-dev /usr/local/openresty/openssl3/include/ /usr/local/openresty/openssl3/include/
+COPY --from=runtime-dev /usr/local/openresty/pcre2/include/ /usr/local/openresty/pcre2/include/
+
+# Import Forge's shared compression providers, including their development interfaces.
+COPY --from=brotli /artifacts/runtime/ /
+COPY --from=brotli /artifacts/development/usr/local/openresty/brotli/include/ /usr/local/openresty/brotli/include/
+COPY --from=brotli /artifacts/development/usr/local/openresty/brotli/lib/pkgconfig/ /usr/local/openresty/brotli/lib/pkgconfig/
+COPY --from=zlib /artifacts/runtime/ /
+COPY --from=zlib /artifacts/development/usr/local/openresty/zlib/include/ /usr/local/openresty/zlib/include/
+COPY --from=zlib /artifacts/development/usr/local/openresty/zlib/lib/pkgconfig/ /usr/local/openresty/zlib/lib/pkgconfig/
+COPY --from=brotli /metadata.json /opt/forge/provider-metadata/brotli-shared.json
+COPY --from=zlib /metadata.json /opt/forge/provider-metadata/zlib-shared.json
+COPY --from=brotli /licenses/ /opt/forge/licenses/brotli-shared/
+COPY --from=zlib /licenses/ /opt/forge/licenses/zlib-shared/
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends build-essential ca-certificates cmake git jq pkg-config patch patchelf; \
+    rm -rf /var/lib/apt/lists/*; \
+    ldconfig
+
+COPY source.lock /usr/share/forge/source.lock
+COPY cmake/ /usr/share/forge/cmake/
+COPY patches/ /usr/share/forge/patches/
+COPY build.sh /usr/local/bin/forge-build-openappsec-nginx-attachment
+
+RUN chmod 0755 /usr/local/bin/forge-build-openappsec-nginx-attachment && \
+    bash -n /usr/local/bin/forge-build-openappsec-nginx-attachment && \
+    BUILD_JOBS="${BUILD_JOBS}" CPU_TARGET="${CPU_TARGET}" \
+    DEBIAN_SNAPSHOT="${DEBIAN_SNAPSHOT}" /usr/local/bin/forge-build-openappsec-nginx-attachment
+
+FROM scratch AS artifact
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - open-appsec NGINX attachment artifact" \
+      org.opencontainers.image.description="Source-built open-appsec dynamic NGINX attachment for the exact APISIX Runtime 1.4.3 NGINX ABI" \
+      org.opencontainers.image.version="0.1.0" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="openappsec-nginx-attachment" io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/source.lock /opt/forge/source.lock
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

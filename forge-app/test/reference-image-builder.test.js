@@ -204,6 +204,21 @@ test('prepares a verified OCI archive export without loading or pushing the imag
   }
 });
 
+test('does not replace an existing gzip archive when export is refused', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'forge-oci-gzip-existing-'));
+  const source = join(root, 'image.oci.tar');
+  const target = join(root, 'image.oci.tar.gz');
+  const existing = Buffer.from('keep existing file');
+  try {
+    await writeFile(source, Buffer.from('raw archive'));
+    await writeFile(target, existing);
+    await assert.rejects(compressOciArchiveFile(source, target), { code: 'EEXIST' });
+    assert.deepEqual(await readFile(target), existing);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('prepares gzip-compressed OCI archive exports with a separate temporary TAR path', async () => {
   const data = await fixture();
   const output = join(data.root, 'archives');

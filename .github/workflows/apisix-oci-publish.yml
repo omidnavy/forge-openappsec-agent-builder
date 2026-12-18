@@ -349,7 +349,6 @@ jobs:
           NODE
 
           node forge-app/src/cli.js image \
-
             --engine buildx \
             --context "$generated_context" \
             --tag "$APISIX_IMAGE" \

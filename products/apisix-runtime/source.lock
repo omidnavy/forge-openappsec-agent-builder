@@ -42,7 +42,7 @@
       "repository": "https://github.com/madler/zlib",
       "tag": "v1.4",
       "commit": "99623ef7097352da7993ba614161fd6a311e046e",
-      "archiveUrl": "https://zlib.net/fossils/zlib-1.4.tar.gz",
+      "archiveUrl": "https://www.zlib.net/zlib-1.4.tar.gz",
       "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
       "linkage": "static into NGINX",
       "configureOptions": [

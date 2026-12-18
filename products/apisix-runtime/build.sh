@@ -17,7 +17,16 @@ clone_commit() {
     mkdir -p "$destination"
     git -C "$destination" init -q
     git -C "$destination" remote add origin "$repository"
-    git -C "$destination" fetch --quiet --depth=1 origin "refs/tags/$tag"
+    fetched=0
+    for attempt in 1 2 3 4 5; do
+        if git -c http.version=HTTP/1.1 -C "$destination" fetch --quiet --depth=1 origin "refs/tags/$tag"; then
+            fetched=1
+            break
+        fi
+        log "Retrying $repository fetch ($attempt/5)"
+        sleep "$((attempt * 5))"
+    done
+    test "$fetched" = 1 || die "Unable to fetch pinned source tag $tag from $repository"
     git -C "$destination" checkout --quiet --detach FETCH_HEAD
     test "$(git -C "$destination" rev-parse HEAD)" = "$commit"
     if [ "$keep_git" != "true" ]; then rm -rf "$destination/.git"; fi
@@ -36,13 +45,13 @@ zlib_archive="$WORK/zlib-$zlib_version.tar.gz"
 zlib_src="$WORK/zlib-$zlib_version"
 
 log "Fetching and verifying OpenResty $openresty_version source archive"
-curl --fail --location --retry 3 --output "$openresty_archive" "$openresty_url"
+curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 --max-time 300 --output "$openresty_archive" "$openresty_url"
 printf '%s  %s\n' "$openresty_sha" "$openresty_archive" | sha256sum --check --status
 tar --extract --gzip --file "$openresty_archive" --directory "$WORK"
 test -d "$openresty_src"
 
 log "Fetching and verifying zlib $zlib_version source archive"
-curl --fail --location --retry 3 --output "$zlib_archive" "$zlib_url"
+curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 --max-time 300 --output "$zlib_archive" "$zlib_url"
 printf '%s  %s\n' "$zlib_sha" "$zlib_archive" | sha256sum --check --status
 mkdir -p "$zlib_src"
 tar --extract --gzip --file "$zlib_archive" --directory "$zlib_src" --strip-components=1
@@ -85,7 +94,16 @@ wasmtime_commit="$(field '.dependencies.wasmtime.commit')"
 clone_commit "$wasmtime_repository" "$wasmtime_tag" "$wasmtime_commit" "$WORK/wasmtime" true
 (
     cd "$WORK/wasmtime"
-    git submodule update --init --recursive
+    submodules_fetched=0
+    for attempt in 1 2 3 4 5; do
+        if git -c http.version=HTTP/1.1 submodule update --init --recursive; then
+            submodules_fetched=1
+            break
+        fi
+        log "Retrying Wasmtime submodule fetch ($attempt/5)"
+        sleep "$((attempt * 5))"
+    done
+    test "$submodules_fetched" = 1 || die "Unable to fetch the pinned Wasmtime submodules"
     export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
     export CARGO_PROFILE_RELEASE_LTO=thin
     export CARGO_BUILD_JOBS="$JOBS"

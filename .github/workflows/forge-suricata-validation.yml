@@ -83,12 +83,10 @@ jobs:
           node forge-app/src/cli.js image --engine buildx --context "$OUTPUT" --tag "$TAG" --platform linux/amd64 --target artifact --build-arg BUILD_JOBS=4 --build-arg DEBIAN_SNAPSHOT=20261209T000000Z
           docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}}' | grep -Fx linux/amd64
 
-      - name: Generate and build Suricata through Forge with local provider images
+      - name: Generate and load the Suricata runtime image through Forge
         shell: bash
         env:
           OUTPUT: ${{ runner.temp }}/forge-suricata-generic
-          ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar.gz
-          RAW_ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar
           TAG: localhost/forge/suricata:8.0.8-generic
         run: |
           set -euo pipefail
@@ -103,9 +101,54 @@ jobs:
             --build-arg VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic \
             --build-arg BUILD_JOBS=2 \
             --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            | tee "$RUNNER_TEMP/forge-suricata-runtime-build.json"
+          jq -e '.status == "built" and .engine == "buildx" and .output_mode == "load"' "$RUNNER_TEMP/forge-suricata-runtime-build.json"
+          docker image inspect "$TAG" --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' | grep -Fx 'linux/amd64 65532:65532'
+
+      - name: Verify the final Suricata runtime without network or privileges
+        shell: bash
+        env:
+          TAG: localhost/forge/suricata:8.0.8-generic
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" -V | grep -F '8.0.8'
+          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" --build-info | grep -E 'AF_PACKET support: +yes'
+          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" --build-info | grep -E 'NFQueue support: +yes'
+
+      - name: Exercise Suricata NFQUEUE allow/drop and EVE alert path
+        shell: bash
+        env:
+          TAG: localhost/forge/suricata:8.0.8-generic
+        run: |
+          set -euo pipefail
+          if ! command -v nft >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y nftables
+          fi
+          python3 products/suricata/tests/suricata_nfqueue_smoke.py --docker-image "$TAG"
+
+      - name: Export and verify the Suricata OCI archive through Forge
+        shell: bash
+        env:
+          OUTPUT: ${{ runner.temp }}/forge-suricata-generic
+          ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar.gz
+          RAW_ARCHIVE: ${{ runner.temp }}/forge-suricata-generic.oci.tar
+          TAG: localhost/forge/suricata:8.0.8-generic
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js image \
+            --engine buildx \
+            --context "$OUTPUT" \
+            --tag "$TAG" \
+            --platform linux/amd64 \
+            --build-arg PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2-shared:10.49-generic \
+            --build-arg ZLIB_PROVIDER_IMAGE=localhost/forge/zlib-shared:1.4-generic \
+            --build-arg VECTORSCAN_PROVIDER_IMAGE=localhost/forge/vectorscan:5.4.14-generic \
+            --build-arg BUILD_JOBS=2 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
             --oci-archive "$ARCHIVE" \
-            | tee "$RUNNER_TEMP/forge-suricata-build.json"
-          jq -e '.status == "built" and .engine == "buildx" and .output_mode == "oci-archive" and .archive.compression == "gzip" and .archive.image_count == 1 and .archive.verified_layer_count >= 1' "$RUNNER_TEMP/forge-suricata-build.json"
+            | tee "$RUNNER_TEMP/forge-suricata-archive-build.json"
+          jq -e '.status == "built" and .engine == "buildx" and .output_mode == "oci-archive" and .archive.compression == "gzip" and .archive.image_count == 1 and .archive.verified_layer_count >= 1' "$RUNNER_TEMP/forge-suricata-archive-build.json"
 
           gzip --decompress --stdout "$ARCHIVE" > "$RAW_ARCHIVE"
           RAW_ARCHIVE="$RAW_ARCHIVE" node --input-type=module <<'NODE'
@@ -165,17 +208,6 @@ jobs:
             sonames: result.images[0].requirements.sonames,
           }, null, 2));
           NODE
-
-      - name: Verify the final Suricata runtime without network or privileges
-        shell: bash
-        env:
-          TAG: localhost/forge/suricata:8.0.8-generic
-        run: |
-          set -euo pipefail
-          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" -V | grep -F '8.0.8'
-          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" --build-info | grep -E 'AF_PACKET support: +yes'
-          docker run --rm --network none --read-only --cap-drop=all --security-opt=no-new-privileges "$TAG" --build-info | grep -E 'NFQueue support: +yes'
-
       - name: Record acceptance proof
         if: success()
         run: |
@@ -185,6 +217,6 @@ jobs:
             echo "- Passed Vectorscan bounded upstream unit tests and its Hyperscan-compatible API smoke during the provider build."
             echo "- Built Suricata 8.0.8 from its pinned source through Forge using exact named provider interfaces."
             echo "- Passed Suricata bounded upstream make check, configuration validation and offline PCAP-to-EVE smoke during the build."
-            echo "- Verified AF_PACKET enabled, NFQUEUE enabled, AF_XDP disabled, OCI layer integrity, provider SONAME closure and non-root runtime."
-            echo "- Generic linux/amd64 only; the separate live NFQUEUE verdict smoke and System Atlas integration are not claimed."
+            echo "- Verified AF_PACKET IDS support and exercised NFQUEUE allow/drop with an EVE block event; AF_XDP remains disabled. OCI layer integrity, provider SONAME closure and non-root runtime passed."
+            echo "- Generic linux/amd64 only; no System Atlas runtime integration is claimed."
           } >> "$GITHUB_STEP_SUMMARY"

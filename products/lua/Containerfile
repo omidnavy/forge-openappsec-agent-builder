@@ -1,0 +1,107 @@
+ARG BUILD_BASE_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM ${BUILD_BASE_IMAGE} AS builder
+
+ARG BUILD_BASE_IMAGE
+ARG DEBIAN_SNAPSHOT=20261209T000000Z
+ARG LUA_VERSION=5.5.1
+ARG LUA_SHA256=1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce
+ARG LUA_SOURCE_URL=
+ARG CPU_TARGET=generic
+ARG CPU_CFLAGS=
+ARG BASE_CFLAGS="-O3 -pipe -fPIC -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2 -ffile-prefix-map=/usr/src/lua=."
+ARG CFLAGS_EXTRA=
+ARG LDFLAGS_EXTRA=
+ARG BUILD_JOBS=1
+ARG RUN_TESTS=1
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian/%s/\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-snapshot.sources; \
+    printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/debian-security/%s/\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n' "${DEBIAN_SNAPSHOT}" > /etc/apt/sources.list.d/debian-security-snapshot.sources; \
+    apt-get -o Acquire::Check-Valid-Until=false update; \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        curl; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /usr/src
+COPY sources/ /sources/
+
+RUN set -eux; \
+    case "${LUA_VERSION}" in \
+        ''|*[!0-9.]*) echo "Invalid LUA_VERSION: ${LUA_VERSION}" >&2; exit 64 ;; \
+    esac; \
+    case "${CPU_TARGET}" in \
+        ''|*[!A-Za-z0-9._+-]*) echo "Invalid CPU_TARGET: ${CPU_TARGET}" >&2; exit 64 ;; \
+    esac; \
+    case "${BUILD_JOBS}" in \
+        ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; \
+    esac; \
+    test "${BUILD_JOBS}" -gt 0; \
+    case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
+    archive="/sources/lua-${LUA_VERSION}.tar.gz"; \
+    source_url="${LUA_SOURCE_URL}"; \
+    if [ -z "${source_url}" ]; then \
+        source_url="https://www.lua.org/ftp/lua-${LUA_VERSION}.tar.gz"; \
+    fi; \
+    if [ ! -f "${archive}" ]; then \
+        curl --fail --location --retry 3 --output "${archive}.download" "${source_url}"; \
+        mv "${archive}.download" "${archive}"; \
+    fi; \
+    printf '%s  %s\n' "${LUA_SHA256}" "${archive}" | sha256sum --check --status; \
+    mkdir -p /usr/src/lua; \
+    tar --extract --gzip --file "${archive}" --directory /usr/src/lua --strip-components=1; \
+    multiarch="$(gcc -print-multiarch)"; \
+    host_triple="$(gcc -dumpmachine)"; \
+    test -n "${multiarch}"; \
+    export MYCFLAGS="${BASE_CFLAGS} ${CPU_CFLAGS} ${CFLAGS_EXTRA}"; \
+    export MYLDFLAGS="${LDFLAGS_EXTRA}"; \
+    cd /usr/src/lua; \
+    make -j"${BUILD_JOBS}" \
+        MYCFLAGS="${MYCFLAGS}" \
+        MYLDFLAGS="${MYLDFLAGS}" \
+        linux; \
+    if [ "${RUN_TESTS}" = "1" ]; then make test; fi; \
+    install_top=/opt/forge/lua-install; \
+    make install INSTALL_TOP="${install_top}"; \
+    development=/opt/forge/artifacts/development; \
+    runtime=/opt/forge/artifacts/runtime; \
+    libdir="/usr/lib/${multiarch}"; \
+    mkdir -p "${development}/usr/include/lua5.5" "${development}${libdir}" \
+             "${development}/usr/bin" "${runtime}" /opt/forge/licenses/lua; \
+    cp -a "${install_top}/include/." "${development}/usr/include/lua5.5/"; \
+    install -m 0644 "${install_top}/lib/liblua.a" "${development}${libdir}/liblua.a"; \
+    install -m 0755 "${install_top}/bin/lua" "${development}/usr/bin/lua5.5"; \
+    install -m 0755 "${install_top}/bin/luac" "${development}/usr/bin/luac5.5"; \
+    if [ -f /usr/src/lua/COPYRIGHT ]; then \
+        install -m 0644 /usr/src/lua/COPYRIGHT /opt/forge/licenses/lua/COPYRIGHT; \
+    else \
+        cp -a /usr/src/lua/doc/readme.html /opt/forge/licenses/lua/README.html; \
+    fi; \
+    json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\\"/g'; }; \
+    compiler="$(cc --version | sed -n '1p')"; \
+    cflags_json="$(json_escape "${MYCFLAGS}")"; \
+    ldflags_json="$(json_escape "${MYLDFLAGS}")"; \
+    compiler_json="$(json_escape "${compiler}")"; \
+    source_url_json="$(json_escape "${source_url}")"; \
+    printf '{\n  "schemaVersion": 1,\n  "product": "lua",\n  "version": "%s",\n  "source": {"url": "%s", "sha256": "%s"},\n  "target": {"architecture": "%s", "gnuTriplet": "%s", "cpuTarget": "%s"},\n  "artifactInterfaces": {"development": "/opt/forge/artifacts/development", "runtime": "/opt/forge/artifacts/runtime"},\n  "consumer": {"includeDirectory": "/usr/include/lua5.5", "libraryDirectory": "%s", "libraryName": "lua"},\n  "build": {"baseImage": "%s", "debianSnapshot": "%s", "compiler": "%s", "cflags": "%s", "ldflags": "%s", "testsRun": %s}\n}\n' \
+        "${LUA_VERSION}" "${source_url_json}" "${LUA_SHA256}" \
+        "$(dpkg --print-architecture)" "${host_triple}" "${CPU_TARGET}" "${libdir}" \
+        "${BUILD_BASE_IMAGE}" "${DEBIAN_SNAPSHOT}" "${compiler_json}" "${cflags_json}" "${ldflags_json}" "${RUN_TESTS}" \
+        > /opt/forge/metadata.json
+
+FROM scratch AS artifact
+ARG LUA_VERSION=5.5.1
+ARG CPU_TARGET=generic
+LABEL org.opencontainers.image.title="System Atlas Factory Forge - Lua artifact" \
+      org.opencontainers.image.description="Reusable static Lua development artifact provider" \
+      org.opencontainers.image.version="${LUA_VERSION}" \
+      org.opencontainers.image.vendor="System Atlas Factory"
+LABEL io.system-atlas-factory.product="lua" \
+      io.system-atlas-factory.cpu-target="${CPU_TARGET}"
+COPY --from=builder /opt/forge/artifacts/ /opt/forge/artifacts/
+COPY --from=builder /opt/forge/metadata.json /opt/forge/metadata.json
+COPY --from=builder /opt/forge/licenses/ /opt/forge/licenses/

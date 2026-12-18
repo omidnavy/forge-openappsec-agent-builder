@@ -44,7 +44,7 @@ Podman is the default engine. Use `--engine buildx` to select Docker Buildx. The
 
 Forge invokes the selected engine without a shell. Before reporting a successful OCI export, it verifies the OCI layout, referenced blob digests, layer DiffIDs and the linux/amd64 image configuration. The verifier also supports required-path and SONAME checks in the merged root filesystem where a workflow needs them.
 
-Products requiring external named contexts must be provided those contexts with aliases matching the Containerfile. For Podman, contexts may refer to a local directory or a `docker-image://` image. The API accepts image-backed named contexts only.
+Products requiring external named contexts must be provided those contexts with aliases matching the Containerfile. Forge detects aliases used by `FROM` (including `ARG`-expanded `FROM`), `COPY`/`ADD --from`, and `RUN --mount=from` instructions. Buildx accepts local directories, `docker-image://` references, and `oci-layout://` OCI layout references; Podman currently supports local directories and `docker-image://` references. The API accepts image-backed named contexts only.
 
 ## Local API
 

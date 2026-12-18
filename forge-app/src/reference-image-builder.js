@@ -30,11 +30,12 @@ function safeArgument(value, label, maximum = 4096) {
   return value;
 }
 
-/** Find external named contexts used by COPY/ADD or RUN --mount instructions. */
-export function findRequiredNamedBuildContexts(containerfileText) {
+/** Find external named contexts used by FROM, COPY/ADD or RUN --mount instructions. */
+export function findRequiredNamedBuildContexts(containerfileText, buildArgValues = {}, suppliedContextNames = []) {
   if (typeof containerfileText !== 'string' || containerfileText.includes(String.fromCharCode(0))) {
     throw new Error('Containerfile text is invalid');
   }
+  const suppliedContexts = new Set(suppliedContextNames);
   const instructions = [];
   let pending = '';
   for (const line of containerfileText.split(/\r?\n/)) {
@@ -56,7 +57,22 @@ export function findRequiredNamedBuildContexts(containerfileText) {
   }
 
   const contexts = new Set();
+  const declaredFromStages = new Set();
   for (const line of instructions) {
+    const from = /^FROM\s+(?:(?:--platform=\S+)\s+)?(\S+)(?:\s+AS\s+([A-Za-z0-9_.-]+))?/i.exec(line);
+    if (from) {
+      let source = from[1];
+      const variable = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$/.exec(source);
+      if (variable) source = buildArgValues[variable[1] || variable[2]];
+
+      if (typeof source === 'string' &&
+          suppliedContexts.has(source) &&
+          !declaredFromStages.has(source.toLowerCase())) {
+        contexts.add(source);
+      }
+      if (from[2]) declaredFromStages.add(from[2].toLowerCase());
+    }
+
     const copyPattern = /^(?:COPY|ADD)\s+.*?--from(?:=|\s+)([A-Za-z0-9_.-]+)/i;
     const copy = copyPattern.exec(line);
     if (copy && !stageNames.has(copy[1].toLowerCase())) contexts.add(copy[1]);
@@ -187,14 +203,22 @@ export async function prepareReferenceImageBuild({
     throw new Error('Image build context must contain a regular Containerfile');
   }
   const containerfileText = await readFile(containerfilePath, 'utf8');
-  const requiredContexts = findRequiredNamedBuildContexts(containerfileText);
+  const supplied = assertPlainObject(buildContexts, 'Named build contexts');
+  const buildArgValues = Object.fromEntries(normalizedBuildArgs.map((value) => {
+    const separator = value.indexOf('=');
+    return [value.slice(0, separator), value.slice(separator + 1)];
+  }));
+  const requiredContexts = findRequiredNamedBuildContexts(
+    containerfileText,
+    buildArgValues,
+    Object.keys(supplied),
+  );
   const archivePath = ociArchive === undefined ? null : await normalizeOciArchivePath(ociArchive, cwd);
   const compressArchive = Boolean(archivePath && archivePath.endsWith('.tar.gz'));
   const archiveBuildPath = compressArchive
     ? join(dirname(archivePath), '.' + basename(archivePath) + '.' + randomUUID() + '.tar')
     : archivePath;
 
-  const supplied = assertPlainObject(buildContexts, 'Named build contexts');
   const normalizedContexts = {};
   for (const [name, value] of Object.entries(supplied)) {
     if (!safeContextName(name)) throw new Error('Invalid named build context: ' + name);

@@ -63,7 +63,7 @@ function transformReferenceText(source, settings) {
   replace(/CPU_TARGET=\$\{CPU_TARGET:-generic\}/g,
     () => 'CPU_TARGET=$' + '{CPU_TARGET:-' + settings.profile + '}', 'cpuTarget');
   replace(/\bCPU_TARGET=generic\b/g, 'CPU_TARGET=' + settings.profile, 'cpuTarget');
-  replace(/(\$CPU_TARGET["']?\s*==\s*["']?)generic(["']?)/g,
+  replace(/(\$CPU_TARGET["']?\s*(?:==|=)\s*["']?)generic(["']?)/g,
     (_match, prefix, suffix) => prefix + settings.profile + suffix, 'cpuTarget');
   replace(/Only generic x86-64 is defined in this reference phase\./g,
     'Generated reference accepts CPU profile ' + settings.profile + '.', 'cpuTarget');

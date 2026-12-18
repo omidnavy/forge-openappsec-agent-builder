@@ -176,7 +176,7 @@ jobs:
 
           archive="$RUNNER_TEMP/forge-reference-contexts-23x34.tar.gz"
           tar --create --gzip --file "$archive" --directory "$matrix_root" .
-          sha256sum "$archive" > "$archive.sha256"
+          (cd "$RUNNER_TEMP" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
           du -h "$archive"
 
       - name: Install Podman

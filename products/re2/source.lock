@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "product": "re2",
+  "version": "2023-03-01",
+  "source": {
+    "repository": "https://github.com/google/re2",
+    "tag": "2023-03-01",
+    "archiveUrl": "https://github.com/google/re2/archive/2023-03-01.tar.gz",
+    "archiveSha256": "7a9a4824958586980926a300b4717202485c4b4115ac031822e29aa4ef207e48",
+    "license": "BSD-3-Clause"
+  },
+  "build": {
+    "builderImage": "golang:1.27.5-trixie@sha256:6fe2543c0b54c17b8b2f76b53fa15c6b4136bcf5bbb2f3f142546d688ca39ae8",
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "cxxflags": "-O3 -fPIC",
+    "tests": "upstream make test",
+    "linkage": "static"
+  },
+  "artifactInterfaces": {
+    "development": "/opt/forge/artifacts/development"
+  }
+}

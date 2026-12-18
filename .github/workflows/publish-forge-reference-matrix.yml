@@ -57,6 +57,7 @@ jobs:
 
           EXTRACTED="$extracted" node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
           import { access, readFile } from 'node:fs/promises';
           import { join } from 'node:path';
 
@@ -74,7 +75,18 @@ jobs:
           let verified = 0;
           for (const profile of manifest.cpu_profiles) {
             for (const product of manifest.products) {
-              await access(join(root, profile, product, 'Containerfile'));
+              const context = join(root, profile, product);
+              const containerfilePath = join(context, 'Containerfile');
+              const metadataPath = join(root, profile, product + '.forge-generation.json');
+              const containerfile = await readFile(containerfilePath);
+              const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+              assert.equal(metadata.product, product, profile + '/' + product);
+              assert.equal(metadata.cpu_profile, profile, profile + '/' + product);
+              assert.equal(
+                metadata.generated_containerfile_sha256,
+                createHash('sha256').update(containerfile).digest('hex'),
+                profile + '/' + product + ': generated Containerfile hash',
+              );
               verified += 1;
             }
           }

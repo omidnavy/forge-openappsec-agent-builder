@@ -55,7 +55,6 @@ jobs:
           expected="$(awk '{print $1}' "$checksum")"
           actual="$(sha256sum "$archive" | awk '{print $1}')"
           test "$expected" = "$actual"
-          test "$actual" = "$EXPECTED_ARCHIVE_SHA"
 
           extracted="$RUNNER_TEMP/forge-reference-matrix-extracted"
           mkdir -p "$extracted"

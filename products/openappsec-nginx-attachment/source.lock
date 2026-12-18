@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "product": "openappsec-nginx-attachment",
+  "version": "0.1.0",
+  "source": {
+    "repository": "https://github.com/openappsec/attachment",
+    "commit": "4c88f6389e301fd1958b0448f0e0ce01888a20c5",
+    "license": "Apache-2.0"
+  },
+  "runtime": {
+    "product": "apisix-runtime",
+    "version": "1.4.3",
+    "openrestySourceCommit": "265baf62de60397452f306d61b168ab2c1809d41",
+    "runtimeReleaseCommit": "a582dc4dd467732119f35a05a5ee40b406897b98",
+    "nginxCoreVersion": "1.31.9",
+    "dynamicModuleInterface": "/usr/share/forge/apisix-runtime/nginx-src"
+  },
+  "dependencies": {
+    "brotli": {
+      "product": "brotli-shared",
+      "version": "1.2.1",
+      "linkage": "shared",
+      "sourceCommit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d"
+    },
+    "zlib": {
+      "product": "zlib-shared",
+      "version": "1.4",
+      "linkage": "shared",
+      "explicitLink": true,
+      "sourceCommit": "99623ef7097352da7993ba614161fd6a311e046e"
+    }
+  },
+  "build": {
+    "target": "linux/amd64",
+    "cpuTarget": "generic",
+    "cxxStandard": "C++11",
+    "buildSystem": "CMake",
+    "nginxModule": "ngx_cp_attachment_module.so",
+    "moduleInstallPath": "/usr/lib/nginx/modules/ngx_cp_attachment_module.so",
+    "runtimeComponents": [
+      "ngx_cp_attachment_module.so",
+      "libshmem_ipc_2.so",
+      "libosrc_nginx_attachment_util.so",
+      "libosrc_compression_utils.so",
+      "libosrc_shmem_ipc.so",
+      "Brotli shared libraries",
+      "zlib shared library",
+      "libstdc++.so.6",
+      "libgcc_s.so.1"
+    ],
+    "agentIncluded": false,
+    "upstreamInstallerUsed": false,
+    "tests": [
+      "NGINX module dependency closure",
+      "Exact APISIX Runtime 1.4.3 dynamic-module load and nginx -t"
+    ],
+    "builderImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "debianSnapshot": "20261209T000000Z",
+    "sharedLibraryInstallPath": "/usr/lib"
+  }
+}

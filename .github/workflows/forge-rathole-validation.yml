@@ -1,0 +1,144 @@
+name: Forge Rathole reference acceptance
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/rathole/**"
+      - "forge-app/**"
+      - ".github/workflows/forge-rathole-validation.yml"
+  pull_request:
+    paths:
+      - "products/rathole/**"
+      - "forge-app/**"
+      - ".github/workflows/forge-rathole-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-rathole-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    name: Generate, build and verify Rathole 0.5.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out the source-aligned reference
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26.15.0"
+          package-manager-cache: false
+
+      - name: Run Forge syntax checks and tests
+        working-directory: forge-app
+        run: npm run check
+
+      - name: Install and verify rootless Podman
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman --version
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = "true"
+
+      - name: Generate and build the pinned Rathole reference through Forge
+        shell: bash
+        env:
+          RATHOLE_OUTPUT: ${{ runner.temp }}/forge-rathole-generic
+          RATHOLE_ARCHIVE: ${{ runner.temp }}/forge-rathole-generic.oci.tar.gz
+          RATHOLE_RAW_ARCHIVE: ${{ runner.temp }}/forge-rathole-generic.oci.tar
+          RATHOLE_TAG: localhost/forge/rathole:0.5.0-generic
+        run: |
+          set -euo pipefail
+          node forge-app/src/cli.js generate \
+            --product rathole \
+            --cpu-profile generic \
+            --output "$RATHOLE_OUTPUT"
+
+          node forge-app/src/cli.js image \
+            --context "$RATHOLE_OUTPUT" \
+            --tag "$RATHOLE_TAG" \
+            --platform linux/amd64 \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg DEBIAN_SNAPSHOT=20261209T000000Z \
+            --oci-archive "$RATHOLE_ARCHIVE" \
+            | tee "$RUNNER_TEMP/forge-rathole-build.json"
+
+          jq -e '
+            .status == "built" and
+            .engine == "podman" and
+            .output_mode == "oci-archive" and
+            .archive.compression == "gzip" and
+            .archive.image_count == 1 and
+            .archive.verified_layer_count >= 1
+          ' "$RUNNER_TEMP/forge-rathole-build.json"
+
+          test "$(podman image inspect "$RATHOLE_TAG" --format '{{.Os}}/{{.Architecture}}')" = "linux/amd64"
+          test "$(podman image inspect "$RATHOLE_TAG" --format '{{.Config.User}}')" = "65532:65532"
+          podman run --rm --network none --read-only --cap-drop=all \
+            --security-opt=no-new-privileges "$RATHOLE_TAG" --version \
+            | tee "$RUNNER_TEMP/forge-rathole-version.txt"
+          grep -F "0.5.0" "$RUNNER_TEMP/forge-rathole-version.txt"
+
+          gzip --decompress --stdout "$RATHOLE_ARCHIVE" > "$RATHOLE_RAW_ARCHIVE"
+          RATHOLE_RAW_ARCHIVE="$RATHOLE_RAW_ARCHIVE" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { inspectOciRootfsFile } from './forge-app/src/oci-layer-verifier.js';
+
+          const result = await inspectOciRootfsFile(process.env.RATHOLE_RAW_ARCHIVE, {
+            requiredPaths: [
+              'usr/local/bin/rathole',
+              'usr/share/forge/metadata.json',
+              'usr/share/forge/source.lock',
+              'usr/share/doc/rathole/examples/server.example.toml',
+              'usr/share/doc/rathole/examples/client.example.toml',
+              'usr/share/licenses/rathole/LICENSE',
+            ],
+          }, {
+            captureFiles: { 'usr/share/forge/metadata.json': 32768 },
+          });
+
+          assert.equal(result.image_count, 1);
+          assert.equal(result.images[0].os, 'linux');
+          assert.equal(result.images[0].architecture, 'amd64');
+          assert.equal(result.images[0].requirements.valid, true);
+          const metadata = JSON.parse(result.images[0].captured_files['usr/share/forge/metadata.json']);
+          assert.equal(metadata.product, 'rathole');
+          assert.equal(metadata.version, '0.5.0');
+          assert.equal(metadata.target.cpuTarget, 'generic');
+          assert.equal(metadata.target.platform, 'linux/amd64');
+
+          console.log(JSON.stringify({
+            status: 'verified',
+            product: metadata.product,
+            version: metadata.version,
+            cpu_profile: metadata.target.cpuTarget,
+            image_count: result.image_count,
+            verified_layers: result.verified_layer_count,
+            rootfs_entries: result.images[0].rootfs_entry_count,
+            required_paths: result.images[0].requirements.paths,
+          }, null, 2));
+          NODE
+
+      - name: Record acceptance proof
+        if: success()
+        run: |
+          {
+            echo "## Rathole 0.5.0 reference acceptance passed"
+            echo "- Generated the source-controlled Containerfile through Forge."
+            echo "- Rootless Podman build ran the pinned upstream Cargo test suite and the TCP/UDP/Noise tunnel smoke test."
+            echo "- Final runtime is linux/amd64, non-root UID/GID 65532:65532, read-only and capability-free."
+            echo "- Runtime version, OCI layer integrity, binary, metadata, example configs and license were verified."
+            echo "- Generic CPU target only; no System Atlas runtime integration is claimed."
+          } >> "$GITHUB_STEP_SUMMARY"

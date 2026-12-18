@@ -27,7 +27,7 @@ concurrency:
 jobs:
   build-and-runtime-test:
     if: github.repository == 'omidnavy/forge-openappsec-agent-builder'
-    name: Build Vinyl Cache 9.1.1 and verify Sonyl runtime
+    name: Build, test and publish Sonyl generic OCI image
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -80,6 +80,56 @@ jobs:
         shell: bash
         run: bash tests/sonyl-runtime-smoke.sh localhost/forge/vinyl-cache:9.1.1-generic "$GITHUB_WORKSPACE"
 
+      - name: Publish to the private Forge GHCR package and verify pull-back
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          IMAGE: localhost/forge/vinyl-cache:9.1.1-generic
+          SOURCE_REVISION: 06a6d50e72436d299390c69c6358e2c12d642b6a
+        run: |
+          set -Eeuo pipefail
+          test -n "$REGISTRY_TOKEN"
+          registry="ghcr.io/omidnavy/forge"
+          tag="vinyl-cache-9.1.1-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          remote="$registry:$tag"
+
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker tag "$IMAGE" "$remote"
+          docker push "$remote"
+
+          visibility="$(gh api user/packages/container/forge --jq .visibility)"
+          test "$visibility" = private || {
+            echo "Forge GHCR package visibility is '$visibility', not private." >&2
+            exit 1
+          }
+
+          local_id="$(docker image inspect "$IMAGE" --format '{{.Id}}')"
+          docker logout ghcr.io
+          if docker pull "$remote"; then
+            echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+            exit 1
+          fi
+
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker pull "$remote"
+          remote_id="$(docker image inspect "$remote" --format '{{.Id}}')"
+          test "$local_id" = "$remote_id"
+
+          digest="$(docker buildx imagetools inspect "$remote" | awk '/^Digest:/ { print $2; exit }')"
+          printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+
+          {
+            echo "## Sonyl / Vinyl Cache 9.1.1 — generic OCI publication passed"
+            echo
+            printf '%s\n' "- Image: `$remote`"
+            printf '%s\n' "- Manifest digest: `$digest`"
+            printf '%s\n' "- Source Forge commit: `$SOURCE_REVISION`"
+            echo "- Platform: linux/amd64; CPU profile: generic."
+            echo "- Package visibility verified as private."
+            echo "- Anonymous pull denied; authenticated pull-back matched the local image ID."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Sonyl build and runtime diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -100,6 +150,7 @@ jobs:
             echo "- Upstream `make check` passed as part of the Containerfile build."
             echo "- Build-stage cache smoke passed: anonymous cache hit and Authorization bypass."
             echo "- Non-root runtime passed with a read-only root filesystem and writable executable workdir."
+            echo "- Published and pull-verified in the private Forge GHCR package."
             echo "- No HAProxy or APISIX dependency or integration is included in this proof."
             echo "- Generic linux/amd64 only."
           } >> "$GITHUB_STEP_SUMMARY"

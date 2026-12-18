@@ -1,0 +1,268 @@
+name: Build and publish open-appsec Agent generic OCI images
+
+on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - "products/openappsec-agent/**"
+      - ".github/workflows/openappsec-agent-oci-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: forge-openappsec-agent-reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-openappsec-agent:
+    name: Build and verify open-appsec Agent 0.1.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PLATFORM: linux/amd64
+      BUILD_JOBS: "4"
+      ARTIFACT_IMAGE: localhost/forge/openappsec-agent:0.1.0-generic-artifact
+      RUNTIME_IMAGE: localhost/forge/openappsec-agent:0.1.0-generic-runtime
+
+    steps:
+      - name: Check out Forge
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Expose GitHub Actions cache runtime
+        uses: crazy-max/ghaction-github-runtime@v3
+
+      - name: Validate source and build lock inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock=products/openappsec-agent/source.lock
+          test "$(jq -er '.version' "$lock")" = "0.1.0"
+          test "$(jq -er '.source.commit' "$lock")" = "c737e255c5f0c520cee99ab6b6df51c5f4e355a2"
+          test "$(jq -er '.source.license' "$lock")" = "Apache-2.0"
+          test "$(jq -er '.build.yq.version' "$lock")" = "v4.54.3"
+          printf '%s' "$(jq -er '.build.yq.sha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
+          printf '%s' "$(jq -er '.build.yq.licenseSha256' "$lock")" | grep -Eq '^[0-9a-f]{64}$'
+          test "$(jq -er '.runtime.registeredServer' "$lock")" = "APISIX"
+          test "$(jq -r '.runtime.packages[]' "$lock" | grep -Fx liblzf1)" = "liblzf1"
+          test "$(jq -er '.runtime.defaultArguments[0]' "$lock")" = "--standalone"
+          test "$(jq -r '.runtime.agentTokenEmbedded' "$lock")" = "false"
+          test "$(jq -r '.runtime.advancedModelIncluded' "$lock")" = "false"
+
+      - name: Freshly verify the pinned upstream commit is fetchable
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit="$(jq -er '.source.commit' products/openappsec-agent/source.lock)"
+          probe="$RUNNER_TEMP/openappsec-source-pin-check.git"
+          git init --bare --quiet "$probe"
+          git -C "$probe" remote add origin https://github.com/openappsec/openappsec.git
+          GIT_TERMINAL_PROMPT=0 git -C "$probe" fetch --quiet --no-tags --depth=1 origin "$source_commit"
+          fetched_commit="$(git -C "$probe" rev-parse FETCH_HEAD)"
+          test "$fetched_commit" = "$source_commit"
+          git -C "$probe" show -s --format='Verified upstream source: %H%nCommit date: %cI%nSubject: %s' FETCH_HEAD
+
+      - name: Build standalone Agent artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain \
+            --load \
+            --platform "$PLATFORM" \
+            --cache-from "type=gha,scope=forge-openappsec-agent-0.1.0-linux-amd64-generic" \
+            --cache-to "type=gha,scope=forge-openappsec-agent-0.1.0-linux-amd64-generic,mode=max,ignore-error=true" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg CPU_TARGET=generic \
+            --target artifact \
+            --tag "$ARTIFACT_IMAGE" \
+            --file products/openappsec-agent/Containerfile \
+            products/openappsec-agent/
+
+      - name: Inspect artifact contents and provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/openappsec-agent-artifact"
+          mkdir -p "$out/artifacts" "$out/licenses"
+          container_id="$(docker create "$ARTIFACT_IMAGE" /bin/true)"
+          cleanup() { docker rm -f "$container_id" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          docker cp "$container_id:/opt/forge/metadata.json" "$out/metadata.json"
+          docker cp "$container_id:/opt/forge/source.lock" "$out/source.lock"
+          docker cp "$container_id:/opt/forge/artifacts/." "$out/artifacts/"
+          docker cp "$container_id:/opt/forge/licenses/." "$out/licenses/"
+          test -s "$out/metadata.json"
+          test -s "$out/source.lock"
+          test -s "$out/artifacts/runtime/entry.sh"
+          test -L "$out/artifacts/runtime/cp-nano-agent"
+          test "$(readlink "$out/artifacts/runtime/cp-nano-agent")" = "/entry.sh"
+          test -x "$out/artifacts/runtime/entry.sh"
+          for package in \
+            install-cp-nano-agent.sh \
+            install-cp-nano-service-http-transaction-handler.sh \
+            install-cp-nano-attachment-registration-manager.sh \
+            install-cp-nano-agent-cache.sh; do
+            bundle="$out/artifacts/runtime/nano-service-installers/$package"
+            test -s "$bundle"
+            bundle_shebang="$(head -n 1 "$bundle")"
+            case "$bundle_shebang" in
+              '#!/bin/sh'|'#!/bin/bash') ;;
+              *) echo "Unexpected installer launcher for $package" >&2; exit 1 ;;
+            esac
+          done
+          jq -e '.product == "openappsec-agent" and .version == "0.1.0" and .source.commit == "c737e255c5f0c520cee99ab6bdf51c5f4e355a2" and .runtime.agentTokenEmbedded == false and .runtime.advancedModelIncluded == false and .runtime.registeredServer == "APISIX"' "$out/metadata.json" >/dev/null
+          jq -e '.runtime.containerUser == "0:0" and .runtime.entrypoint == "/cp-nano-agent" and .runtime.defaultArguments == ["--standalone"] and (.runtime.packages | index("liblzf1") != null)' "$out/metadata.json" >/dev/null
+          jq -e '.runtime.ipc.hostIpcRequiredByUpstream == true and .runtime.ipc.hostIpcRequiredForForgeCandidate == null and (.runtime.ipc.validation | contains("host-IPC baseline passed"))' "$out/metadata.json" >/dev/null
+          patch_sha="$(jq -er '.build.sourcePatches[0].sha256' "$out/metadata.json")"
+          printf '%s  %s\n' "$patch_sha" "$out/artifacts/development/openappsec-agent-source-fixes.patch" | sha256sum --check --strict
+          grep -Fx "install-cp-nano-agent.sh" "$out/artifacts/development/required-service-packages.txt"
+          grep -Fx "install-cp-nano-service-http-transaction-handler.sh" "$out/artifacts/development/required-service-packages.txt"
+          (cd "$out/artifacts" && sha256sum --check --strict SHA256SUMS)
+          cp "$out/metadata.json" "$RUNNER_TEMP/openappsec-agent-metadata.json"
+          cleanup
+          trap - EXIT
+
+      - name: Build standalone Agent runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --progress=plain \
+            --load \
+            --platform "$PLATFORM" \
+            --cache-from "type=gha,scope=forge-openappsec-agent-0.1.0-linux-amd64-generic" \
+            --cache-to "type=gha,scope=forge-openappsec-agent-0.1.0-linux-amd64-generic,mode=max,ignore-error=true" \
+            --build-arg BUILD_JOBS="$BUILD_JOBS" \
+            --build-arg CPU_TARGET=generic \
+            --target runtime \
+            --tag "$RUNTIME_IMAGE" \
+            --file products/openappsec-agent/Containerfile \
+            products/openappsec-agent/
+
+      - name: Inspect runtime image contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          entrypoint="$(docker image inspect "$RUNTIME_IMAGE" --format '{{json .Config.Entrypoint}}')"
+          command="$(docker image inspect "$RUNTIME_IMAGE" --format '{{json .Config.Cmd}}')"
+          user="$(docker image inspect "$RUNTIME_IMAGE" --format '{{.Config.User}}')"
+          test "$entrypoint" = '["/cp-nano-agent"]'
+          test "$command" = '["--standalone"]'
+          test "$user" = "0:0"
+          envs="$(docker image inspect "$RUNTIME_IMAGE" --format '{{range .Config.Env}}{{println .}}{{end}}')"
+          grep -Fx "registered_server=APISIX" <<< "$envs"
+          grep -Fx "OPENAPPSEC_NANO_AGENT=TRUE" <<< "$envs"
+          docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -n /entry.sh
+          for package in \
+            install-cp-nano-agent.sh \
+            install-cp-nano-service-http-transaction-handler.sh \
+            install-cp-nano-attachment-registration-manager.sh \
+            install-cp-nano-agent-cache.sh; do
+            docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c "test -s /nano-service-installers/$package && head -n 1 /nano-service-installers/$package | grep -Fx '#!/bin/sh'"
+          done
+          docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c 'test -d /etc/cp && test -d /var/log && test -d /dev/shm'
+          docker run --rm --entrypoint /bin/bash "$RUNTIME_IMAGE" -c 'ldconfig -p | grep -q "liblzf.so.1"'
+
+      - name: Smoke-test standalone Agent and HTTP Transaction Handler startup (upstream IPC baseline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=openappsec-agent-startup-smoke
+          cleanup() {
+            docker logs "$name" > "$RUNNER_TEMP/openappsec-agent-startup-smoke.log" 2>&1 || true
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --detach --name "$name" --ipc=host "$RUNTIME_IMAGE" --standalone
+          ready=0
+          for _ in $(seq 1 90); do
+            state="$(docker inspect --format '{{.State.Status}}' "$name")"
+            if [ "$state" != "running" ]; then
+              echo "Agent exited during standalone startup (state=$state)." >&2
+              docker logs "$name" >&2 || true
+              exit 1
+            fi
+            if docker exec "$name" bash -c '
+              set -e
+              test -x /etc/cp/watchdog/cp-nano-watchdog
+              test -x /etc/cp/HttpTransactionHandler/cp-nano-http-transaction-handler
+              test -x /etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh
+              grep -Fq "Installation completed successfully." /var/log/nano_agent/cp-nano-http-transaction-handler-install.log
+              pgrep -f "[c]p-nano-watchdog" >/dev/null
+              pgrep -f "[c]p-nano-agent-cache" >/dev/null
+              pgrep -f "[k]8s-log-file-handler.sh" >/dev/null
+            '; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "Agent did not reach watchdog and HTTP Transaction Handler process startup." >&2
+            docker logs "$name" >&2 || true
+            docker exec "$name" bash -c 'ps -ef; find /etc/cp/watchdog -maxdepth 1 -type f -print' >&2 || true
+            exit 1
+          fi
+          echo "Standalone Agent startup reached watchdog and Agent Cache; HTTP Transaction Handler installation completed and its Docker-mode supervisor is running."
+          docker exec "$name" bash -c 'ps -eo pid,comm,args | grep -E "[/]etc/cp/watchdog/cp-nano-watchdog|[/]etc/cp/HttpTransactionHandler/k8s-log-file-handler.sh"'
+
+      - name: Publish artifact and runtime images to private Forge GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          SOURCE_REVISION: 06a6d50e72436d299390c69c6358e2c12d642b6a
+        run: |
+          set -Eeuo pipefail
+          test -n "$REGISTRY_TOKEN"
+          registry="ghcr.io/omidnavy/forge"
+          test "$(gh api user/packages/container/forge --jq .visibility)" = private
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+
+          artifact_remote="$registry:openappsec-agent-artifact-0.1.0-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          runtime_remote="$registry:openappsec-agent-runtime-0.1.0-linux-amd64-generic-${SOURCE_REVISION:0:12}"
+          artifact_id="$(docker image inspect "$ARTIFACT_IMAGE" --format '{{.Id}}')"
+          runtime_id="$(docker image inspect "$RUNTIME_IMAGE" --format '{{.Id}}')"
+
+          docker tag "$ARTIFACT_IMAGE" "$artifact_remote"
+          docker tag "$RUNTIME_IMAGE" "$runtime_remote"
+          docker push "$artifact_remote"
+          docker push "$runtime_remote"
+
+          docker logout ghcr.io
+          if docker pull "$artifact_remote"; then
+            echo "Anonymous pull unexpectedly succeeded for the private Forge package." >&2
+            exit 1
+          fi
+
+          docker login ghcr.io --username omidnavy --password-stdin <<<"$REGISTRY_TOKEN"
+          docker pull "$artifact_remote"
+          docker pull "$runtime_remote"
+          test "$(docker image inspect "$artifact_remote" --format '{{.Id}}')" = "$artifact_id"
+          test "$(docker image inspect "$runtime_remote" --format '{{.Id}}')" = "$runtime_id"
+
+          artifact_digest="$(docker buildx imagetools inspect "$artifact_remote" | awk '/^Digest:/ { print $2; exit }')"
+          runtime_digest="$(docker buildx imagetools inspect "$runtime_remote" | awk '/^Digest:/ { print $2; exit }')"
+          printf '%s\n' "$artifact_digest" "$runtime_digest" | grep -Eq '^sha256:[0-9a-f]{64}$' || {
+            test "$(printf '%s\n' "$artifact_digest" "$runtime_digest" | grep -Ec '^sha256:[0-9a-f]{64}$')" -eq 2
+          }
+
+          {
+            echo "## open-appsec Agent 0.1.0 — generic OCI publication passed"
+            echo "- Platform: linux/amd64; CPU profile: generic."
+            echo "- Forge source commit: $SOURCE_REVISION"
+            echo "- Artifact: $artifact_remote"
+            echo "- Artifact manifest digest: $artifact_digest"
+            echo "- Runtime: $runtime_remote"
+            echo "- Runtime manifest digest: $runtime_digest"
+            echo "- Private package visibility verified; anonymous pull denied."
+            echo "- Both authenticated pull-backs matched the locally built image IDs."
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io

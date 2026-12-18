@@ -12,6 +12,7 @@ on:
       - "products/haproxy/**"
       - "products/crowdsec-spoa-bouncer/**"
       - "forge-app/**"
+      - ".github/workflows/forge-reference-dependency-publish.yml"
   workflow_dispatch:
 
 permissions:
@@ -267,7 +268,6 @@ jobs:
           test -d "$HAPROXY_PROVIDER_CONTEXT_ROOT/pcre2"
           test -d "$HAPROXY_PROVIDER_CONTEXT_ROOT/lua"
           node forge-app/src/cli.js image \
-
             --engine buildx \
             --context "$HAPROXY_GENERATED_CONTEXT" \
             --tag localhost/forge/haproxy:3.4.9-generic \
@@ -307,7 +307,6 @@ jobs:
           set -euo pipefail
           runtime_image="localhost/forge/haproxy:3.4.9-generic-runtime"
           node forge-app/src/cli.js image \
-
             --engine buildx \
             --context "$HAPROXY_GENERATED_CONTEXT" \
             --tag "$runtime_image" \

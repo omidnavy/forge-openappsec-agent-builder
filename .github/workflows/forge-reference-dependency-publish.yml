@@ -5,9 +5,20 @@ on:
     branches:
       - forge-oci-cleanup-check-20261218
     paths:
-      - "products/**"
+      - "products/jemalloc/**"
+      - "products/openssl-4/**"
+      - "products/pcre2-static/**"
+      - "products/lua/**"
+      - "products/haproxy/**"
+      - "products/crowdsec-spoa-bouncer/**"
+      - "products/openssl-3/**"
+      - "products/pcre2-shared/**"
+      - "products/brotli-shared/**"
+      - "products/zlib-shared/**"
+      - "products/apisix-runtime/**"
+      - "products/apisix/**"
+      - "products/openappsec-nginx-attachment/**"
       - "forge-app/**"
-      - ".github/workflows/forge-reference-dependency-publish.yml"
   workflow_dispatch:
 
 permissions:

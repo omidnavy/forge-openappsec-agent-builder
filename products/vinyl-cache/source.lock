@@ -23,14 +23,53 @@
   "build": {
     "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
     "debianSnapshot": "20261209T000000Z",
-    "configureOptions": ["--prefix=/usr", "--sysconfdir=/etc", "--localstatedir=/var", "--with-statedir=/var/lib/vinyl-cache", "--with-jemalloc"],
-    "buildPackages": ["autoconf", "automake", "autotools-dev", "build-essential", "ca-certificates", "cpio", "curl", "furo", "jq", "libedit-dev", "libjemalloc-dev", "libncurses-dev", "libpcre2-dev", "libtool", "pkg-config", "python3", "python3-docutils", "python3-sphinx"],
-    "tests": ["upstream make check", "VCL runtime compilation", "HTTP cache-hit and authorization-bypass smoke test"]
+    "configureOptions": [
+      "--prefix=/usr",
+      "--sysconfdir=/etc",
+      "--localstatedir=/var",
+      "--with-statedir=/var/lib/vinyl-cache",
+      "--with-jemalloc"
+    ],
+    "buildPackages": [
+      "autoconf",
+      "automake",
+      "autotools-dev",
+      "build-essential",
+      "ca-certificates",
+      "cpio",
+      "curl",
+      "furo",
+      "jq",
+      "libedit-dev",
+      "libjemalloc-dev",
+      "libncurses-dev",
+      "libpcre2-dev",
+      "libtool",
+      "pkg-config",
+      "python3",
+      "python3-docutils",
+      "python3-sphinx"
+    ],
+    "tests": [
+      "upstream make check",
+      "VCL runtime compilation",
+      "HTTP cache-hit and authorization-bypass smoke test"
+    ]
   },
   "runtime": {
     "baseImage": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
     "debianSnapshot": "20261209T000000Z",
-    "packages": ["binutils", "ca-certificates", "gcc", "libc6-dev", "libedit2", "libjemalloc2", "libncursesw6", "libpcre2-8-0", "libtinfo6"],
+    "packages": [
+      "binutils",
+      "ca-certificates",
+      "gcc",
+      "libc6-dev",
+      "libedit2",
+      "libjemalloc2",
+      "libncursesw6",
+      "libpcre2-8-0",
+      "libtinfo6"
+    ],
     "vclCompiler": "gcc (required at runtime for VCL-to-shared-object compilation)",
     "processUser": "65532:65532",
     "jailMode": "none (unprivileged container profile)",
@@ -46,7 +85,10 @@
   },
   "integration": {
     "gatewayDependencies": [],
-    "optionalConsumers": ["haproxy", "apisix"],
+    "optionalConsumers": [
+      "haproxy",
+      "apisix"
+    ],
     "contract": "Independent HTTP caching proxy; gateway integrations are separate optional deployment contracts and are not build dependencies."
   }
 }

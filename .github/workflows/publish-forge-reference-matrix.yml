@@ -7,6 +7,11 @@ on:
         description: Successful Forge OCI cleanup validation run that uploaded forge-reference-contexts-23x34
         required: true
         type: string
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/publish-forge-reference-matrix.yml"
 
 permissions:
   contents: read
@@ -19,7 +24,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'omidnavy/forge-openappsec-agent-builder' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'omidnavy/forge-openappsec-agent-builder' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Publish final complete Forge 23x34 matrix')
     name: Publish and pull-verify private Forge reference bundle
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -29,7 +34,7 @@ jobs:
         with:
           name: forge-reference-contexts-23x34
           repository: omidnavy/forge-openappsec-agent-builder
-          run-id: ${{ inputs.validation_run_id || '50331798702' }}
+          run-id: ${{ inputs.validation_run_id || '50334922639' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: ${{ runner.temp }}/forge-reference-matrix
 
@@ -37,7 +42,7 @@ jobs:
         id: verify
         shell: bash
         env:
-          VALIDATION_RUN_ID: ${{ inputs.validation_run_id || '50331798702' }}
+          VALIDATION_RUN_ID: ${{ inputs.validation_run_id || '50334922639' }}
         run: |
           set -euo pipefail
           [[ "$VALIDATION_RUN_ID" =~ ^[0-9]+$ ]]
@@ -163,7 +168,7 @@ jobs:
         id: push
         shell: bash
         env:
-          VALIDATION_RUN_ID: ${{ inputs.validation_run_id || '50331798702' }}
+          VALIDATION_RUN_ID: ${{ inputs.validation_run_id || '50334922639' }}
         run: |
           set -euo pipefail
           source_commit="$(jq -er '.source_commit' "$RUNNER_TEMP/forge-reference-matrix-extracted/manifest.json")"

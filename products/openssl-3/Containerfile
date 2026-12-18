@@ -33,7 +33,7 @@ RUN set -eux; \
     case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
     test "${BUILD_JOBS}" -gt 0; \
     case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
-    curl --fail --location --retry 3 --output "openssl-${OPENSSL_VERSION}.tar.gz" "${OPENSSL_SOURCE_URL}"; \
+    curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 --max-time 300 --output "openssl-${OPENSSL_VERSION}.tar.gz" "${OPENSSL_SOURCE_URL}"; \
     printf '%s  %s\n' "${OPENSSL_SHA256}" "openssl-${OPENSSL_VERSION}.tar.gz" | sha256sum --check --status; \
     mkdir -p /usr/src/openssl; \
     tar --extract --gzip --file "openssl-${OPENSSL_VERSION}.tar.gz" --directory /usr/src/openssl --strip-components=1; \

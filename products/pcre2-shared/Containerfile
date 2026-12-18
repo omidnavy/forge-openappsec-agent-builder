@@ -28,7 +28,7 @@ RUN set -eux; \
     case "${BUILD_JOBS}" in ''|*[!0-9]*) echo "BUILD_JOBS must be a positive integer" >&2; exit 64 ;; esac; \
     test "${BUILD_JOBS}" -gt 0; \
     case "${RUN_TESTS}" in 0|1) ;; *) echo "RUN_TESTS must be 0 or 1" >&2; exit 64 ;; esac; \
-    curl --fail --location --retry 3 --output "pcre2-${PCRE2_VERSION}.tar.gz" "${PCRE2_SOURCE_URL}"; \
+    curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 --max-time 300 --output "pcre2-${PCRE2_VERSION}.tar.gz" "${PCRE2_SOURCE_URL}"; \
     printf '%s  %s\n' "${PCRE2_SHA256}" "pcre2-${PCRE2_VERSION}.tar.gz" | sha256sum --check --status; \
     mkdir -p /usr/src/pcre2; \
     tar --extract --bzip2 --file "pcre2-${PCRE2_VERSION}.tar.gz" --directory /usr/src/pcre2 --strip-components=1; \

@@ -1,0 +1,234 @@
+{
+  "schemaVersion": 1,
+  "contractId": "system-atlas.edge-command-center.haproxy",
+  "contractVersion": "1.0.0",
+  "status": "reference",
+  "architecture": {
+    "layer": "Edge Command Center",
+    "commander": "Hapro",
+    "implementation": "HAProxy",
+    "responsibilities": [
+      "TLS termination",
+      "HTTP routing",
+      "TCP routing",
+      "UDP routing",
+      "L4 and L7 proxying",
+      "rate limiting",
+      "connection management",
+      "request normalization",
+      "edge telemetry",
+      "first-stage enforcement"
+    ],
+    "requestPath": [
+      "Orbital Shield",
+      "Edge Command Center",
+      "Cache Depot (optional)",
+      "API Control Center",
+      "Protected backend services"
+    ],
+    "observationAndDecisions": {
+      "observations": "flow toward Mission Control Center",
+      "decisions": "flow from Mission Control Center toward the relevant edge guardian",
+      "passiveObservation": "not part of the inline forwarding path"
+    }
+  },
+  "identity": {
+    "uid": 65532,
+    "gid": 65532,
+    "supplementaryGroups": [
+      {
+        "name": "atlas-edge-admin",
+        "gid": 990,
+        "purpose": "Allows HAProxy to create the master CLI socket with the restricted control-plane group ownership",
+        "requiredByDefault": true
+      },
+      {
+        "name": "atlas-edge-spoa",
+        "gid": 997,
+        "purpose": "Connect to the optional CrowdSec SPOA Unix socket",
+        "requiredByDefault": false
+      }
+    ],
+    "note": "The UID/GID and interface GIDs are a reference allocation. The future Atlas identity registry must be the single authority for numeric IDs across products."
+  },
+  "runtimeSecurity": {
+    "readOnlyRootFilesystem": true,
+    "dropCapabilitiesByDefault": [
+      "ALL"
+    ],
+    "noNewPrivileges": true,
+    "stopSignal": "SIGUSR1",
+    "requiredWritablePaths": [
+      {
+        "path": "/run/atlas/haproxy",
+        "type": "tmpfs",
+        "uid": 65532,
+        "gid": 990,
+        "mode": "2770",
+        "purpose": "HAProxy master CLI socket and ephemeral process runtime files"
+      }
+    ],
+    "capabilitiesRequiredByDefault": [],
+    "optionalCapabilities": [
+      {
+        "capability": "NET_BIND_SERVICE",
+        "when": "Only when the selected deployment binds a privileged port inside the container"
+      },
+      {
+        "capability": "NET_ADMIN",
+        "when": "Only when an explicitly selected transparent-proxy or kernel-networking profile requires it"
+      }
+    ]
+  },
+  "entrypoint": {
+    "binary": "/usr/sbin/haproxy",
+    "workingDirectory": "/etc/haproxy",
+    "defaultArguments": [
+      "-W",
+      "-db",
+      "-S",
+      "/run/atlas/haproxy/master.sock,uid,65532,gid,990,mode,660,level,admin",
+      "-f",
+      "/etc/haproxy/haproxy.cfg"
+    ],
+    "defaultListener": {
+      "protocol": "tcp",
+      "address": "0.0.0.0",
+      "port": 8080,
+      "purpose": "local runtime health endpoint"
+    },
+    "requiredSupplementaryGroups": [
+      990
+    ]
+  },
+  "filesystem": {
+    "readOnlyConfiguration": [
+      "/etc/haproxy/haproxy.cfg",
+      "/etc/haproxy/conf.d",
+      "/etc/haproxy/data/acl",
+      "/etc/haproxy/data/lua",
+      "/etc/haproxy/data/http",
+      "/etc/haproxy/data/static",
+      "/etc/haproxy/data/subnets",
+      "/etc/haproxy/data/certs",
+      "/etc/haproxy/data/dhparams"
+    ],
+    "persistentState": [
+      {
+        "path": "/var/lib/haproxy",
+        "required": false,
+        "purpose": "Optional HAProxy server-state and deployment-owned persistent state"
+      }
+    ],
+    "ephemeralRuntime": [
+      "/run/atlas/haproxy",
+      "/run/atlas/ipc/crowdsec-spoa"
+    ],
+    "secretHandling": {
+      "certificatePrivateKeys": "Supply at deployment time through read-only secret mounts; never bake them into the image or build artifact.",
+      "credentials": "Supply through a dedicated secret mechanism; never store them in Containerfiles, image layers, or ordinary configuration bundles."
+    },
+    "geographicPolicy": {
+      "sourceDataMount": "/etc/haproxy/data/subnets",
+      "generatedPolicyPath": "/etc/haproxy/data/subnets/atlas",
+      "generatedConfigPath": "/etc/haproxy/conf.d/atlas-geographic-access.cfg",
+      "dataBakedIntoImage": false,
+      "requiresDatasetProvenance": true
+    }
+  },
+  "sockets": [
+    {
+      "name": "haproxy-master-cli",
+      "path": "/run/atlas/haproxy/master.sock",
+      "transport": "unix-domain-socket",
+      "createdBy": "HAProxy",
+      "uid": 65532,
+      "gid": 990,
+      "mode": "0660",
+      "level": "admin",
+      "consumer": "Atlas management/control component only",
+      "exposure": "Never publish through a network listener."
+    },
+    {
+      "name": "crowdsec-spoa",
+      "path": "/run/atlas/ipc/crowdsec-spoa/spoa.sock",
+      "transport": "unix-domain-socket",
+      "createdBy": "Hedge / CrowdSec HAProxy SPOA bouncer",
+      "directoryGid": 997,
+      "directoryMode": "2770",
+      "socketMode": "0660",
+      "consumer": "HAProxy SPOE filter",
+      "enabledWhen": "Edge decision enforcement is enabled",
+      "status": "transport contract defined; real bouncer integration remains to be validated"
+    }
+  ],
+  "integrations": {
+    "crowdsecSpoa": {
+      "atlasComponent": "Hedge",
+      "transport": "unix-domain-socket",
+      "socketPath": "/run/atlas/ipc/crowdsec-spoa/spoa.sock",
+      "bouncerSetting": "listen_unix",
+      "requiredHAProxySupplementaryGroup": 997,
+      "defaultEnabled": false
+    },
+    "apisix": {
+      "atlasComponent": "Luna",
+      "transport": "private-container-network-tcp",
+      "reason": "The standard APISIX gateway listener is configured with TCP node_listen ports. Its internal/plugin-runner Unix sockets are not the gateway's normal upstream listener.",
+      "defaultEnabled": false
+    },
+    "vinylCache": {
+      "atlasComponent": "Sonyl",
+      "transport": "not-selected",
+      "reason": "Select and validate the transport against the chosen Vinyl/Varnish runtime before defining a stable socket contract.",
+      "defaultEnabled": false
+    }
+  },
+  "compatibility": {
+    "platform": "linux/amd64",
+    "cpuTarget": "generic",
+    "libc": "glibc",
+    "runtimeBase": "Distroless CC Debian 13, digest pinned in runtime-base.lock",
+    "haproxyVersion": "3.4.9",
+    "jemalloc": "5.4.0",
+    "openssl": "4.1.1",
+    "pcre2": "10.49 static 8-bit with JIT",
+    "lua": "5.5.1 static"
+  },
+  "capabilities": [
+    {
+      "id": "edge.geographic-access-policy",
+      "manifest": "/usr/share/atlas/capabilities/geo-ip-access-policy.v1.json",
+      "defaultEnabled": false,
+      "requiresCrowdSec": false,
+      "requiresMissionControl": false,
+      "inputs": [
+        "country CIDR dataset with provenance",
+        "selected country codes",
+        "allow/deny mode"
+      ],
+      "enforcement": "HAProxy native src -f ACLs for IPv4 and IPv6"
+    },
+    {
+      "id": "edge.dynamic-threat-decisions",
+      "provider": "Hedge / CrowdSec HAProxy SPOA",
+      "defaultEnabled": false,
+      "requiresMissionControl": true,
+      "integration": "optional SPOE bouncer"
+    },
+    {
+      "id": "edge.application-protection",
+      "provider": "Secura / AppSec",
+      "defaultEnabled": false,
+      "integration": "optional AppSec/SPOE attachment"
+    }
+  ],
+  "sourceAddressTrust": {
+    "default": "HAProxy src criterion uses the TCP peer address.",
+    "xForwardedFor": "Never treat arbitrary client-supplied forwarding headers as a trusted geographic identity.",
+    "proxyProtocol": {
+      "defaultEnabled": false,
+      "allowedWhen": "Only when a declared trusted upstream sends PROXY protocol and the listener is not reachable by untrusted peers."
+    }
+  }
+}

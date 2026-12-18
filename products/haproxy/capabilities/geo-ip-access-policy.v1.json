@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "capabilityId": "edge.geographic-access-policy",
+  "capabilityVersion": "1.0.0",
+  "title": "Geographic access policy",
+  "category": "edge-access-control",
+  "description": "Allow or deny edge traffic using country-to-CIDR data, enforced locally by HAProxy without requiring Mission Control or CrowdSec.",
+  "status": "reference",
+  "availability": {
+    "requiredProducts": [
+      "haproxy"
+    ],
+    "requiredCapabilities": [],
+    "optionalSystems": [
+      "mission-control",
+      "crowdsec",
+      "apisix",
+      "cache-depot"
+    ],
+    "requiresMissionControl": false,
+    "requiresCrowdSec": false
+  },
+  "implementation": {
+    "product": "haproxy",
+    "mechanism": "native-acl-source-address-file",
+    "criterion": "src",
+    "fileMatcher": "-f",
+    "addressFamilies": [
+      "ipv4",
+      "ipv6"
+    ],
+    "inputFormat": "one IPv4 or IPv6 address/CIDR per line",
+    "countryCodeStandard": "ISO 3166-1 alpha-2",
+    "countryDatasetLayout": {
+      "ipv4": "<COUNTRY>.subnets",
+      "ipv6": "<COUNTRY>.v6.subnets"
+    },
+    "generatedPolicyFiles": {
+      "denySelectedCountries": {
+        "ipv4": "/etc/haproxy/data/subnets/atlas/deny-v4.lst",
+        "ipv6": "/etc/haproxy/data/subnets/atlas/deny-v6.lst"
+      },
+      "allowSelectedCountries": {
+        "ipv4": "/etc/haproxy/data/subnets/atlas/allow-v4.lst",
+        "ipv6": "/etc/haproxy/data/subnets/atlas/allow-v6.lst"
+      }
+    },
+    "generatedConfiguration": "/etc/haproxy/conf.d/atlas-geographic-access.cfg"
+  },
+  "policyModes": [
+    {
+      "id": "deny-selected-countries",
+      "behavior": "Deny requests whose effective source address is in the merged CIDR ranges for selected countries; allow other source addresses unless another policy denies them."
+    },
+    {
+      "id": "allow-selected-countries",
+      "behavior": "Allow requests whose effective source address is in the merged CIDR ranges for selected countries; deny other source addresses unless an explicitly defined exception policy applies."
+    }
+  ],
+  "compositionInputs": {
+    "selectedCountries": "A non-empty list of ISO 3166-1 alpha-2 country codes.",
+    "mode": "One of deny-selected-countries or allow-selected-countries.",
+    "ipv4Dataset": "CIDR ranges for each selected country.",
+    "ipv6Dataset": "CIDR ranges for each selected country.",
+    "ipExceptions": "Optional explicit IPv4/IPv6 allow or deny ranges, composed as separate policy rules."
+  },
+  "dataRequirements": {
+    "datasetIsExternalInput": true,
+    "datasetIsBakedIntoImage": false,
+    "sourceMetadataRequired": [
+      "provider",
+      "sourceUrlOrProduct",
+      "datasetVersion",
+      "retrievedAt",
+      "licenseOrTerms",
+      "sha256"
+    ],
+    "familyFilesMustBeExplicit": true,
+    "missingSelectedCountryData": "Reject composition before deployment; never silently omit a selected country.",
+    "emptyAddressFamily": "Represent an empty family explicitly with a generated empty file and dataset metadata.",
+    "refreshPolicy": "The Composer/Distributor must be able to identify stale data and regenerate the selected policy."
+  },
+  "sourceAddressTrust": {
+    "defaultCriterion": "src",
+    "defaultMeaning": "The TCP peer address observed by HAProxy.",
+    "forwardedHeaders": "Never use arbitrary client-supplied X-Forwarded-For or Forwarded headers as the geographic identity.",
+    "proxyProtocol": {
+      "enabledByDefault": false,
+      "allowedWhen": "A specifically declared trusted upstream sends PROXY protocol and the listener is unreachable by untrusted peers.",
+      "configurationMustDeclareTrustedUpstream": true
+    }
+  },
+  "security": {
+    "validateAllGeneratedFilesBeforeDeployment": true,
+    "failDeploymentWhenSelectedDataIsMissing": true,
+    "configurationValidation": "Run haproxy -c against the complete composed configuration before activation.",
+    "imageContainsNoCountryDatabase": true
+  },
+  "optionalEnhancements": [
+    {
+      "capabilityId": "edge.dynamic-threat-decisions",
+      "providedBy": "Hedge / CrowdSec SPOA",
+      "relationship": "Independent additional enforcement source; not a dependency of geographic access policy."
+    },
+    {
+      "capabilityId": "edge.application-protection",
+      "providedBy": "Secura / AppSec",
+      "relationship": "Independent request-inspection capability; not a dependency of geographic access policy."
+    }
+  ],
+  "limitations": [
+    "Country attribution is only as accurate and current as the selected CIDR dataset.",
+    "This capability evaluates the source address visible to HAProxy; network topology and trusted proxy behavior must be declared.",
+    "It does not replace firewall, DDoS, behavioral threat, or application-layer controls."
+  ],
+  "validation": {
+    "testFixtureUsesSyntheticRanges": true,
+    "testFixtureMustNotBePublishedAsGeoData": true,
+    "requiredTests": [
+      "IPv4 deny match",
+      "IPv4 deny non-match",
+      "IPv4 allow match",
+      "IPv4 allow non-match",
+      "IPv6 deny match",
+      "IPv6 allow match",
+      "missing selected dataset is rejected by the Composer"
+    ]
+  }
+}

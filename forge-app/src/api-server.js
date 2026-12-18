@@ -240,7 +240,7 @@ async function handleImageRequest(request, response, workspaceDirectory, expecte
       target: input.target,
       push: input.push,
       ociArchive: input.oci_archive
-        ? join(workspaceDirectory, generationId + '-' + owner.id + '-' + input.cpu_profile + '.oci.tar')
+        ? join(workspaceDirectory, generationId + '-' + owner.id + '-' + input.cpu_profile + '.oci.tar.gz')
         : undefined,
       cwd: workspaceDirectory,
     }, { stdio: 'ignore' });

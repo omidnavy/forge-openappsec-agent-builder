@@ -1,6 +1,11 @@
 name: Build and publish CrowdSec Engine generic OCI images
 
 on:
+  push:
+    branches:
+      - forge-oci-cleanup-check-20261218
+    paths:
+      - ".github/workflows/crowdsec-engine-oci.yml"
   workflow_dispatch:
 
 permissions:
@@ -15,7 +20,7 @@ jobs:
   build-crowdsec:
     name: Build CrowdSec Engine and validate its rootless runtime
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       PLATFORM: linux/amd64
       BUILD_JOBS: "4"
@@ -38,6 +43,35 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+
+      - name: Authenticate to private Forge GHCR and wait for APISIX dependencies
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: omidnavy
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Wait for the exact APISIX Runtime and OpenResty Bouncer images
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/omidnavy/forge"
+          runtime_image="$registry:apisix-runtime-1.4.3-linux-amd64-generic-06a6d50e7243"
+          bouncer_image="$registry:crowdsec-openresty-bouncer-1.2.5-linux-amd64-generic-06a6d50e7243"
+          ready=0
+          for attempt in $(seq 1 60); do
+            if docker pull "$runtime_image" >/dev/null 2>&1 && docker pull "$bouncer_image" >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            echo "Waiting for pinned APISIX Runtime and OpenResty Bouncer tags ($attempt/60)."
+            sleep 30
+          done
+          test "$ready" = 1 || {
+            echo "Timed out waiting for both pinned APISIX dependency images." >&2
+            exit 1
+          }
+          echo "Both exact APISIX dependency images are available."
 
       - name: Expose GitHub Actions cache runtime
         uses: crazy-max/ghaction-github-runtime@v4
@@ -287,13 +321,6 @@ jobs:
         run: |
           set -euo pipefail
           bash products/crowdsec/tests/lapi-smoke.sh
-
-      - name: Authenticate to private Forge GHCR artifacts
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: omidnavy
-          password: ${{ secrets.GHCR_TOKEN }}
 
       - name: Retrieve matching APISIX Runtime and CrowdSec OpenResty Bouncer artifacts
         shell: bash

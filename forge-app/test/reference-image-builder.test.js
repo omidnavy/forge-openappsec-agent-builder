@@ -123,6 +123,45 @@ test('detects named contexts in Dockerfile instructions continued across lines',
   assert.deepEqual(findRequiredNamedBuildContexts(source), ['runtime', 'runtime-dev']);
 });
 
+test('prepares named OCI contexts referenced by ARG-expanded FROM instructions', async () => {
+  const data = await fixture();
+  try {
+    await writeFile(join(data.context, 'Containerfile'), [
+      'ARG PCRE2_PROVIDER_IMAGE=localhost/forge/pcre2:default',
+      'ARG ZLIB_PROVIDER_IMAGE=localhost/forge/zlib:default',
+      'FROM ${PCRE2_PROVIDER_IMAGE} AS pcre2',
+      'FROM $ZLIB_PROVIDER_IMAGE AS zlib',
+      'FROM debian:trixie-slim AS builder',
+      'COPY --from=pcre2 /provider/ /provider/',
+      'COPY --from=zlib /provider/ /provider/',
+    ].join('\n'));
+
+    const invocation = await prepareReferenceImageBuild({
+      contextDirectory: data.context,
+      tag: 'local/forge/suricata:generic',
+      platform: 'linux/amd64',
+      buildArgs: [
+        'PCRE2_PROVIDER_IMAGE=pcre2',
+        'ZLIB_PROVIDER_IMAGE=zlib',
+      ],
+      buildContexts: {
+        pcre2: 'oci-layout:///tmp/forge-pcre2.oci-layout',
+        zlib: 'oci-layout:///tmp/forge-zlib.oci-layout',
+      },
+      cwd: data.root,
+    });
+
+    assert.deepEqual(invocation.required_build_contexts, ['pcre2', 'zlib']);
+    assert.ok(invocation.args.includes('--build-arg'));
+    assert.ok(invocation.args.includes('PCRE2_PROVIDER_IMAGE=pcre2'));
+    assert.ok(invocation.args.includes('ZLIB_PROVIDER_IMAGE=zlib'));
+    assert.ok(invocation.args.includes('pcre2=oci-layout:///tmp/forge-pcre2.oci-layout'));
+    assert.ok(invocation.args.includes('zlib=oci-layout:///tmp/forge-zlib.oci-layout'));
+  } finally {
+    await rm(data.root, { recursive: true, force: true });
+  }
+});
+
 test('prepares a Buildx image invocation with all required named contexts', async () => {
   const data = await fixture();
   try {
